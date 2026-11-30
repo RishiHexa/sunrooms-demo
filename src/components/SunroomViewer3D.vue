@@ -851,37 +851,30 @@ defineExpose({ fit })
       @house="house"
       @close="deselectWall"
     />
-    <div class="tools">
-      <button class="tool" title="Fit to view" @click="fit">
-        <svg viewBox="0 0 24 24">
-          <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" />
-          <rect x="8" y="9" width="8" height="6" rx="1" />
-        </svg>
+    <div class="tools dv-bar">
+      <button class="dv-btn" data-tip="Fit to view" aria-label="Fit to view" @click="fit">
+        <span class="material-icons" aria-hidden="true">restart_alt</span>
       </button>
       <button
-        class="tool"
+        class="dv-btn"
         :class="{ on: exploded }"
-        :title="exploded ? 'Assembled view' : 'Exploded view'"
+        :data-tip="exploded ? 'Collapse View' : 'Explode View'"
+        :aria-label="exploded ? 'Collapse View' : 'Explode View'"
         :aria-pressed="exploded"
         @click="toggleExplode"
       >
-        <svg viewBox="0 0 24 24">
-          <rect x="9.5" y="9.5" width="5" height="5" rx="0.8" />
-          <path d="M12 2.5v4M10.5 4 12 2.5 13.5 4M12 21.5v-4M10.5 20l1.5 1.5 1.5-1.5M2.5 12h4M4 10.5 2.5 12 4 13.5M21.5 12h-4M20 10.5l1.5 1.5-1.5 1.5" />
-        </svg>
+        <span class="material-icons" aria-hidden="true">{{ exploded ? 'close_fullscreen' : 'open_in_full' }}</span>
       </button>
       <button
-        class="tool"
+        class="dv-btn"
         :class="{ on: slidable.length && !anySliderClosed }"
         :disabled="!slidable.length"
-        :title="!slidable.length ? 'No sliding windows to open (choose Slider for a panel)' : anySliderClosed ? 'Open all sliding windows' : 'Close all sliding windows'"
+        :data-tip="!slidable.length ? 'No sliding windows to open (choose Slider for a panel)' : anySliderClosed ? 'Open all sliding windows' : 'Close all sliding windows'"
+        :aria-label="!slidable.length ? 'No sliding windows to open' : anySliderClosed ? 'Open all sliding windows' : 'Close all sliding windows'"
         :aria-pressed="slidable.length > 0 && !anySliderClosed"
         @click="toggleAllSliders"
       >
-        <svg viewBox="0 0 24 24">
-          <rect x="3.5" y="5" width="17" height="14" rx="1" />
-          <path d="M12 5v14M14.5 12h4M16.5 10l2 2-2 2" />
-        </svg>
+        <span class="material-icons" aria-hidden="true">window</span>
       </button>
     </div>
 
@@ -891,6 +884,7 @@ defineExpose({ fit })
       <span v-if="isolated.part" class="iso-part">{{ isolated.part }}</span>
       <span v-if="isolated.where" class="iso-where">{{ isolated.where }}</span>
       <button class="iso-exit" title="Show all (Esc)" @click="exitIsolation">
+        <span class="material-icons" aria-hidden="true">visibility</span>
         Show all
         <kbd>Esc</kbd>
       </button>
@@ -949,102 +943,84 @@ defineExpose({ fit })
   position: absolute;
   top: 12px;
   right: 12px;
-  max-height: calc(100% - 72px); /* clear the 2D/3D toggle at the bottom right */
+  max-height: calc(100% - 80px); /* clear the 2D/3D toggle row */
   z-index: 6;
 }
 .tools {
   position: absolute;
   top: 12px;
   left: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-  background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.tool {
-  width: 30px;
-  height: 30px;
-  border: none;
-  background: transparent;
-  border-radius: 4px;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  color: var(--brand);
-}
-.tool:hover {
-  background: #eef2f8;
-}
-.tool.on {
-  background: var(--brand);
-  color: #fff;
-}
-.tool:disabled {
-  color: #b5bac1;
-  background: transparent;
-  cursor: default;
+  z-index: 5;
 }
 .isolation {
   position: absolute;
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(100% - 140px);
+  max-width: calc(100% - 200px);
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 5px 5px 10px;
-  background: #fff;
-  border: 1px solid var(--border);
+  padding: 2px 4px 2px 12px;
   border-radius: 6px;
-  box-shadow: 0 2px 8px rgba(20, 30, 50, 0.08);
-  font: 13px/1.2 Roboto, 'Segoe UI', system-ui, sans-serif;
-  color: #1f2328;
+  background: var(--canvas-btn);
+  color: #fff;
+  font: 13px/1.2 var(--font);
   z-index: 5;
   white-space: nowrap;
 }
 .iso-tag {
-  font-size: 11px;
-  font-weight: 600;
+  font-family: var(--font-title);
+  font-size: 10px;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--brand);
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.6);
 }
 .iso-title {
-  font-weight: 600;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .iso-part {
   padding: 2px 6px;
   border-radius: 4px;
-  background: #eef2f8;
-  color: var(--brand);
-  font-weight: 600;
+  background: var(--brand);
+  font-weight: 700;
   font-size: 12px;
 }
 .iso-where {
-  color: #5b6472;
+  color: rgba(255, 255, 255, 0.7);
 }
 .iso-exit {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-left: 4px;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
+  height: 32px;
+  padding: 0 8px;
+  border: none;
   border-radius: 4px;
-  background: #fff;
-  color: var(--brand);
+  background: transparent;
+  color: #fff;
   font: inherit;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
 }
+.iso-exit .material-icons {
+  font-size: 20px;
+}
 .iso-exit:hover {
-  background: #eef2f8;
+  background: var(--canvas-btn-hover);
+}
+.iso-exit kbd {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+kbd {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fff;
 }
 kbd {
   font: 600 10px/1 Roboto, 'Segoe UI', system-ui, sans-serif;
@@ -1058,25 +1034,17 @@ kbd {
 .elev-dock {
   position: absolute;
   left: 12px;
-  right: 304px; /* clear the Dimensions panel (280px + gutters) */
-  bottom: 12px;
+  right: 324px; /* clear the Dimensions panel (300px + gutters) */
+  bottom: 68px; /* clear the 2D/3D toggle at the bottom centre (44px + gutters) */
   z-index: 5;
 }
 .hint {
   position: absolute;
   left: 12px;
-  bottom: 12px;
-  font: 12px/1 Roboto, 'Segoe UI', system-ui, sans-serif;
-  color: #5b6472;
+  bottom: 24px;
+  max-width: calc(50% - 72px); /* stay clear of the 2D/3D toggle */
+  font: 12px/1.4 Roboto, 'Segoe UI', system-ui, sans-serif;
+  color: var(--text-muted);
   pointer-events: none;
-}
-.tool svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 </style>

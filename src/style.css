@@ -1,12 +1,32 @@
+/*
+ * Visual language copied from DaVinci 360's Entrance Door 3D canvas
+ * (EntranceDoor3/ThreeDoorCanvas.vue + CanvasPanelSection.vue, Quasar defaults):
+ *   - canvas buttons: q-btn dense, 36px, rounded-md, bg-black/70, hover black/90,
+ *     active #2b4c6f (hover #1a3a57), Material Icons at 1.715em (24px), Quasar standard shadow
+ *   - segmented toggles (Interior/Exterior, 2D/3D): bg-black/70 rounded-md overflow-hidden,
+ *     bold white text, active #2b4c6f, no divider
+ *   - side panel: white/95 + blur, rounded-xl, border black/10, 0 12px 40px shadow; Syne section
+ *     titles, DM Mono numbers/badges, 11px gray-600 labels, outline action buttons
+ */
 :root {
-  --brand: #2c4770;
-  --brand-hover: #1f3555;
-  --muted: #c9ced6;
-  --border: #e3e6ea;
-  --text: #1f2328;
+  --brand: #2b4c6f;
+  --brand-hover: #1a3a57;
+  --header: #2b4c6f;
+  --border: #e5e7eb; /* tw gray-200 */
+  --border-soft: #f3f4f6; /* tw gray-100 */
+  --text: #1f2937; /* tw gray-800 */
+  --text-2: #4b5563; /* tw gray-600 */
+  --text-muted: #6b7280; /* tw gray-500 */
+  --text-faint: #9ca3af; /* tw gray-400 */
   --bg: #ffffff;
-  --panel: #f6f7f9;
-  font-family: Roboto, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --canvas-btn: rgba(0, 0, 0, 0.7);
+  --canvas-btn-hover: rgba(0, 0, 0, 0.9);
+  --q-shadow: 0 1px 5px rgba(0, 0, 0, 0.2), 0 2px 2px rgba(0, 0, 0, 0.14), 0 3px 1px -2px rgba(0, 0, 0, 0.12);
+  --panel-shadow: 0 12px 40px rgba(0, 0, 0, 0.16);
+  --font: Roboto, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-title: 'Syne', var(--font);
+  --font-mono: 'DM Mono', Consolas, monospace;
+  font-family: var(--font);
   color: var(--text);
 }
 
@@ -24,4 +44,296 @@ body,
 
 button {
   font: inherit;
+}
+
+/* Material Icons: size from the container unless a rule below sets it */
+.material-icons {
+  font-size: inherit;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+/* ---- canvas icon button (q-btn dense, tw-w-9 tw-h-9 tw-rounded-md tw-bg-black/70) ----------- */
+.dv-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: var(--canvas-btn);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--q-shadow);
+  transition: background-color 0.2s;
+}
+.dv-btn > .material-icons {
+  font-size: 1.715em; /* Quasar q-btn icon size: 24px */
+}
+.dv-btn:hover:not(:disabled) {
+  background: var(--canvas-btn-hover);
+}
+.dv-btn.on {
+  background: var(--brand);
+}
+.dv-btn.on:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+.dv-btn:disabled {
+  opacity: 0.6; /* Quasar .disabled */
+  cursor: not-allowed;
+}
+.dv-btn:focus-visible,
+.dv-seg > button:focus-visible {
+  outline: 2px solid #7fa3d6;
+  outline-offset: 1px;
+}
+
+/* a row of canvas buttons (tw-gap-2) */
+.dv-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- segmented toggle (tw-flex tw-bg-black/70 tw-rounded-md tw-overflow-hidden) --------------- */
+.dv-seg {
+  display: inline-flex;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--canvas-btn);
+}
+.dv-seg > button {
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  padding: 8px 16px; /* tw-px-4 tw-py-2 */
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+.dv-seg > button:hover {
+  background: var(--canvas-btn-hover);
+}
+.dv-seg > button.on {
+  background: var(--brand);
+}
+/* 2D / 3D: tw-text-lg */
+.dv-seg.lg > button {
+  font-size: 18px;
+  line-height: 28px;
+}
+
+/* ---- tooltip (q-tooltip: #757575, 10px, 6px 10px, radius 4, below the button) ----------------- */
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px);
+  transform: translateX(-50%) scale(0.9);
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: #757575;
+  color: #fafafa;
+  font: 400 10px/1.2 var(--font);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s, transform 0.15s;
+  z-index: 50;
+}
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
+
+/* ---- floating side panel ---------------------------------------------------------------------- */
+.dv-panel {
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 12px;
+  box-shadow: var(--panel-shadow);
+}
+
+/* section title (CanvasPanelSection: Syne 10px bold uppercase, tracking .14em, gray-400) */
+.dv-title {
+  font-family: var(--font-title);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--text-faint);
+}
+.dv-mono {
+  font-family: var(--font-mono);
+}
+.dv-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+/* outline action button (h-8 rounded-md border #2b4c6f text-[11px] font-medium) */
+.dv-act {
+  height: 32px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--brand);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+.dv-act > .material-icons {
+  font-size: 14px;
+}
+.dv-act:hover:not(:disabled) {
+  background: rgba(43, 76, 111, 0.05);
+}
+.dv-act.on,
+.dv-act.on:hover:not(:disabled) {
+  background: var(--brand);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.dv-act:disabled {
+  background: #f9fafb;
+  border-color: var(--border);
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+/* active and locked (e.g. "House wall" on the house wall): keep the active look */
+.dv-act.on:disabled {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  cursor: default;
+}
+.dv-act.sm {
+  height: 24px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+/* choice segment (grid gap-1 p-1 bg-gray-100 rounded-lg; h-8 rounded-md text-[11px]) */
+.dv-choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--border-soft);
+}
+.dv-choice > button {
+  height: 32px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+.dv-choice > button:hover:not(:disabled) {
+  color: var(--text);
+}
+.dv-choice > button.on {
+  background: var(--brand);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.dv-choice > button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* stepper (rounded-md bg-white border-gray-200 p-0.5; w-6 h-6 gray-500 buttons; DM Mono value) */
+.dv-stepper {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.dv-stepper:focus-within {
+  border-color: #6f8db8;
+  box-shadow: 0 0 0 3px rgba(43, 76, 111, 0.12);
+}
+.dv-stepper > button {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.dv-stepper > button > .material-icons {
+  font-size: 14px;
+}
+.dv-stepper > button:hover:not(:disabled) {
+  background: var(--border-soft);
+}
+.dv-stepper > button:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.dv-stepper .dv-value {
+  min-width: 28px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text);
+}
+
+/* text input / select */
+.dv-input {
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  padding: 0 8px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.dv-input:hover:not(:disabled):not(:focus) {
+  border-color: #d1d5db;
+}
+.dv-input:focus {
+  outline: none;
+  border-color: #6f8db8;
+  box-shadow: 0 0 0 3px rgba(43, 76, 111, 0.12);
+}
+.dv-input:disabled {
+  background: #f9fafb;
+  color: var(--text-faint);
 }

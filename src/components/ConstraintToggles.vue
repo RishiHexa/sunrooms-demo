@@ -17,11 +17,7 @@ const emit = defineEmits(['orientation', 'lock'])
       :title="locked ? 'Unlock length' : 'Lock length'"
       @click="emit('lock')"
     >
-      <svg viewBox="0 0 16 16">
-        <rect x="3.5" y="7" width="9" height="6.5" rx="1" />
-        <path v-if="locked" d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
-        <path v-else d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7" />
-      </svg>
+      <span class="material-icons" aria-hidden="true">{{ locked ? 'lock' : 'lock_open' }}</span>
     </button>
     <button
       class="tg"
@@ -84,11 +80,7 @@ const emit = defineEmits(['orientation', 'lock'])
   width: 2px;
   height: 9px;
 }
-svg {
-  width: 11px;
-  height: 11px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
+.tg .material-icons {
+  font-size: 12px;
 }
 </style>

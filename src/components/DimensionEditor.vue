@@ -39,12 +39,12 @@ function onKey(e) {
 </script>
 
 <template>
-  <div class="editor" :style="style" @pointerdown.stop>
-    <button class="close" title="Close" @click="emit('close')">×</button>
+  <div class="editor dv-panel" :style="style" @pointerdown.stop>
+    <button class="close" title="Close" @click="emit('close')"><span class="material-icons" aria-hidden="true">close</span></button>
     <label class="title">{{ unit === 'mm' ? 'Millimeters' : 'Inches' }}</label>
     <input
       ref="input"
-      class="value"
+      class="value dv-input"
       :value="modelValue"
       inputmode="decimal"
       @input="emit('update:modelValue', $event.target.value)"
@@ -58,7 +58,7 @@ function onKey(e) {
       @orientation="(o) => emit('orientation', o)"
       @lock="emit('lock')"
     />
-    <button class="house-btn" :class="{ on: house }" :disabled="house" @click="emit('house')">
+    <button class="house-btn dv-act sm" :class="{ on: house }" :disabled="house" @click="emit('house')">
       {{ house ? 'House wall' : 'Set as house wall' }}
     </button>
   </div>
@@ -67,42 +67,46 @@ function onKey(e) {
 <style scoped>
 .editor {
   position: absolute;
-  background: #f4f5f7;
-  border: 1px solid #e1e4e8;
-  border-radius: 4px;
-  padding: 10px 10px 8px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  padding: 10px;
+  border-radius: 8px;
   z-index: 5;
 }
 .title {
   display: block;
-  font-size: 11px;
-  font-weight: 500;
-  color: #333;
+  font-family: var(--font-title);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--text-faint);
   margin-bottom: 6px;
 }
 .close {
   position: absolute;
-  top: 2px;
-  right: 4px;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border: none;
+  border-radius: 4px;
   background: none;
+  display: grid;
+  place-items: center;
   font-size: 16px;
-  line-height: 16px;
   cursor: pointer;
-  color: #333;
+  color: var(--text-faint);
+}
+.close:hover {
+  background: #e9ecef;
+  color: var(--text);
 }
 .value {
   width: 100%;
-  height: 22px;
-  border: 1px solid #c8cdd4;
-  border-radius: 2px;
-  padding: 0 5px;
+  height: 30px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
   font-size: 12px;
-  background: #fff;
-}
-.value:focus {
-  outline: 1px solid var(--brand);
 }
 .error {
   color: #b42318;
@@ -115,21 +119,9 @@ function onKey(e) {
   margin-top: 8px;
 }
 .house-btn {
-  display: block;
+  display: flex;
   width: 100%;
   margin-top: 8px;
-  height: 24px;
-  border: 1px solid #c8cdd4;
-  border-radius: 3px;
-  background: #fff;
-  color: var(--brand);
-  font-size: 11px;
-  cursor: pointer;
-}
-.house-btn.on {
-  background: #e8ebf0;
-  color: #555;
-  cursor: default;
 }
 .row :deep(.tg) {
   width: 22px;

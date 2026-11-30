@@ -81,11 +81,11 @@ function onBlur() {
 </script>
 
 <template>
-  <div class="field" :class="{ disabled }">
+  <div class="field" :class="{ disabled, invalid: parseError || error }">
     <div class="label">{{ label }}</div>
-    <div class="row">
-      <button class="step" :disabled="disabled || !canDecrease()" :title="`Decrease by ${fmt(step())}`" @click="bump(-1)">
-        <svg viewBox="0 0 16 16"><path d="M3 8h10" /></svg>
+    <div class="dv-stepper row">
+      <button :disabled="disabled || !canDecrease()" :title="`Decrease by ${fmt(step())}`" :aria-label="`Decrease ${label}`" @click="bump(-1)">
+        <span class="material-icons" aria-hidden="true">remove</span>
       </button>
       <input
         class="value"
@@ -99,8 +99,8 @@ function onBlur() {
         @keydown="onKey"
       />
       <span class="unit">{{ unit === 'mm' ? 'mm' : 'inch' }}</span>
-      <button class="step" :disabled="disabled || value == null" :title="`Increase by ${fmt(step())}`" @click="bump(1)">
-        <svg viewBox="0 0 16 16"><path d="M3 8h10M8 3v10" /></svg>
+      <button :disabled="disabled || value == null" :title="`Increase by ${fmt(step())}`" :aria-label="`Increase ${label}`" @click="bump(1)">
+        <span class="material-icons" aria-hidden="true">add</span>
       </button>
     </div>
     <div v-if="parseError || error" class="error">{{ parseError || error }}</div>
@@ -110,83 +110,58 @@ function onBlur() {
 
 <style scoped>
 .field {
-  padding: 8px 0 6px;
+  padding: 6px 0;
 }
 .label {
-  font-size: 13px;
-  color: #333;
   margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--text-2);
 }
 .row {
-  display: grid;
-  grid-template-columns: 30px 1fr auto 30px;
-  align-items: center;
-  gap: 6px;
-}
-.step {
-  width: 30px;
-  height: 30px;
-  border: none;
-  background: transparent;
-  border-radius: 4px;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  color: #333;
-}
-.step:hover:not(:disabled) {
-  background: #eef2f8;
-}
-.step:disabled {
-  color: #c0c4ca;
-  cursor: default;
-}
-.step svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
+  display: flex;
+  width: 100%;
 }
 .value {
+  flex: 1;
   min-width: 0;
-  height: 30px;
-  border: 1px solid transparent;
-  border-bottom-color: #d5d9df;
+  height: 24px;
+  border: none;
   background: transparent;
   text-align: center;
-  font-size: 15px;
-  color: #1f2328;
-  border-radius: 3px 3px 0 0;
-}
-.value:hover:not(:disabled) {
-  border-bottom-color: #9aa3ae;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
 }
 .value:focus {
   outline: none;
-  border-color: var(--brand);
-  background: #fff;
 }
 .unit {
-  font-size: 12px;
-  color: #4a5568;
-  min-width: 26px;
+  padding: 0 6px 0 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-faint);
+}
+.invalid .row {
+  border-color: #fca5a5;
 }
 .hint,
 .error {
-  font-size: 11px;
-  line-height: 1.35;
   margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.4;
 }
 .hint {
-  color: #7a818b;
+  color: var(--text-muted);
 }
 .error {
-  color: #b42318;
+  color: #b91c1c;
+}
+.disabled .row {
+  background: #f9fafb;
 }
 .disabled .label,
+.disabled .value,
 .disabled .unit {
-  color: #a0a6ae;
+  color: var(--text-faint);
 }
 </style>

@@ -200,20 +200,20 @@ const collapsed = ref(false)
 </script>
 
 <template>
-  <section class="elev" :class="{ collapsed }" @pointerdown.stop>
+  <section class="elev dv-panel" :class="{ collapsed }" @pointerdown.stop>
     <header class="bar">
-      <span class="title">Elevation</span>
+      <span class="title dv-title">Elevation</span>
       <nav class="crumbs">
         <template v-for="(c, i) in crumbs" :key="i">
-          <span v-if="i" class="sep">›</span>
+          <span v-if="i" class="sep material-icons" aria-hidden="true">chevron_right</span>
           <button v-if="c.to && i < crumbs.length - 1" class="crumb" @click="emit('select', c.to)">{{ c.label }}</button>
           <span v-else class="crumb cur">{{ c.label }}</span>
         </template>
       </nav>
       <span class="spacer" />
       <span class="view-note">Outside view · left → right</span>
-      <button class="icon" :title="collapsed ? 'Show elevation' : 'Hide elevation'" @click="collapsed = !collapsed">
-        {{ collapsed ? '▴' : '▾' }}
+      <button class="icon" :title="collapsed ? 'Show elevation' : 'Hide elevation'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+        <span class="material-icons" aria-hidden="true">keyboard_arrow_down</span>
       </button>
     </header>
 
@@ -279,7 +279,7 @@ const collapsed = ref(false)
           <template v-if="singleRow">
             <p class="lead">{{ singleRow.label }} row · Panel {{ selPanel.k + 1 }}</p>
             <template v-if="MAIN_ROLES.includes(singleRow.role)">
-              <div class="types">
+              <div class="types dv-choice">
                 <button
                   v-for="t in spec.panelTypes"
                   :key="t.id"
@@ -293,13 +293,13 @@ const collapsed = ref(false)
               </div>
             </template>
             <p v-else class="sub">The fill of this row is not defined in the 4-Season supplier files; only the main row has a type.</p>
-            <button v-if="splitCheck?.ok" class="act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplit">Split: add transom</button>
+            <button v-if="splitCheck?.ok" class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplit">Split: add transom</button>
             <p class="hint">Ctrl + click another row to merge.</p>
           </template>
           <template v-else>
             <p class="lead">{{ selRows.length }} rows · Panel {{ selPanel.k + 1 }}</p>
             <p class="sub">{{ selRows.map((r) => r.label).join(' + ') }}</p>
-            <button class="act" :disabled="!mergeCheck?.ok" @click="doMerge">Merge rows</button>
+            <button class="act dv-act" :disabled="!mergeCheck?.ok" @click="doMerge">Merge rows</button>
             <p v-if="mergeCheck && !mergeCheck.ok" class="why">{{ mergeCheck.error }}</p>
           </template>
         </template>
@@ -316,8 +316,8 @@ const collapsed = ref(false)
               @change="(v) => setSize({ width: v })"
             />
             <div v-if="!sp.door" class="size-tools">
-              <button v-if="sp.locked" class="mini" @click="setSize({ width: null })">Unlock</button>
-              <button v-else class="mini" @click="lockNow">Lock at this width</button>
+              <button v-if="sp.locked" class="mini dv-act sm" @click="setSize({ width: null })">Unlock</button>
+              <button v-else class="mini dv-act sm" @click="lockNow">Lock at this width</button>
               <span v-if="sp.locked" class="tag">Non-standard</span>
             </div>
           </template>
@@ -339,14 +339,14 @@ const collapsed = ref(false)
               @change="(v) => setSize({ transomClear: v })"
             />
             <div v-if="railCustom(name)" class="size-tools">
-              <button class="mini" @click="setSize(name === 'knee' ? { kneeTop: null } : { transomClear: null })">Reset to standard</button>
+              <button class="mini dv-act sm" @click="setSize(name === 'knee' ? { kneeTop: null } : { transomClear: null })">Reset to standard</button>
               <span class="tag">Non-standard</span>
             </div>
           </template>
         </div>
 
         <template v-if="isSlider && lvl !== 'wall'">
-          <button v-if="canSlide" class="act" :class="{ on: isOpen }" @click="emit('slide', slideKey, !isOpen)">
+          <button v-if="canSlide" class="act dv-act" :class="{ on: isOpen }" @click="emit('slide', slideKey, !isOpen)">
             {{ isOpen ? 'Close window' : 'Open window' }}
           </button>
           <p v-else class="sub">Not animated: the main opening is raked, and a sliding sash needs a level-topped opening. Add a transom to give it a level top.</p>
@@ -363,15 +363,12 @@ const collapsed = ref(false)
 
 <style scoped>
 .elev {
-  background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
   display: flex;
   flex-direction: column;
   height: 250px;
-  font: 12px/1.35 Roboto, 'Segoe UI', system-ui, sans-serif;
-  color: #1f2328;
+  font: 11px/1.4 var(--font);
+  color: var(--text-2);
+  overflow: hidden;
 }
 .elev.collapsed {
   height: auto;
@@ -380,18 +377,15 @@ const collapsed = ref(false)
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px 6px 12px;
-  border-bottom: 1px solid var(--border);
+  min-height: 40px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--border-soft);
 }
 .collapsed .bar {
   border-bottom: none;
 }
 .title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--brand);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  white-space: nowrap;
 }
 .crumbs {
   display: flex;
@@ -402,43 +396,58 @@ const collapsed = ref(false)
 .crumb {
   border: none;
   background: none;
-  padding: 2px 4px;
-  border-radius: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
   font: inherit;
-  color: #2f6fd0;
+  font-size: 12px;
+  color: var(--brand);
   cursor: pointer;
   white-space: nowrap;
 }
 .crumb:hover {
-  background: #eef2f8;
+  background: rgba(43, 76, 111, 0.06);
 }
 .crumb.cur {
-  color: #1f2328;
-  font-weight: 600;
+  color: var(--text);
+  font-weight: 700;
   cursor: default;
 }
 .sep {
-  color: #9aa3ad;
+  color: var(--text-faint);
+  font-size: 16px;
 }
 .spacer {
   flex: 1;
 }
 .view-note {
-  color: #7a818b;
-  font-size: 11px;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
   white-space: nowrap;
 }
 .icon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
   border: none;
+  border-radius: 6px;
   background: none;
-  width: 24px;
-  height: 22px;
-  border-radius: 4px;
+  color: var(--text-faint);
+  font-size: 18px;
   cursor: pointer;
-  color: #444;
+  transition: color 0.15s, background-color 0.15s;
 }
 .icon:hover {
-  background: #eef2f8;
+  background: var(--border-soft);
+  color: var(--text-2);
+}
+.icon .material-icons {
+  transition: transform 0.2s;
+}
+.collapsed .icon .material-icons {
+  transform: rotate(180deg);
 }
 .body {
   flex: 1;
@@ -456,9 +465,9 @@ const collapsed = ref(false)
   user-select: none;
 }
 .side {
-  flex: 0 0 230px;
-  border-left: 1px solid var(--border);
-  padding: 8px 12px;
+  flex: 0 0 250px;
+  border-left: 1px solid var(--border-soft);
+  padding: 10px 12px;
   overflow-y: auto;
 }
 .wall-outline {
@@ -556,7 +565,9 @@ const collapsed = ref(false)
 }
 .lead {
   margin: 0 0 4px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
 }
 .sub,
 .hint,
@@ -569,7 +580,7 @@ const collapsed = ref(false)
 .sub,
 .hint,
 .foot {
-  color: #7a818b;
+  color: var(--text-muted);
 }
 .foot {
   margin-top: 10px;
@@ -586,8 +597,8 @@ const collapsed = ref(false)
 }
 .sizes {
   margin: 8px 0 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
+  padding-top: 4px;
+  border-top: 1px solid var(--border-soft);
 }
 .size-tools {
   display: flex;
@@ -596,22 +607,15 @@ const collapsed = ref(false)
   margin: -2px 0 6px;
 }
 .mini {
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid #c8cdd4;
-  border-radius: 4px;
-  background: #fff;
-  font: inherit;
-  font-size: 11px;
-  color: var(--brand);
-  cursor: pointer;
+  height: 24px;
 }
 .tag {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #fef3c7;
+  color: #b45309;
+  font-family: var(--font-mono);
   font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 8px;
-  background: #fbe7d3;
-  color: #9a5b13;
 }
 .notice {
   margin: 4px 0;
@@ -622,39 +626,9 @@ const collapsed = ref(false)
   color: #b42318;
 }
 .types {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
   margin: 6px 0;
-}
-.types button,
-.act {
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid #c8cdd4;
-  border-radius: 4px;
-  background: #fff;
-  font: inherit;
-  cursor: pointer;
-}
-.types button.on {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
-}
-.types button:disabled,
-.act:disabled {
-  color: #b5bac1;
-  cursor: default;
 }
 .act {
   margin: 6px 0 2px;
-  color: var(--brand);
-  font-weight: 600;
-}
-.act.on {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
 }
 </style>

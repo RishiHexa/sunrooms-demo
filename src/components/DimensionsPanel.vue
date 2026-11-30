@@ -124,289 +124,271 @@ function resetOptions() {
 </script>
 
 <template>
-  <aside class="dims" @pointerdown.stop>
-    <h2>Dimensions</h2>
-
-    <!-- global heights -->
-    <section>
-      <div class="sec-head">
-        <span>Room height</span>
-        <button class="reset" :disabled="!house?.customHeights" title="Use the system default heights" @click="reset">
-          <svg viewBox="0 0 16 16"><path d="M2.5 5.5h9l-2-2M13.5 10.5h-9l2 2" /></svg>
-          Reset to default
-        </button>
-      </div>
-      <template v-if="house">
-        <LengthField
-          label="Front Height"
-          :value="house.frontHeight"
-          :unit="unit"
-          hint="Top of the top channel at the front (low) wall"
-          @change="setFront"
-        />
-        <LengthField
-          label="Back Height"
-          :value="house.heightAtHouse"
-          :unit="unit"
-          hint="Top of the top channel at the house wall"
-          @change="setBack"
-        />
-        <p v-if="heightError" class="error">{{ heightError }}</p>
-        <p class="note">
-          Roof slope {{ slopeText }}<span v-if="plan.heights?.back == null"> · default slope (back height follows the front height and depth)</span>
-        </p>
-      </template>
-      <p v-else class="note">Heights are available once the plan has one house wall.</p>
-    </section>
-
-    <!-- selected wall -->
-    <section>
-      <div class="sec-head">
-        <span>{{ planWall ? wallName : 'Wall width' }}</span>
-        <button v-if="planWall" class="close" title="Deselect wall" @click="emit('close')">×</button>
-      </div>
-      <template v-if="planWall">
-        <LengthField
-          label="Width"
-          :value="width"
-          :unit="unit"
-          :min="shortest"
-          :hint="widthHint"
-          :error="widthError"
-          @change="(v) => emit('width', v)"
-        />
-        <div class="wall-tools">
-          <ConstraintToggles
-            :orientation="planWall.orientation"
-            :locked="planWall.locked"
-            @orientation="(o) => emit('orientation', o)"
-            @lock="emit('lock')"
-          />
-          <button class="house-btn" :class="{ on: planWall.house }" :disabled="planWall.house" @click="emit('house')">
-            {{ planWall.house ? 'House wall' : 'Set as house wall' }}
+  <aside class="dims dv-panel" @pointerdown.stop>
+    <div class="scroll">
+      <!-- global heights -->
+      <section>
+        <div class="sec-head">
+          <span class="dv-title">Room height</span>
+          <button class="dv-act sm" :disabled="!house?.customHeights" title="Use the system default heights" @click="reset">
+            <span class="material-icons" aria-hidden="true">restart_alt</span>
+            Reset to default
           </button>
         </div>
-      </template>
-      <p v-else class="empty">Click a wall (or its dimension) in the 3D view to change its width.</p>
-    </section>
+        <template v-if="house">
+          <LengthField
+            label="Front Height"
+            :value="house.frontHeight"
+            :unit="unit"
+            hint="Top of the top channel at the front (low) wall"
+            @change="setFront"
+          />
+          <LengthField
+            label="Back Height"
+            :value="house.heightAtHouse"
+            :unit="unit"
+            hint="Top of the top channel at the house wall"
+            @change="setBack"
+          />
+          <p v-if="heightError" class="error">{{ heightError }}</p>
+          <p class="note">
+            Roof slope <span class="dv-mono">{{ slopeText }}</span><span v-if="plan.heights?.back == null"> · default slope (back height follows the front height and depth)</span>
+          </p>
+        </template>
+        <p v-else class="note">Heights are available once the plan has one house wall.</p>
+      </section>
 
-    <!-- windows & doors of the selected wall -->
-    <section v-if="planWall && !planWall.house">
-      <div class="sec-head">
-        <span>Windows &amp; doors</span>
-        <button class="reset" :disabled="!planWall.windows" title="All panels back to Fixed, no transom" @click="resetOptions">
-          <svg viewBox="0 0 16 16"><path d="M2.5 5.5h9l-2-2M13.5 10.5h-9l2 2" /></svg>
-          Reset
-        </button>
-      </div>
-      <template v-if="panelRows.length">
-        <div class="prow head">
-          <span>#</span><span>Type</span><span>Transom</span><span class="pw">Opening</span>
+      <!-- selected wall -->
+      <section>
+        <div class="sec-head">
+          <span class="dv-title">{{ planWall ? wallName : 'Wall width' }}</span>
+          <button v-if="planWall" class="close" title="Deselect wall" @click="emit('close')">
+            <span class="material-icons" aria-hidden="true">close</span>
+          </button>
         </div>
-        <div v-for="r in panelRows" :key="r.k" class="prow">
-          <span class="pnum">{{ r.k + 1 }}</span>
-          <select :value="r.type" :aria-label="`Panel ${r.k + 1} type`" @change="setOption(r.k, { type: $event.target.value })">
-            <option
-              v-for="t in spec.panelTypes"
-              :key="t.id"
-              :value="t.id"
-              :disabled="availability[r.k]?.[t.id] && !availability[r.k][t.id].ok"
-              :title="availability[r.k]?.[t.id]?.reason ?? ''"
-            >
-              {{ t.label }}
-            </option>
-          </select>
-          <label class="tr" :title="r.type === 'door' ? 'A door gets its header from the door rule (raked walls only)' : r.type === 'solid' ? 'Solid panels have no rails' : '3V: transom rail 10&quot; below the top'">
-            <input
-              type="checkbox"
-              :checked="r.transom"
-              :disabled="r.type === 'door' || r.type === 'solid'"
-              @change="setOption(r.k, { transom: $event.target.checked })"
+        <template v-if="planWall">
+          <LengthField
+            label="Width"
+            :value="width"
+            :unit="unit"
+            :min="shortest"
+            :hint="widthHint"
+            :error="widthError"
+            @change="(v) => emit('width', v)"
+          />
+          <div class="wall-tools">
+            <ConstraintToggles
+              :orientation="planWall.orientation"
+              :locked="planWall.locked"
+              @orientation="(o) => emit('orientation', o)"
+              @lock="emit('lock')"
             />
-          </label>
-          <span class="pw">{{ r.width != null ? exact(r.width) : '–' }}</span>
-          <p v-for="(e, i) in r.errors" :key="i" class="error full">{{ e }}</p>
+            <button class="house-btn dv-act" :class="{ on: planWall.house }" :disabled="planWall.house" @click="emit('house')">
+              <span class="material-icons" aria-hidden="true">home</span>
+              {{ planWall.house ? 'House wall' : 'Set as house wall' }}
+            </button>
+          </div>
+        </template>
+        <p v-else class="empty">Click a wall (or its dimension) in the 3D view to change its width.</p>
+      </section>
+
+      <!-- windows & doors of the selected wall -->
+      <section v-if="planWall && !planWall.house">
+        <div class="sec-head">
+          <span class="dv-title">Windows &amp; doors</span>
+          <button class="dv-act sm" :disabled="!planWall.windows" title="All panels back to Fixed, no transom" @click="resetOptions">
+            <span class="material-icons" aria-hidden="true">restart_alt</span>
+            Reset
+          </button>
         </div>
-        <p v-if="optionError" class="error">{{ optionError }}</p>
-        <p v-if="optionNoticeText" class="notice">{{ optionNoticeText }}</p>
-        <p v-for="(m, i) in wallWarnings" :key="'w' + i" class="warn">{{ m }}</p>
-        <p class="note">
-          Panels numbered left → right, seen from outside. Width limits:
-          {{ layoutWall.limits.label.toLowerCase() }} {{ exact(layoutWall.limits.min) }}–{{ exact(layoutWall.limits.max) }}.
-          A door is a fixed {{ exact(spec.doorWidth) }} opening, one per wall. Glass, sashes and the door leaf are visual only.
-        </p>
-      </template>
-      <p v-else class="empty">Fix this wall's width or panel count first; panel options need a valid layout.</p>
-    </section>
+        <template v-if="panelRows.length">
+          <div class="plist">
+            <div class="prow head">
+              <span>#</span><span>Type</span><span>Transom</span><span class="pw">Opening</span>
+            </div>
+            <div v-for="r in panelRows" :key="r.k" class="prow">
+              <span class="pnum">{{ r.k + 1 }}</span>
+              <select class="dv-input" :value="r.type" :aria-label="`Panel ${r.k + 1} type`" @change="setOption(r.k, { type: $event.target.value })">
+                <option
+                  v-for="t in spec.panelTypes"
+                  :key="t.id"
+                  :value="t.id"
+                  :disabled="availability[r.k]?.[t.id] && !availability[r.k][t.id].ok"
+                  :title="availability[r.k]?.[t.id]?.reason ?? ''"
+                >
+                  {{ t.label }}
+                </option>
+              </select>
+              <label class="tr" :title="r.type === 'door' ? 'A door gets its header from the door rule (raked walls only)' : r.type === 'solid' ? 'Solid panels have no rails' : '3V: transom rail 10&quot; below the top'">
+                <input
+                  type="checkbox"
+                  :checked="r.transom"
+                  :disabled="r.type === 'door' || r.type === 'solid'"
+                  @change="setOption(r.k, { transom: $event.target.checked })"
+                />
+              </label>
+              <span class="pw">{{ r.width != null ? exact(r.width) : '–' }}</span>
+              <p v-for="(e, i) in r.errors" :key="i" class="error full">{{ e }}</p>
+            </div>
+          </div>
+          <p v-if="optionError" class="error">{{ optionError }}</p>
+          <p v-if="optionNoticeText" class="notice">{{ optionNoticeText }}</p>
+          <p v-for="(m, i) in wallWarnings" :key="'w' + i" class="warn">{{ m }}</p>
+          <p class="note">
+            Panels numbered left → right, seen from outside. Width limits:
+            {{ layoutWall.limits.label.toLowerCase() }} {{ exact(layoutWall.limits.min) }}–{{ exact(layoutWall.limits.max) }}.
+            A door is a fixed {{ exact(spec.doorWidth) }} opening, one per wall. Glass, sashes and the door leaf are visual only.
+          </p>
+        </template>
+        <p v-else class="empty">Fix this wall's width or panel count first; panel options need a valid layout.</p>
+      </section>
+    </div>
   </aside>
 </template>
 
 <style scoped>
+/* DaVinci side panel: w-[340px] white/95 rounded-xl, inner p-3 scroll; sections split by gray-100 */
 .dims {
-  width: 280px;
+  width: 300px;
   max-height: calc(100% - 24px);
-  overflow-y: auto;
-  background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
-  padding: 14px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-2);
 }
-h2 {
-  margin: 0 0 6px;
-  font-size: 20px;
-  font-weight: 600;
-  color: #1f2328;
+.scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px;
 }
 section {
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-  margin-top: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-soft);
 }
-section:first-of-type {
-  border-top: none;
-  margin-top: 0;
+section:last-child {
+  border-bottom: none;
 }
 .sec-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--brand);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-.reset {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: none;
-  background: none;
-  cursor: pointer;
-  font-size: 12px;
-  color: #333;
-  text-transform: none;
-  letter-spacing: 0;
-  font-weight: 400;
-  padding: 3px 4px;
-  border-radius: 4px;
-}
-.reset:hover:not(:disabled) {
-  background: #eef2f8;
-}
-.reset:disabled {
-  color: #b5bac1;
-  cursor: default;
-}
-.reset svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 0;
 }
 .close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
   border: none;
+  border-radius: 6px;
   background: none;
+  color: var(--text-faint);
   font-size: 18px;
-  line-height: 18px;
   cursor: pointer;
-  color: #555;
+  transition: color 0.15s, background-color 0.15s;
+}
+.close:hover {
+  background: var(--border-soft);
+  color: var(--text-2);
 }
 .note,
 .empty,
-.error {
-  font-size: 11px;
+.error,
+.notice,
+.warn {
+  margin: 6px 0 0;
+  font-size: 10px;
   line-height: 1.4;
-  margin: 6px 0 4px;
 }
 .note,
 .empty {
-  color: #7a818b;
+  color: var(--text-muted);
 }
 .empty {
-  font-size: 12px;
-  padding: 6px 0 8px;
+  font-size: 11px;
+  margin: 0;
 }
 .error {
-  color: #b42318;
+  color: #b91c1c;
 }
 .notice {
-  font-size: 11px;
-  line-height: 1.4;
-  margin: 6px 0 4px;
-  color: #1a6b3c;
+  color: #15803d;
 }
 .warn {
-  font-size: 11px;
-  line-height: 1.4;
-  margin: 6px 0 4px;
-  color: #9a6700;
-}
-.prow {
-  display: grid;
-  grid-template-columns: 22px minmax(92px, 1fr) 40px 56px;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 0;
-  font-size: 12px;
-}
-.prow.head {
-  font-size: 10px;
-  color: #7a818b;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-  padding-top: 6px;
-}
-.prow .pnum {
-  font-weight: 600;
-  color: #1f2328;
-  text-align: center;
-}
-.prow select {
-  height: 26px;
-  border: 1px solid #c8cdd4;
-  border-radius: 4px;
-  background: #fff;
-  font-size: 12px;
-  padding: 0 4px;
-  min-width: 0;
-}
-.prow .tr {
-  display: flex;
-  justify-content: center;
-}
-.prow .pw {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  color: #444;
-}
-.prow .full {
-  grid-column: 1 / -1;
-  margin: 0 0 2px;
+  color: #b45309; /* tw amber-700 */
 }
 .wall-tools {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 0 6px;
+  padding-top: 4px;
 }
 .house-btn {
   flex: 1;
-  height: 26px;
-  border: 1px solid #c8cdd4;
-  border-radius: 4px;
-  background: #fff;
-  color: var(--brand);
-  font-size: 12px;
-  cursor: pointer;
 }
-.house-btn.on {
-  background: #e8ebf0;
-  color: #555;
-  cursor: default;
+
+/* panel list: rounded-lg border gray-200 rows */
+.plist {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.prow {
+  display: grid;
+  grid-template-columns: 18px minmax(92px, 1fr) 44px 62px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+}
+.prow + .prow {
+  border-top: 1px solid var(--border-soft);
+}
+.prow.head {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  background: #f9fafb;
+  font-family: var(--font-title);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.prow .pnum {
+  font-family: var(--font-mono);
+  color: var(--text);
+  text-align: center;
+}
+.prow select {
+  height: 28px;
+  min-width: 0;
+  padding: 0 4px;
+}
+.prow .tr {
+  display: flex;
+  justify-content: center;
+}
+.prow .tr input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--brand);
+}
+.prow .pw {
+  text-align: right;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.prow.head .pw {
+  font-family: var(--font-title);
+  color: var(--text-faint);
+}
+.prow .full {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 </style>

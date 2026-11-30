@@ -422,7 +422,7 @@ function onFit() {
           @pointerdown.stop
           @click="onSplit(w.index)"
         >
-          +
+          <span class="material-icons" aria-hidden="true">add</span>
         </button>
 
         <button
@@ -475,24 +475,21 @@ function onFit() {
     </div>
 
     <!-- toolbar -->
-    <div class="toolbar" @pointerdown.stop>
-      <div class="tool-group">
-        <button class="tool" title="Undo (Ctrl+Z)" :disabled="!canUndo" @click="onUndo">
-          <svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></svg>
+    <div class="toolbar dv-bar" @pointerdown.stop>
+      <div class="dv-bar">
+        <button class="dv-btn" data-tip="Undo (Ctrl+Z)" aria-label="Undo" :disabled="!canUndo" @click="onUndo">
+          <span class="material-icons" aria-hidden="true">undo</span>
         </button>
-        <button class="tool" title="Redo (Ctrl+Y)" :disabled="!canRedo" @click="onRedo">
-          <svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h3" /></svg>
+        <button class="dv-btn" data-tip="Redo (Ctrl+Y)" aria-label="Redo" :disabled="!canRedo" @click="onRedo">
+          <span class="material-icons" aria-hidden="true">redo</span>
         </button>
-        <button class="tool" title="Fit to Zoom" @click="onFit">
-          <svg viewBox="0 0 24 24">
-            <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" />
-            <rect x="8" y="9" width="8" height="6" rx="1" />
-          </svg>
+        <button class="dv-btn" data-tip="Fit to Zoom" aria-label="Fit to Zoom" @click="onFit">
+          <span class="material-icons" aria-hidden="true">restart_alt</span>
         </button>
       </div>
-      <div class="unit-group">
-        <button class="unit" :class="{ on: unit === 'in' }" @click="unit = 'in'">in.</button>
-        <button class="unit" :class="{ on: unit === 'mm' }" @click="unit = 'mm'">mm</button>
+      <div class="dv-seg">
+        <button :class="{ on: unit === 'in' }" title="Inches" @click="unit = 'in'">in.</button>
+        <button :class="{ on: unit === 'mm' }" title="Millimeters" @click="unit = 'mm'">mm</button>
       </div>
     </div>
 
@@ -564,7 +561,7 @@ function onFit() {
   cursor: move;
 }
 .handles rect:hover {
-  fill: #4b6fa8;
+  fill: var(--brand-hover);
 }
 
 .overlay {
@@ -597,11 +594,12 @@ function onFit() {
   border: none;
   background: #fff;
   color: var(--brand);
-  font-size: 16px;
-  line-height: 16px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
   padding: 0;
   cursor: pointer;
-  box-shadow: 0 0 0 1px #e5e7eb;
+  box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.15);
 }
 .split-btn:hover {
   background: var(--brand);
@@ -613,9 +611,10 @@ function onFit() {
   transform: translate(-50%, -50%);
   border: none;
   background: #fff;
-  padding: 1px 4px;
+  padding: 2px 5px;
   font-size: 13px;
-  color: #222;
+  font-weight: 500;
+  color: var(--text);
   cursor: pointer;
   white-space: nowrap;
   border-radius: 3px;
@@ -645,77 +644,18 @@ function onFit() {
 .toolbar {
   position: absolute;
   top: 12px;
-  right: 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
-}
-.tool-group {
-  display: flex;
-  gap: 2px;
-  padding: 4px;
-  background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-}
-.tool {
-  width: 30px;
-  height: 30px;
-  border: none;
-  background: transparent;
-  border-radius: 4px;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  color: var(--brand);
-}
-.tool:hover:not(:disabled) {
-  background: #eef2f8;
-}
-.tool:disabled {
-  color: #b8bec8;
-  cursor: default;
-}
-.tool svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.unit-group {
-  display: flex;
-  flex-direction: column;
-  border-radius: 4px;
-  overflow: hidden;
-}
-.unit {
-  width: 36px;
-  height: 30px;
-  border: none;
-  background: #eef0f3;
-  color: #333;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.unit.on {
-  background: var(--brand);
-  color: #fff;
+  left: 12px;
+  gap: 8px;
 }
 
 .message {
   position: absolute;
   left: 50%;
-  bottom: 20px;
+  bottom: 68px; /* above the 2D / 3D toggle */
   transform: translateX(-50%);
-  background: #2b2f36;
+  background: var(--canvas-btn);
   color: #fff;
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-radius: 6px;
   font-size: 13px;
 }

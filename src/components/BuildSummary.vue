@@ -44,184 +44,466 @@ function step(w, delta) {
 
 <template>
   <aside class="summary">
-    <h2>Build summary <span class="sys">{{ layout.spec.name }}</span></h2>
+    <header class="top">
+      <h2>Build summary</h2>
+      <span class="badge">{{ layout.spec.name }}</span>
+    </header>
 
-    <ul v-if="generalErrors.length" class="msgs error">
-      <li v-for="(e, i) in generalErrors" :key="'e' + i">{{ e.message }}</li>
-    </ul>
+    <div class="body">
+      <div v-if="generalErrors.length" class="alert error">
+        <span class="material-icons" aria-hidden="true">error</span>
+        <ul>
+          <li v-for="(e, i) in generalErrors" :key="'e' + i">{{ e.message }}</li>
+        </ul>
+      </div>
 
-    <div v-if="layout.house" class="house">
-      House wall · room depth {{ len(layout.house.depth) }} · wall top {{ len(layout.house.frontHeight) }} →
-      {{ len(layout.house.heightAtHouse) }} at the house
+      <!-- room: depth and heights -->
+      <section v-if="layout.house" class="room card">
+        <div class="room-head dv-title">Room</div>
+        <div class="stats">
+          <div class="stat">
+            <span class="k">Depth</span>
+            <span class="v">{{ len(layout.house.depth) }}</span>
+          </div>
+          <div class="stat">
+            <span class="k">Wall top</span>
+            <span class="v">{{ len(layout.house.frontHeight) }}</span>
+          </div>
+          <div class="stat">
+            <span class="k">At house</span>
+            <span class="v">{{ len(layout.house.heightAtHouse) }}</span>
+          </div>
+        </div>
+      </section>
+
+      <div v-if="layout.warnings.length" class="alert note">
+        <span class="material-icons" aria-hidden="true">warning</span>
+        <ul>
+          <li v-for="(w, i) in layout.warnings" :key="'w' + i">{{ w.message }}</li>
+        </ul>
+      </div>
+
+      <!-- one card per wall -->
+      <section v-for="w in walls" :key="w.index" class="wall card" :class="{ bad: !w.buildable }">
+        <header class="wall-head">
+          <div class="wall-title">
+            <span class="name">
+              <span class="state material-icons" :title="w.buildable ? 'Buildable' : 'Not buildable'" aria-hidden="true">{{
+                w.buildable ? 'check_circle' : 'error'
+              }}</span>
+              {{ w.name }}
+            </span>
+            <span class="ends">
+              {{ endLabel(w.leftEnd) }}
+              <span class="material-icons" aria-hidden="true">arrow_right_alt</span>
+              {{ endLabel(w.rightEnd) }}
+            </span>
+          </div>
+          <span class="len">{{ len(w.length) }}</span>
+        </header>
+
+        <div class="count-row">
+          <span class="k">Panels</span>
+          <button v-if="w.requested != null" class="auto dv-act sm" title="Use the automatic panel count" @click="emit('count', w.index, null)">
+            <span class="material-icons" aria-hidden="true">restart_alt</span>
+            Auto
+          </button>
+          <span v-else class="auto-tag dv-badge" title="Panel count is chosen automatically">AUTO</span>
+          <div class="dv-stepper" role="group" aria-label="Panels">
+            <button :disabled="(w.count ?? 1) <= 1" title="Fewer panels" aria-label="Fewer panels" @click="step(w, -1)">
+              <span class="material-icons" aria-hidden="true">remove</span>
+            </button>
+            <span class="dv-value" aria-live="polite">{{ w.count ?? '–' }}</span>
+            <button title="More panels" aria-label="More panels" @click="step(w, 1)">
+              <span class="material-icons" aria-hidden="true">add</span>
+            </button>
+          </div>
+        </div>
+
+        <dl class="facts">
+          <div v-if="w.panelSize != null">
+            <dt>Panel size (X)</dt>
+            <dd :title="len(w.panelSize)">{{ exact(w.panelSize) }}</dd>
+          </div>
+          <div v-if="w.panels.length">
+            <dt>Windows</dt>
+            <dd class="txt">{{ typesText(w) }}</dd>
+          </div>
+          <div v-if="w.doors">
+            <dt>Door opening (D)</dt>
+            <dd>{{ exact(layout.spec.doorWidth) }}</dd>
+          </div>
+          <div>
+            <dt>{{ w.limits.label }}</dt>
+            <dd>{{ len(w.limits.min) }} – {{ len(w.limits.max) }}</dd>
+          </div>
+        </dl>
+
+        <div v-if="w.error || w.panels.some((p) => p.errors.length)" class="wall-errors">
+          <p v-if="w.error" class="err"><span class="material-icons" aria-hidden="true">error</span>{{ w.error }}</p>
+          <p v-for="(e, i) in w.panels.flatMap((p) => p.errors)" :key="'pe' + i" class="err">
+            <span class="material-icons" aria-hidden="true">error</span>{{ e }}
+          </p>
+        </div>
+      </section>
+
+      <div v-for="v in layout.errors.filter((e) => e.vertex != null)" :key="'v' + v.vertex" class="alert error">
+        <span class="material-icons" aria-hidden="true">error</span>
+        <ul>
+          <li>{{ v.message }}</li>
+        </ul>
+      </div>
+      <div v-if="notes.length" class="alert info">
+        <span class="material-icons" aria-hidden="true">info</span>
+        <ul>
+          <li v-for="(n, i) in notes" :key="'n' + i">{{ n }}</li>
+        </ul>
+      </div>
+
+      <details class="formula">
+        <summary>
+          <span class="dv-title">Panel size formula</span>
+          <span class="chev material-icons" aria-hidden="true">keyboard_arrow_down</span>
+        </summary>
+        <div class="formula-body">
+          <code>X = (L − C − W − (N−1)·P) / N</code>
+          <span class="cap">With a door (N = panels besides the door)</span>
+          <code>X = (L − C − W − D − N·P) / N</code>
+          <dl class="legend">
+            <div><dt>D</dt><dd>{{ exact(layout.spec.doorWidth) }} door</dd></div>
+            <div><dt>C</dt><dd>{{ exact(layout.spec.cornerAllowance) }} corner</dd></div>
+            <div><dt>W</dt><dd>{{ exact(layout.spec.wallAllowance) }} house</dd></div>
+            <div><dt>P</dt><dd>{{ exact(layout.spec.panelJoint) }} joint</dd></div>
+          </dl>
+        </div>
+      </details>
     </div>
-    <ul v-if="layout.warnings.length" class="msgs note">
-      <li v-for="(w, i) in layout.warnings" :key="'w' + i">{{ w.message }}</li>
-    </ul>
-
-    <section v-for="w in walls" :key="w.index" class="wall" :class="{ bad: !w.buildable }">
-      <header>
-        <span class="name">{{ w.name }}</span>
-        <span class="len">{{ len(w.length) }}</span>
-      </header>
-      <div class="row">
-        <span class="muted">{{ endLabel(w.leftEnd) }} → {{ endLabel(w.rightEnd) }}</span>
-      </div>
-      <div class="row">
-        <span class="muted">Panels</span>
-        <span class="stepper">
-          <button :disabled="(w.count ?? 1) <= 1" title="Fewer panels" @click="step(w, -1)">−</button>
-          <b>{{ w.count ?? '–' }}</b>
-          <button title="More panels" @click="step(w, 1)">+</button>
-        </span>
-        <button v-if="w.requested != null" class="auto" title="Use the automatic panel count" @click="emit('count', w.index, null)">Auto</button>
-        <span v-else class="auto-tag">auto</span>
-      </div>
-      <div v-if="w.panelSize != null" class="row">
-        <span class="muted">Panel size (X)</span>
-        <span :title="len(w.panelSize)">{{ exact(w.panelSize) }}</span>
-      </div>
-      <div v-if="w.panels.length" class="row">
-        <span class="muted">Windows</span>
-        <span>{{ typesText(w) }}</span>
-      </div>
-      <div v-if="w.doors" class="row">
-        <span class="muted">Door opening (D)</span>
-        <span>{{ exact(layout.spec.doorWidth) }}</span>
-      </div>
-      <div class="row">
-        <span class="muted">{{ w.limits.label }}</span>
-        <span>{{ len(w.limits.min) }} – {{ len(w.limits.max) }}</span>
-      </div>
-      <p v-if="w.error" class="err">{{ w.error }}</p>
-      <p v-for="(e, i) in w.panels.flatMap((p) => p.errors)" :key="'pe' + i" class="err">{{ e }}</p>
-    </section>
-
-    <ul v-for="v in layout.errors.filter((e) => e.vertex != null)" :key="'v' + v.vertex" class="msgs error">
-      <li>{{ v.message }}</li>
-    </ul>
-    <ul v-if="notes.length" class="msgs note">
-      <li v-for="(n, i) in notes" :key="'n' + i">{{ n }}</li>
-    </ul>
-
-    <p class="foot">
-      X = (L − C − W − (N−1)·P) / N<br />
-      with a door: X = (L − C − W − D − N·P) / N, N = panels besides the door, D {{ exact(layout.spec.doorWidth) }}<br />
-      C {{ exact(layout.spec.cornerAllowance) }} (corner) · W {{ exact(layout.spec.wallAllowance) }} (house) · P
-      {{ exact(layout.spec.panelJoint) }}
-    </p>
   </aside>
 </template>
 
 <style scoped>
+/* DaVinci side-panel language: Syne section titles, DM Mono values, 11px gray-600 labels,
+   rounded-lg gray-200 bordered lists, white stepper with gray-500 buttons */
 .summary {
   height: 100%;
   overflow-y: auto;
-  padding: 12px 14px 16px;
-  background: var(--panel);
+  overscroll-behavior: contain;
+  background: #f9fafb;
   border-right: 1px solid var(--border);
-  font-size: 13px;
+  font-size: 11px;
+  color: var(--text-2);
+  scrollbar-width: thin;
+  scrollbar-color: #d1d5db transparent;
+}
+
+/* ---- header ---- */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px;
+  background: #fff;
+  border-bottom: 1px solid var(--border);
 }
 h2 {
-  font-size: 14px;
-  margin: 0 0 10px;
-  color: var(--brand);
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.badge {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.body {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
 }
-.sys {
-  font-size: 11px;
-  font-weight: 500;
-  color: #667;
-}
-.house {
-  font-size: 12px;
-  color: #555;
-  margin-bottom: 10px;
-  line-height: 1.4;
-}
-.wall {
+
+/* ---- cards ---- */
+.card {
   background: #fff;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px 10px;
-  margin-bottom: 8px;
+  border-radius: 8px;
+  overflow: hidden;
 }
-.wall.bad {
-  border-color: #e7b4ae;
+
+/* room */
+.room {
+  padding: 0 12px 12px;
 }
-.wall header {
+.room-head {
   display: flex;
-  justify-content: space-between;
-  font-weight: 600;
-  margin-bottom: 4px;
+  align-items: center;
+  min-height: 34px;
 }
-.row {
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--border-soft);
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fff;
+  min-width: 0;
+}
+.stat .k {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.stat .v {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* wall */
+.wall.bad {
+  border-color: #fca5a5;
+  box-shadow: inset 3px 0 0 #dc2626;
+}
+.wall-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 8px;
+}
+.wall-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.state {
+  font-size: 16px;
+  color: #16a34a;
+}
+.bad .state {
+  color: #dc2626;
+}
+.ends {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 22px;
+  font-size: 10px;
+  color: var(--text-faint);
+}
+.ends .material-icons {
+  font-size: 16px;
+}
+.len {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--border-soft);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--brand);
+  white-space: nowrap;
+}
+
+/* rows: px-3 h-10, split by gray-100 */
+.count-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  justify-content: space-between;
-  min-height: 24px;
+  height: 40px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border-soft);
 }
-.muted {
-  color: #6b7280;
-}
-.stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-.stepper button,
-.auto {
-  border: 1px solid var(--border);
-  background: #fff;
-  border-radius: 4px;
-  cursor: pointer;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
-  color: var(--brand);
-}
-.stepper button:disabled {
-  color: #bbb;
-  cursor: default;
+.count-row .k {
+  flex: 1;
 }
 .auto-tag {
-  font-size: 11px;
-  color: #8a8f97;
-  width: 36px;
-  text-align: center;
+  letter-spacing: 0.05em;
 }
-.auto {
+.facts {
+  margin: 0;
+  padding: 0;
+}
+.facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border-soft);
+}
+dt {
+  white-space: nowrap;
+}
+dd.txt {
+  font-family: var(--font);
+  font-weight: 500;
+}
+dd {
+  margin: 0;
+  text-align: right;
+  font-family: var(--font-mono);
   font-size: 11px;
-  width: 36px;
+  color: var(--text);
+}
+
+.wall-errors {
+  padding: 8px 12px;
+  background: #fef2f2;
+  border-top: 1px solid #fee2e2;
 }
 .err {
-  margin: 6px 0 0;
-  color: #b42318;
-  font-size: 12px;
-  line-height: 1.35;
-}
-.msgs {
-  margin: 0 0 8px;
-  padding: 8px 10px 8px 24px;
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 1.4;
-}
-.msgs.error {
-  background: #fdecea;
-  color: #8a1c13;
-}
-.msgs.note {
-  background: #fff6e0;
-  color: #6b4e00;
-}
-.foot {
-  margin-top: 12px;
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  color: #b91c1c;
   font-size: 11px;
-  color: #8a8f97;
   line-height: 1.4;
+}
+.err + .err {
+  margin-top: 4px;
+}
+.err .material-icons {
+  font-size: 15px;
+}
+
+/* ---- alerts ---- */
+.alert {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.alert > .material-icons {
+  font-size: 16px;
+}
+.alert ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.alert li + li {
+  margin-top: 4px;
+}
+.alert.error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+.alert.note {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+.alert.info {
+  background: #f0f4f8;
+  border-color: #d5dfe9;
+  color: var(--brand);
+}
+
+/* ---- formula (CanvasPanelSection-style header) ---- */
+.formula {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+.formula summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 0 12px;
+  color: var(--text-faint);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: color 0.15s;
+}
+.formula summary::-webkit-details-marker {
+  display: none;
+}
+.formula summary:hover,
+.formula summary:hover .dv-title {
+  color: var(--text-2);
+}
+.chev {
+  font-size: 18px;
+  transition: transform 0.2s;
+}
+.formula[open] .chev {
+  transform: rotate(180deg);
+}
+.formula-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 12px 12px;
+}
+code {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--border-soft);
+  font: 11px/1.3 var(--font-mono);
+  color: var(--text);
+}
+.cap {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
+  margin: 4px 0 0;
+}
+.legend > div {
+  display: flex;
+  gap: 6px;
+}
+.legend dt {
+  width: 12px;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--brand);
+}
+.legend dd {
+  text-align: left;
+  font-family: var(--font);
+  font-size: 10px;
+  color: var(--text-muted);
 }
 </style>
