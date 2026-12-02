@@ -4,10 +4,13 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { buildSunroom, disposeGroup } from '../sunroom/build3d.js'
+import { computeCutList } from '../sunroom/cutlist.js'
+import { buildCutListWorkbook } from '../sunroom/cutlistExport.js'
+import PartsList from './PartsList.vue'
 import { applyExplode, prepareExplode, wallExplodeOffset } from '../sunroom/explode.js'
 import { SECTIONS_4SEASON } from '../sunroom/spec4season.js'
 import { outwardNormal, wallEndpoints, wallLength } from '../floorplan/geometry.js'
-import { formatInches, formatMm } from '../floorplan/units.js'
+import { formatAngle, formatInches, formatMm } from '../floorplan/units.js'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
 import DimensionsPanel from './DimensionsPanel.vue'
@@ -552,6 +555,7 @@ function isolate(key, { frame = false } = {}) {
   })
   isolatedMeshes = meshes
   isolated.value = { key, ...describe(meshes[0]) }
+  buildIsoDims()
   updateOverlays()
   if (frame) frameObjects(meshes, true)
   return true
@@ -559,6 +563,7 @@ function isolate(key, { frame = false } = {}) {
 
 function exitIsolation() {
   if (!isolated.value) return
+  disposeIsoDims()
   model?.traverse((o) => {
     if (o.isMesh) o.visible = true
   })
@@ -567,6 +572,106 @@ function exitIsolation() {
   updateOverlays()
   if (savedView) flyTo(savedView.position, savedView.target)
   savedView = null
+}
+
+// ---------------------------------------------------------------------------
+// Parts list (sunroom/cutlist.js). The cut list is numeric (layout + die sections); the viewer
+// only displays it: "View in 3D" isolates the row's mesh, and an isolated part shows the row's
+// running length and angles plus a dimension line along its long-point edge. Nothing measured
+// from the meshes is shown or fed back.
+// ---------------------------------------------------------------------------
+const showParts = ref(false)
+const partsError = ref('')
+const cutList = computed(() => {
+  try {
+    return computeCutList(props.layout, SECTIONS_4SEASON)
+  } catch (e) {
+    // never show a partial list: block it with the reason
+    return { ok: false, blocked: `Parts list could not be computed: ${e.message}`, rows: [], notes: [] }
+  }
+})
+const isolatedRow = computed(() => (isolated.value ? cutList.value.rows.find((r) => r.meshKey === isolated.value.key) ?? null : null))
+const cutLen = (v) => (unit.value === 'mm' ? formatMm(v) : `${v.toFixed(4)}"`)
+
+function viewPart(row) {
+  partsError.value = ''
+  if (!isolate(row.meshKey, { frame: true })) partsError.value = `${row.mark} is not in the 3D model.`
+}
+
+function exportParts() {
+  partsError.value = ''
+  try {
+    const now = new Date()
+    const bytes = buildCutListWorkbook(cutList.value, { layout: props.layout, generatedAt: now })
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const url = URL.createObjectURL(blob)
+    const p = (n) => String(n).padStart(2, '0')
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `sunroom-parts-list-${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}.xlsx`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (e) {
+    partsError.value = e.message
+  }
+}
+
+const ISO_DIM_OFFSET_IN = 4 // visual: dimension line distance outside the part
+const isoDimMaterial = new THREE.LineBasicMaterial({ color: 0xe0a100, depthTest: false, transparent: true })
+let isoDims = null
+
+function disposeIsoDims() {
+  if (!isoDims) return
+  isoDims.parent?.remove(isoDims)
+  isoDims.traverse((o) => {
+    if (o.isLineSegments) o.geometry.dispose()
+    if (o.isCSS2DObject) o.element.remove()
+  })
+  isoDims = null
+}
+
+/** Dimension of the isolated part, drawn from its cut-list row (visual consumer only). */
+function buildIsoDims() {
+  disposeIsoDims()
+  const row = isolatedRow.value
+  if (!row || !isolatedMeshes.length) return
+  const w = (p) => new THREE.Vector3(p.x, p.z, p.y) // plan x/y + z up -> world
+  const a = w(row.line.from)
+  const b = w(row.line.to)
+  // offset to the outside of the wall (corners: outside of both walls)
+  const outward = new THREE.Vector3()
+  const wallOut = (lw) => lw && outward.add(new THREE.Vector3(-lw.inward.x, 0, -lw.inward.y))
+  if (row.wall != null) wallOut(props.layout.walls.find((x) => x.index === row.wall))
+  else {
+    const c = props.layout.corners.find((x) => x.vertex === row.corner)
+    if (c) for (const i of [c.wallLeft, c.wallRight]) wallOut(props.layout.walls.find((x) => x.index === i))
+  }
+  if (outward.lengthSq() > 0) outward.normalize().multiplyScalar(ISO_DIM_OFFSET_IN)
+  const a2 = a.clone().add(outward)
+  const b2 = b.clone().add(outward)
+  isoDims = new THREE.Group()
+  isoDims.name = 'iso-dims'
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([a2, b2, a, a2, b, b2]), isoDimMaterial)
+  lines.renderOrder = 20
+  isoDims.add(lines)
+  const label = (text, pos, cls, title) => {
+    const el = document.createElement('div')
+    el.className = `iso-dim ${cls}`
+    el.textContent = text
+    if (title) el.title = title
+    const o = new CSS2DObject(el)
+    o.position.copy(pos)
+    isoDims.add(o)
+  }
+  const sp = Math.abs(row.runningLength - row.shortPoint) > 1e-6 ? ` · SP ${cutLen(row.shortPoint)}` : ''
+  label(`${cutLen(row.runningLength)}${sp}`, a2.clone().lerp(b2, 0.5), 'len', 'Running length (long point to long point)')
+  const endText = (n, e) => `A${n} ${formatAngle(e.angle)}${e.bevel != null ? ` / bev ${formatAngle(e.bevel)}` : ''}`
+  label(endText(1, row.end1), a2, 'end', `End 1: ${row.end1.orientation}`)
+  label(endText(2, row.end2), b2, 'end', `End 2: ${row.end2.orientation}`)
+  // child of the mesh: its geometry is in world coordinates, so the line follows explode offsets
+  isolatedMeshes[0].add(isoDims)
 }
 
 /** Dimensions and wall pick surfaces only make sense on the assembled, un-isolated model. */
@@ -705,6 +810,7 @@ function frameObjects(objects, animate) {
 }
 
 function rebuild() {
+  disposeIsoDims() // attached to a mesh of the old model; isolate() below rebuilds it
   if (model) {
     scene.remove(model)
     disposeGroup(model)
@@ -798,6 +904,10 @@ watch(
     if (a) requestAnimationFrame(resize)
   },
 )
+// the isolated part's dimension labels follow the unit
+watch(unit, () => {
+  if (isolated.value) buildIsoDims()
+})
 // label text follows the unit; label + wall highlight follow the selection
 watch([unit, () => editor.open, () => editor.wall, selection], () => {
   if (renderer && model) {
@@ -824,6 +934,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('blur', onBlur)
   disposeDims()
   disposePicks()
+  disposeIsoDims()
+  isoDimMaterial.dispose()
   clearHighlightMats()
   pickHidden.dispose()
   pickSelected.dispose()
@@ -876,13 +988,43 @@ defineExpose({ fit })
       >
         <span class="material-icons" aria-hidden="true">window</span>
       </button>
+      <button
+        class="dv-btn"
+        :class="{ on: showParts }"
+        data-tip="Parts list"
+        aria-label="Parts list"
+        :aria-pressed="showParts"
+        @click="showParts = !showParts"
+      >
+        <span class="material-icons" aria-hidden="true">list_alt</span>
+      </button>
     </div>
+
+    <PartsList
+      v-if="showParts"
+      class="parts-dock"
+      :cut-list="cutList"
+      :unit="unit"
+      :active-key="isolatedRow ? isolated.key : null"
+      :error="partsError"
+      @view="viewPart"
+      @export="exportParts"
+      @close="showParts = false"
+    />
 
     <div v-if="isolated" class="isolation" role="status">
       <span class="iso-tag">Isolated</span>
-      <span class="iso-title">{{ isolated.title }}</span>
+      <span class="iso-title">{{ isolatedRow ? isolatedRow.partName : isolated.title }}</span>
       <span v-if="isolated.part" class="iso-part">{{ isolated.part }}</span>
-      <span v-if="isolated.where" class="iso-where">{{ isolated.where }}</span>
+      <span v-if="isolatedRow" class="iso-where">{{ isolatedRow.mark }}</span>
+      <span v-else-if="isolated.where" class="iso-where">{{ isolated.where }}</span>
+      <span v-if="isolatedRow" class="iso-dims dv-mono" title="From the parts list (cut list), not measured from the 3D model">
+        <span>L {{ cutLen(isolatedRow.runningLength) }}</span>
+        <span v-if="Math.abs(isolatedRow.runningLength - isolatedRow.shortPoint) > 1e-6">SP {{ cutLen(isolatedRow.shortPoint) }}</span>
+        <span>A1 {{ formatAngle(isolatedRow.angle1) }}<template v-if="isolatedRow.bevel1 != null"> / {{ formatAngle(isolatedRow.bevel1) }}</template></span>
+        <span>A2 {{ formatAngle(isolatedRow.angle2) }}<template v-if="isolatedRow.bevel2 != null"> / {{ formatAngle(isolatedRow.bevel2) }}</template></span>
+        <span>{{ isolatedRow.orientation }}</span>
+      </span>
       <button class="iso-exit" title="Show all (Esc)" @click="exitIsolation">
         <span class="material-icons" aria-hidden="true">visibility</span>
         Show all
@@ -890,7 +1032,7 @@ defineExpose({ fit })
       </button>
     </div>
     <WallElevation
-      v-if="showElevation && !isolated"
+      v-if="showElevation && !isolated && !showParts"
       class="elev-dock"
       :layout="layout"
       :unit="unit"
@@ -900,7 +1042,7 @@ defineExpose({ fit })
       @select="applyDrill"
       @slide="setSlide"
     />
-    <div v-else-if="!isolated" class="hint">Click a wall to select it · double-click to drill into panels and rows · <kbd>Shift</kbd> + click a part to isolate it</div>
+    <div v-else-if="!isolated && !showParts" class="hint">Click a wall to select it · double-click to drill into panels and rows · <kbd>Shift</kbd> + click a part to isolate it</div>
   </div>
 </template>
 
@@ -991,6 +1133,37 @@ defineExpose({ fit })
 }
 .iso-where {
   color: rgba(255, 255, 255, 0.7);
+}
+.iso-dims {
+  display: flex;
+  gap: 10px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 12px;
+  color: #ffd770;
+}
+.parts-dock {
+  position: absolute;
+  top: 60px;
+  left: 12px;
+  bottom: 68px; /* clear the 2D/3D toggle */
+  width: min(600px, calc(100% - 336px)); /* clear the Dimensions panel */
+  z-index: 6;
+}
+.viewer :deep(.iso-dim) {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(32, 26, 6, 0.85);
+  color: #ffd770;
+  font: 600 12px/1 var(--font-mono);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.viewer :deep(.iso-dim.end) {
+  font-size: 11px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  margin-top: -22px; /* CSS2DRenderer owns `transform` */
 }
 .iso-exit {
   display: flex;

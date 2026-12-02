@@ -1,0 +1,291 @@
+<script setup>
+/**
+ * Parts list (cut list) panel. Shows the rows of computeCutList; every value is displayed from
+ * the cut list as computed (no recomputation). "View in 3D" asks the viewer to isolate the part.
+ */
+import { computed, nextTick, ref, watch } from 'vue'
+import { formatAngle, formatMm } from '../floorplan/units.js'
+
+const props = defineProps({
+  cutList: { type: Object, required: true },
+  unit: { type: String, default: 'in' },
+  activeKey: { type: String, default: null }, // meshKey of the isolated part
+  error: { type: String, default: '' }, // export / view failure from the viewer
+})
+const emit = defineEmits(['view', 'export', 'close'])
+
+/** Cut lengths at 4 decimals (no 1/16" rounding: these go to the saw). */
+const len = (v) => (props.unit === 'mm' ? formatMm(v) : `${v.toFixed(4)}"`)
+const ang = (v) => (v == null ? '' : formatAngle(v))
+
+const filter = ref('')
+const groups = computed(() => {
+  const q = filter.value.trim().toLowerCase()
+  const rows = q
+    ? props.cutList.rows.filter((r) => [r.mark, r.part, r.partName, r.wallName, r.orientation].some((s) => s?.toLowerCase().includes(q)))
+    : props.cutList.rows
+  const out = []
+  for (const r of rows) {
+    const key = r.wall == null ? 'Corners' : `${r.wallName} wall`
+    let g = out.find((x) => x.key === key)
+    if (!g) out.push((g = { key, rows: [] }))
+    g.rows.push(r)
+  }
+  return out
+})
+const pieces = computed(() => props.cutList.rows.reduce((s, r) => s + r.qty, 0))
+
+function endTip(r, n) {
+  const e = n === 1 ? r.end1 : r.end2
+  const name = n === 1 ? (r.position === 'Vertical' ? 'End 1 (bottom)' : 'End 1 (left)') : r.position === 'Vertical' ? 'End 2 (top)' : 'End 2 (right)'
+  const parts = [`${name}: ${e.orientation}`, `angle ${ang(e.angle)}`]
+  if (e.bevel != null) parts.push(`bevel ${ang(e.bevel)}`)
+  if (e.longPoint) parts.push(`long point ${e.longPoint}`)
+  return parts.join(' · ')
+}
+
+// keep the isolated part's row in view (also when it was isolated with Shift+click)
+const list = ref(null)
+watch(
+  () => props.activeKey,
+  async (k) => {
+    if (!k) return
+    await nextTick()
+    list.value?.querySelector('.row.active')?.scrollIntoView({ block: 'nearest' })
+  },
+)
+</script>
+
+<template>
+  <aside class="parts dv-panel" @pointerdown.stop @dblclick.stop>
+    <header class="head">
+      <span class="dv-title">Parts list</span>
+      <span class="dv-badge">{{ pieces }} pcs</span>
+      <span class="grow" />
+      <button
+        class="dv-act"
+        :disabled="!!cutList.blocked || !cutList.rows.length"
+        :title="cutList.blocked ?? 'Download the parts list as an Excel workbook (cut list, summary, notes)'"
+        @click="emit('export')"
+      >
+        <span class="material-icons" aria-hidden="true">download</span>
+        Export Excel
+      </button>
+      <button class="close" title="Close parts list" aria-label="Close parts list" @click="emit('close')">
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </header>
+
+    <div v-if="cutList.blocked" class="alert">
+      <span class="material-icons" aria-hidden="true">error</span>
+      {{ cutList.blocked }}
+    </div>
+    <div v-else-if="error" class="alert">
+      <span class="material-icons" aria-hidden="true">error</span>
+      {{ error }}
+    </div>
+    <input v-model="filter" class="filter dv-input" type="search" placeholder="Filter: mark, part, wall…" aria-label="Filter parts" />
+
+    <div ref="list" class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th class="l">Part</th>
+            <th title="Running length: long point to long point (SP = short point)">Length</th>
+            <th title="Saw angle: 90° = square">A1</th>
+            <th title="Saw angle: 90° = square">A2</th>
+            <th class="l" title="Face the cut angle shows on (Depth / Height / Compound / Square)">Cut</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody v-for="g in groups" :key="g.key">
+          <tr class="group">
+            <td colspan="6">{{ g.key }}</td>
+          </tr>
+          <tr v-for="r in g.rows" :key="r.mark" class="row" :class="{ active: r.meshKey === activeKey }">
+            <td class="l part">
+              <div class="pname">{{ r.partName }}<span v-if="r.panel" class="pnl"> · P{{ r.panel }}</span></div>
+              <div class="sub"><span class="code">{{ r.part }}</span> {{ r.mark }}</div>
+            </td>
+            <td class="num" :title="`Short point ${len(r.shortPoint)}`">
+              {{ len(r.runningLength) }}
+              <div v-if="Math.abs(r.runningLength - r.shortPoint) > 1e-6" class="sub">SP {{ len(r.shortPoint) }}</div>
+            </td>
+            <td class="num" :title="endTip(r, 1)">
+              {{ ang(r.angle1) }}
+              <div v-if="r.bevel1 != null" class="sub">bev {{ ang(r.bevel1) }}</div>
+            </td>
+            <td class="num" :title="endTip(r, 2)">
+              {{ ang(r.angle2) }}
+              <div v-if="r.bevel2 != null" class="sub">bev {{ ang(r.bevel2) }}</div>
+            </td>
+            <td class="l orient">{{ r.orientation }}<div class="sub">{{ r.position }}</div></td>
+            <td>
+              <button class="view" :class="{ on: r.meshKey === activeKey }" :title="`View ${r.mark} isolated in 3D`" @click="emit('view', r)">
+                <span class="material-icons" aria-hidden="true">view_in_ar</span>
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="!groups.length" class="empty">{{ cutList.rows.length ? 'No part matches the filter.' : 'No buildable walls yet.' }}</p>
+      <ul class="notes">
+        <li v-for="(n, i) in cutList.notes" :key="i">{{ n }}</li>
+      </ul>
+    </div>
+  </aside>
+</template>
+
+<style scoped>
+.parts {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 8px 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.grow {
+  flex: 1;
+}
+.close {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 18px;
+}
+.close:hover {
+  background: var(--border-soft);
+}
+.alert {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 8px 12px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: #fdecec;
+  color: #a12626;
+}
+.filter {
+  margin: 8px 12px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+.scroll {
+  overflow: auto;
+  padding: 0 12px 12px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #fff;
+  font-family: var(--font-title);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+  text-align: right;
+  padding: 6px 4px;
+  white-space: nowrap;
+}
+th.l,
+td.l {
+  text-align: left;
+}
+td {
+  padding: 5px 3px;
+  border-top: 1px solid var(--border-soft);
+  vertical-align: top;
+  text-align: right;
+}
+tr.group td {
+  padding-top: 10px;
+  border-top: none;
+  font-weight: 700;
+  color: var(--text);
+  text-align: left;
+}
+.num {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  color: var(--text);
+}
+.pname {
+  color: var(--text);
+  font-weight: 500;
+}
+.pnl {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.sub {
+  font-size: 10px;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+.orient {
+  max-width: 76px;
+  color: var(--text);
+}
+.orient .sub {
+  font-family: var(--font);
+}
+.part {
+  min-width: 120px;
+}
+.code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--border-soft);
+  color: var(--text-2);
+}
+.row.active td {
+  background: #fff6db;
+}
+.view {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--brand);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--brand);
+  cursor: pointer;
+  font-size: 16px;
+}
+.view:hover,
+.view.on {
+  background: var(--brand);
+  color: #fff;
+}
+.empty {
+  color: var(--text-muted);
+}
+.notes {
+  margin: 12px 0 0;
+  padding-left: 16px;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+</style>

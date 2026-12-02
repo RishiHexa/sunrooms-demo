@@ -275,19 +275,20 @@ export function buildSunroom(layout, sections) {
     // bottom channel, removed across door openings (members4.py DOORS: cut body face to body face)
     {
       const cuts = [[-EXT, leftCut], ...wall.bottomChannelGaps.flatMap(([g0, g1]) => [[g0, null], [g1, null]]), [wall.length + EXT, rightCut]]
-      for (let j = 0; j < cuts.length; j += 2) {
-        const [a, aCut] = cuts[j]
-        const [b, bCut] = cuts[j + 1]
-        if (b - a < 1e-6) continue
+      const pieces = []
+      for (let j = 0; j < cuts.length; j += 2) if (cuts[j + 1][0] - cuts[j][0] >= 1e-6) pieces.push([cuts[j], cuts[j + 1]])
+      pieces.forEach(([[a, aCut], [b, bCut]], j) => {
+        // split channel: each piece is its own component (isolation key, matches cutlist.js meshKey)
+        const ud = pieces.length > 1 ? { part: 'T05', component: `bottom-channel-${j + 1}` } : { part: 'T05' }
         wg.add(
           mesh(
             prism(section('channelBottom', sections.channelBottom.loops), {
               origin: at(a, 0), ex: in3, ey: UP, ez: r3, length: b - a, startCut: aCut, endCut: bCut,
             }),
-            mats.channel, 'bottom-channel', { part: 'T05' },
+            mats.channel, 'bottom-channel', ud,
           ),
         )
-      }
+      })
     }
     wg.add(
       mesh(
