@@ -18,6 +18,7 @@ import WallElevation from './WallElevation.vue'
 import { panelAt, panelRows, rowAt, MAIN_ROLES } from '../sunroom/rows.js'
 import { SLIDER_MOTION, easeSlide } from '../sunroom/slider.js'
 import { click as drillClick, doubleClick as drillDoubleClick, level as drillLevel, reconcile, up as drillUp } from '../sunroom/drill.js'
+import { useIsPhone } from '../useMedia.js'
 
 const props = defineProps({
   layout: { type: Object, required: true },
@@ -582,6 +583,24 @@ function exitIsolation() {
 // ---------------------------------------------------------------------------
 const showParts = ref(false)
 const partsError = ref('')
+
+// Phones: the Dimensions panel is a bottom sheet toggled from the toolbar, and only one bottom
+// dock (Dimensions / Parts list / wall elevation) is shown at a time. Layout only.
+const isPhone = useIsPhone()
+const dimsOpen = ref(false)
+const showDims = computed(() => !isPhone.value || dimsOpen.value)
+function toggleDims() {
+  dimsOpen.value = !dimsOpen.value
+  if (dimsOpen.value) showParts.value = false
+}
+function toggleParts() {
+  showParts.value = !showParts.value
+  if (showParts.value && isPhone.value) dimsOpen.value = false
+}
+function closeDims() {
+  if (isPhone.value) dimsOpen.value = false
+  deselectWall()
+}
 const cutList = computed(() => {
   try {
     return computeCutList(props.layout, SECTIONS_4SEASON)
@@ -872,7 +891,11 @@ function fit() {
   const c = box.getCenter(new THREE.Vector3())
   const size = box.getSize(new THREE.Vector3())
   const r = size.length() / 2
-  const dist = r / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.9
+  // frame by the narrower FOV: on portrait (phone) screens that is the horizontal one; on
+  // landscape screens (aspect >= 1) it is the vertical one, as before
+  const halfV = THREE.MathUtils.degToRad(camera.fov / 2)
+  const half = Math.min(halfV, Math.atan(Math.tan(halfV) * camera.aspect))
+  const dist = r / Math.sin(half) * 0.9
   // view from the outside, opposite the house wall
   const h = props.layout.house
   const out = h ? new THREE.Vector3(h.eout.x, 0, h.eout.y) : new THREE.Vector3(0, 0, 1)
@@ -952,6 +975,7 @@ defineExpose({ fit })
 <template>
   <div ref="root" class="viewer">
     <DimensionsPanel
+      v-show="showDims"
       class="panel"
       :layout="layout"
       :unit="unit"
@@ -961,7 +985,7 @@ defineExpose({ fit })
       @orientation="orientation"
       @lock="lock"
       @house="house"
-      @close="deselectWall"
+      @close="closeDims"
     />
     <div class="tools dv-bar">
       <button class="dv-btn" data-tip="Fit to view" aria-label="Fit to view" @click="fit">
@@ -994,9 +1018,19 @@ defineExpose({ fit })
         data-tip="Parts list"
         aria-label="Parts list"
         :aria-pressed="showParts"
-        @click="showParts = !showParts"
+        @click="toggleParts"
       >
         <span class="material-icons" aria-hidden="true">list_alt</span>
+      </button>
+      <button
+        v-if="isPhone"
+        class="dv-btn"
+        :class="{ on: dimsOpen }"
+        aria-label="Dimensions"
+        :aria-pressed="dimsOpen"
+        @click="toggleDims"
+      >
+        <span class="material-icons" aria-hidden="true">straighten</span>
       </button>
     </div>
 
@@ -1032,7 +1066,7 @@ defineExpose({ fit })
       </button>
     </div>
     <WallElevation
-      v-if="showElevation && !isolated && !showParts"
+      v-if="showElevation && !isolated && !showParts && !(isPhone && dimsOpen)"
       class="elev-dock"
       :layout="layout"
       :unit="unit"
@@ -1042,7 +1076,7 @@ defineExpose({ fit })
       @select="applyDrill"
       @slide="setSlide"
     />
-    <div v-else-if="!isolated && !showParts" class="hint">Click a wall to select it · double-click to drill into panels and rows · <kbd>Shift</kbd> + click a part to isolate it</div>
+    <div v-else-if="!isolated && !showParts && !isPhone" class="hint">Click a wall to select it · double-click to drill into panels and rows · <kbd>Shift</kbd> + click a part to isolate it</div>
   </div>
 </template>
 
@@ -1219,5 +1253,58 @@ kbd {
   font: 12px/1.4 Roboto, 'Segoe UI', system-ui, sans-serif;
   color: var(--text-muted);
   pointer-events: none;
+}
+
+/* ---- phone: full-width docks; one bottom dock at a time (see showDims / toggleParts) ---- */
+@media (max-width: 768px) {
+  .tools {
+    top: 8px;
+    left: 8px;
+  }
+  .viewer > .panel {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: 64px; /* above the 2D/3D toggle */
+    width: auto;
+    max-height: min(60%, calc(100% - 124px)); /* keep the toolbar row free */
+  }
+  .viewer > .parts-dock {
+    top: 52px;
+    left: 8px;
+    right: 8px;
+    bottom: 64px;
+    width: auto;
+  }
+  .viewer > .elev-dock {
+    left: 8px;
+    right: 8px;
+    bottom: 64px;
+  }
+  .isolation {
+    top: 52px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    max-width: none;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding: 4px 4px 4px 10px;
+    white-space: normal;
+  }
+  .iso-dims {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    padding-left: 0;
+    border-left: none;
+    flex-basis: 100%;
+    order: 5;
+  }
+  .iso-exit {
+    margin-left: auto;
+  }
+  .iso-exit kbd {
+    display: none;
+  }
 }
 </style>

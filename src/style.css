@@ -41,6 +41,19 @@ body,
   height: 100%;
   background: var(--bg);
 }
+/* mobile browsers: track the visible viewport so the bottom controls aren't under the URL bar */
+@supports (height: 100dvh) {
+  #app {
+    height: 100dvh;
+  }
+}
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 
 button {
   font: inherit;
@@ -154,6 +167,20 @@ button {
 [data-tip]:focus-visible::after {
   opacity: 1;
   transform: translateX(-50%) scale(1);
+}
+/* phones: iOS zooms the page into any focused input under 16px */
+@media (max-width: 768px) and (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+/* touch screens: hover is sticky after a tap, so tooltips would linger over the canvas */
+@media (hover: none) {
+  [data-tip]::after {
+    display: none;
+  }
 }
 
 /* ---- floating side panel ---------------------------------------------------------------------- */

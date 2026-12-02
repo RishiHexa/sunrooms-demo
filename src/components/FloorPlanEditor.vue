@@ -214,10 +214,33 @@ function onVertexDown(i, e) {
   beginPointer()
 }
 
+// Touch pointers currently down on the background (view only: pan / pinch-zoom).
+const touches = new Map()
+
+function startPinch() {
+  const [a, b] = [...touches.values()]
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  pointer = {
+    kind: 'pinch',
+    dist: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1),
+    world: toWorld(mid.x, mid.y), // world point kept under the fingers' midpoint
+    scale: view.scale,
+  }
+}
+
 function onBackgroundDown(e) {
   if (e.button !== 0 && e.button !== 1) return
+  if (pointer?.kind === 'vertex') return // finish the vertex drag first
   closeEditor()
   const start = localPoint(e)
+  if (e.pointerType === 'touch') {
+    touches.set(e.pointerId, start)
+    if (touches.size === 2) {
+      startPinch()
+      return // listeners already attached by the first finger
+    }
+    if (touches.size > 2) return
+  }
   pointer = { kind: 'pan', start, tx: view.tx, ty: view.ty }
   beginPointer()
 }
@@ -233,12 +256,25 @@ function endPointer() {
   window.removeEventListener('pointerup', onPointerUp)
   window.removeEventListener('pointercancel', onPointerUp)
   pointer = null
+  touches.clear()
 }
 
 function onPointerMove(e) {
   if (!pointer) return
   const p = localPoint(e)
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, p)
+  if (pointer.kind === 'pinch') {
+    if (touches.size < 2) return
+    const [a, b] = [...touches.values()]
+    const dist = Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1)
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    view.scale = Math.min(Math.max((pointer.scale * dist) / pointer.dist, MIN_SCALE), MAX_SCALE)
+    view.tx = mid.x - pointer.world.x * view.scale
+    view.ty = mid.y - pointer.world.y * view.scale
+    return
+  }
   if (pointer.kind === 'pan') {
+    if (touches.size && !touches.has(e.pointerId)) return
     view.tx = pointer.tx + (p.x - pointer.start.x)
     view.ty = pointer.ty + (p.y - pointer.start.y)
     return
@@ -257,7 +293,17 @@ function onPointerMove(e) {
   }
 }
 
-function onPointerUp() {
+function onPointerUp(e) {
+  if (touches.has(e.pointerId)) {
+    touches.delete(e.pointerId)
+    if (touches.size === 1 && pointer?.kind === 'pinch') {
+      // one finger lifted: keep panning with the remaining finger, no jump
+      const [rest] = touches.values()
+      pointer = { kind: 'pan', start: rest, tx: view.tx, ty: view.ty }
+      return
+    }
+    if (touches.size > 0) return
+  }
   if (pointer?.kind === 'vertex') {
     commitFrom(pointer.before)
     if (pointer.lastError) flash(pointer.lastError)
@@ -382,6 +428,16 @@ function onFit() {
 
       <!-- vertex handles -->
       <g class="handles">
+        <!-- larger invisible hit area for fingers (only enabled on coarse pointers via CSS) -->
+        <circle
+          v-for="(v, i) in screenVertices"
+          :key="'vt' + i"
+          class="touch-hit"
+          :cx="v.x"
+          :cy="v.y"
+          r="18"
+          @pointerdown="onVertexDown(i, $event)"
+        />
         <rect
           v-for="(v, i) in screenVertices"
           :key="'v' + i"
@@ -562,6 +618,29 @@ function onFit() {
 }
 .handles rect:hover {
   fill: var(--brand-hover);
+}
+.handles .touch-hit {
+  fill: transparent;
+  display: none;
+}
+@media (pointer: coarse) {
+  .handles .touch-hit {
+    display: inline;
+  }
+  .split-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 18px;
+  }
+  .dim-label {
+    padding: 4px 7px;
+  }
+}
+@media (max-width: 768px) {
+  .toolbar {
+    top: 8px;
+    left: 8px;
+  }
 }
 
 .overlay {

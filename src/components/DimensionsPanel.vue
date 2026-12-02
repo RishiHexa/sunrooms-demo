@@ -391,4 +391,11 @@ section:last-child {
   grid-column: 1 / -1;
   margin: 0;
 }
+
+/* phone: bottom sheet sized by the viewer (left/right/bottom/max-height) */
+@media (max-width: 768px) {
+  .dims {
+    width: auto;
+  }
+}
 </style>

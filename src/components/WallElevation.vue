@@ -631,4 +631,27 @@ const collapsed = ref(false)
 .act {
   margin: 6px 0 2px;
 }
+
+/* phone: stack the drawing above the side controls */
+@media (max-width: 768px) {
+  .elev {
+    height: min(340px, calc(100dvh - 210px));
+  }
+  .body {
+    flex-direction: column;
+  }
+  .canvas {
+    flex: 1 1 0;
+    min-height: 110px;
+  }
+  .side {
+    flex: 0 1 auto;
+    max-height: 50%;
+    border-left: none;
+    border-top: 1px solid var(--border-soft);
+  }
+  .view-note {
+    display: none;
+  }
+}
 </style>
