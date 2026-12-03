@@ -409,15 +409,28 @@ export function splitWall(plan, i) {
   return finish(next, 'Split failed.')
 }
 
-/** Corners within this many degrees of square (90° or 270°) are snapped exactly square while dragging. */
+/** Corners within this many degrees of a snap angle are snapped onto it exactly while dragging. */
 export const RIGHT_ANGLE_SNAP_DEG = 1.5
 
 /**
- * Adjust a drag target for vertex i so that corners that are nearly square become exactly
- * square. Considers the corner at the dragged vertex and the corners at both neighbours
- * (whose other walls stay fixed). Returns a new target; the caller still runs moveVertex.
+ * Corner angles the plan editor snaps to: 90 (square, also 270) and 45 (the 135° corner of a
+ * 45° chamfer, also 45° / 225° / 315°). Snapping is a drawing aid only: the layout decides which
+ * corner angles can be built (90°, and 135° provisionally).
  */
+export const SNAP_ANGLES_DEG = Object.freeze([90, 45])
+
+/** Square snap only (the original behaviour). */
 export function snapToRightAngles(plan, i, target, tolDeg = RIGHT_ANGLE_SNAP_DEG) {
+  return snapCornerAngles(plan, i, target, { tolDeg, angles: [90] })
+}
+
+/**
+ * Adjust a drag target for vertex i so that corners near a snap angle land on it exactly.
+ * Considers the corner at the dragged vertex and the corners at both neighbours (whose other
+ * walls stay fixed). Returns a new target; the caller still runs moveVertex.
+ * angles: subset of [90, 45]; 45 snaps two walls to 45° / 135° from each other.
+ */
+export function snapCornerAngles(plan, i, target, { tolDeg = RIGHT_ANGLE_SNAP_DEG, angles = SNAP_ANGLES_DEG } = {}) {
   const v = plan.vertices
   const n = v.length
   if (n < 3) return target
@@ -428,11 +441,23 @@ export function snapToRightAngles(plan, i, target, tolDeg = RIGHT_ANGLE_SNAP_DEG
   const sinTol = Math.sin((tolDeg * Math.PI) / 180)
   const sub2 = (p, q) => ({ x: p.x - q.x, y: p.y - q.y })
   const len2 = (p) => Math.hypot(p.x, p.y)
-  const nearPerp = (u, w) => {
-    const lu = len2(u)
+  const snap90 = angles.includes(90)
+  const snap45 = angles.includes(45)
+  const perp = (d) => ({ x: -d.y, y: d.x })
+  const rot45 = (d) => ({ x: (d.x - d.y) * Math.SQRT1_2, y: (d.x + d.y) * Math.SQRT1_2 })
+  const rotM45 = (d) => ({ x: (d.x + d.y) * Math.SQRT1_2, y: (d.y - d.x) * Math.SQRT1_2 })
+  // directions of the lines that make a snap angle with direction d
+  const snapDirs = (d) => [...(snap90 ? [perp(d)] : []), ...(snap45 ? [rot45(d), rotM45(d)] : [])]
+  // w runs along line direction D (either way) within the tolerance
+  const nearLine = (D, w) => {
+    const lD = len2(D)
     const lw = len2(w)
-    if (lu < EPS || lw < EPS) return false
-    return Math.abs((u.x * w.x + u.y * w.y) / (lu * lw)) < sinTol
+    if (lD < EPS || lw < EPS) return false
+    return Math.abs((D.x * w.y - D.y * w.x) / (lD * lw)) < sinTol
+  }
+  const lineFor = (p, d, w) => {
+    const D = snapDirs(d).find((x) => nearLine(x, w))
+    return D ? { p, d: D } : null
   }
 
   // Walls that carry their neighbour along (orientation / length lock) keep their corners as the
@@ -442,26 +467,22 @@ export function snapToRightAngles(plan, i, target, tolDeg = RIGHT_ANGLE_SNAP_DEG
   const free = (w) => !w.orientation && !w.locked
   const knownDir = (w, from, to) =>
     w.orientation === 'h' ? { x: 1, y: 0 } : w.orientation === 'v' ? { x: 0, y: 1 } : w.locked ? sub2(to, from) : null
-  const perp = (d) => ({ x: -d.y, y: d.x })
 
   // Lines the target should lie on.
   const lines = []
+  const push = (L) => {
+    if (L) lines.push(L)
+  }
   // corner at A (A's other wall fixed) and corner at B
-  if (free(wPrev)) {
-    const dA = sub2(Ap, A)
-    if (Ap !== B && nearPerp(dA, sub2(target, A))) lines.push({ p: A, d: perp(dA) })
-  }
-  if (free(wNext)) {
-    const dB = sub2(Bn, B)
-    if (Bn !== A && nearPerp(dB, sub2(target, B))) lines.push({ p: B, d: perp(dB) })
-  }
+  if (free(wPrev) && Ap !== B) push(lineFor(A, sub2(Ap, A), sub2(target, A)))
+  if (free(wNext) && Bn !== A) push(lineFor(B, sub2(Bn, B), sub2(target, B)))
   // corner at the dragged vertex, when exactly one of its walls has a known direction
   if (!free(wPrev) && free(wNext)) {
     const d = knownDir(wPrev, A, v[i])
-    if (d && nearPerp(d, sub2(B, target))) lines.push({ p: B, d: perp(d) })
+    if (d) push(lineFor(B, d, sub2(B, target)))
   } else if (free(wPrev) && !free(wNext)) {
     const d = knownDir(wNext, v[i], B)
-    if (d && nearPerp(d, sub2(A, target))) lines.push({ p: A, d: perp(d) })
+    if (d) push(lineFor(A, d, sub2(A, target)))
   }
   const project = (q, L) => {
     const l2 = L.d.x * L.d.x + L.d.y * L.d.y
@@ -487,31 +508,61 @@ export function snapToRightAngles(plan, i, target, tolDeg = RIGHT_ANGLE_SNAP_DEG
     out = project(target, lines[0])
   }
 
-  // Corner at the dragged vertex with both walls free: square on the circle with diameter AB.
-  if (free(wPrev) && free(wNext) && nearPerp(sub2(A, out), sub2(B, out))) {
-    const c = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }
-    const r = len2(sub2(B, A)) / 2
-    if (lines.length === 1) {
-      // intersect the line with the circle, keep the point nearest the target
-      const L = lines[0]
-      const dl = len2(L.d)
-      const d = { x: L.d.x / dl, y: L.d.y / dl }
-      const f = sub2(L.p, c)
-      const b = f.x * d.x + f.y * d.y
-      const disc = b * b - (f.x * f.x + f.y * f.y - r * r)
-      if (disc >= 0) {
-        const s = Math.sqrt(disc)
-        const cands = [-b - s, -b + s].map((t) => ({ x: L.p.x + d.x * t, y: L.p.y + d.y * t }))
-        const dist = (p) => Math.hypot(p.x - target.x, p.y - target.y)
-        out = dist(cands[0]) <= dist(cands[1]) ? cands[0] : cands[1]
+  // Corner at the dragged vertex with both walls free: the points that see A and B at a snap
+  // angle lie on a circle through A and B (square: the circle with diameter AB).
+  if (free(wPrev) && free(wNext)) {
+    const circle = vertexCircle(out)
+    if (circle) {
+      const { c, r } = circle
+      if (lines.length === 1) {
+        // intersect the line with the circle, keep the point nearest the target
+        const L = lines[0]
+        const dl = len2(L.d)
+        const d = { x: L.d.x / dl, y: L.d.y / dl }
+        const f = sub2(L.p, c)
+        const b = f.x * d.x + f.y * d.y
+        const disc = b * b - (f.x * f.x + f.y * f.y - r * r)
+        if (disc >= 0) {
+          const s = Math.sqrt(disc)
+          const cands = [-b - s, -b + s].map((t) => ({ x: L.p.x + d.x * t, y: L.p.y + d.y * t }))
+          const dist = (p) => Math.hypot(p.x - target.x, p.y - target.y)
+          out = dist(cands[0]) <= dist(cands[1]) ? cands[0] : cands[1]
+        }
+      } else {
+        const off = sub2(out, c)
+        const l = len2(off)
+        if (l > EPS) out = { x: c.x + (off.x / l) * r, y: c.y + (off.y / l) * r }
       }
-    } else {
-      const off = sub2(out, c)
-      const l = len2(off)
-      if (l > EPS) out = { x: c.x + (off.x / l) * r, y: c.y + (off.y / l) * r }
     }
   }
   return out
+
+  /** Circle of the points that see A and B at the snap angle nearest P's angle, or null. */
+  function vertexCircle(P) {
+    const pa = sub2(A, P)
+    const pb = sub2(B, P)
+    if (snap90 && nearLine(perp(pa), pb)) {
+      return { c: { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }, r: len2(sub2(B, A)) / 2 }
+    }
+    if (!snap45) return null
+    const la = len2(pa)
+    const lb = len2(pb)
+    if (la < EPS || lb < EPS) return null
+    const cos = Math.max(-1, Math.min(1, (pa.x * pb.x + pa.y * pb.y) / (la * lb)))
+    const phi = (Math.acos(cos) * 180) / Math.PI
+    const theta = [45, 135].find((t) => Math.abs(phi - t) < tolDeg)
+    if (theta == null) return null
+    // inscribed angle theta: radius L / (2 sin theta); centre on the bisector of AB at
+    // (L/2) / tan theta from the midpoint, on P's side (theta < 90) or the far side (theta > 90)
+    const ab = sub2(B, A)
+    const L = len2(ab)
+    const m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }
+    let nrm = { x: -ab.y / L, y: ab.x / L }
+    if ((P.x - m.x) * nrm.x + (P.y - m.y) * nrm.y < 0) nrm = { x: -nrm.x, y: -nrm.y }
+    const th = (theta * Math.PI) / 180
+    const k = L / 2 / Math.tan(th)
+    return { c: { x: m.x + nrm.x * k, y: m.y + nrm.y * k }, r: L / (2 * Math.sin(th)) }
+  }
 }
 
 /** Make wall i the (single) house wall. Its panel request and panel options are cleared. */

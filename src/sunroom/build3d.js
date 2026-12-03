@@ -7,12 +7,16 @@
 import * as THREE from 'three'
 import { panelTopAt, wallPoint, wallTopAt } from './layout.js'
 import { SLIDER_MOTION, sliderTravel } from './slider.js'
+import { computeGlassStops } from './glassStops.js'
 
-// VISUAL ONLY — infill placeholders. No GF50 glass stop, sash, slider, casement or door-leaf
-// profiles are in the supplier files, so these sizes are display choices, not product data.
+// VISUAL ONLY — infill placeholders. No GF50 sash, slider, casement or door-leaf profiles are in
+// the supplier files, so these sizes are display choices, not product data. The glass stops
+// (ACE-339) ARE supplier data: they are drawn from glassStops.js, the same members as the cut list.
 const VIS = {
   glassThickness: 0.75,
-  glassDepth: 2.245, // centre of the glass in the wall depth (middle of the T02/T03 depth)
+  // centre of the glass in the wall depth when there is no glass stop section; with one, the glass
+  // is drawn against the outer edge of the stops (display choice)
+  glassDepth: 2.245,
   sashWidth: 1.75, // sash frame face width
   sashDepth: 1.0,
   doorStile: 3.0,
@@ -224,6 +228,9 @@ export function buildSunroom(layout, sections) {
 
   const Z0 = spec.seatBottom
   const plan = layout.planRef
+  const stops = sections.glassStop ? computeGlassStops(layout, sections).members : []
+  const p3 = (p) => new THREE.Vector3(p.x, p.z, p.y) // plan {x, y, z up} -> world
+  const glassDepth = sections.glassStop ? sections.glassStop.bounds.minU - VIS.glassThickness / 2 : VIS.glassDepth
 
   // Cut planes at each wall end ---------------------------------------------------------
   function endPlane(wall, which) {
@@ -347,7 +354,23 @@ export function buildSunroom(layout, sections) {
           ),
         )
       }
-      addInfill(wg, wall, p, { at, r3, in3, stretch, Z0, seatTopAt, spec, mats, mesh, ud })
+      addInfill(wg, wall, p, { at, r3, in3, stretch, Z0, seatTopAt, spec, mats, mesh, ud, glassDepth })
+    }
+
+    // glass stops: the cut list's members (glassStops.js), drawn only
+    for (const g of stops) {
+      if (g.wall !== wall.index) continue
+      const m = g.member
+      const cut = (c) => (c ? { point: p3(c.point), normal: p3(c.normal) } : null)
+      wg.add(
+        mesh(
+          prism(section('glassStop', m.loops), {
+            origin: p3(m.origin), ex: p3(m.ex), ey: p3(m.ey), ez: p3(m.t), length: m.length ?? vertLen,
+            startCut: cut(m.start), endCut: cut(m.end),
+          }),
+          mats.aluminum, g.name, { part: 'ACE-339', panel: g.panel, opening: g.opening, assumption: g.assumption },
+        ),
+      )
     }
 
     // house end: wall channel ----------------------------------------------------------------
@@ -377,8 +400,15 @@ export function buildSunroom(layout, sections) {
     const frame = { origin: v3(c.point, Z0), ex: dir3(wb.right), ey: dir3(wb.inward), ez: UP, length: top - Z0 }
     const cg = new THREE.Group()
     cg.name = `corner-${c.vertex}`
-    cg.add(mesh(prism(section('cornerPost', sections.cornerPost.loops), frame), mats.aluminum, 'corner-post', { part: 'CornerPost' }))
-    cg.add(mesh(prism(section('insideCorner', sections.insideCorner.loops), frame), mats.aluminum, 'inside-corner', { part: 'InsideCorner' }))
+    if (c.kind === '45') {
+      // 45° corner (provisional): AS35877 skin + inside clip, same frame as the 90° post
+      const ud = { provisional: c.provisional }
+      cg.add(mesh(prism(section('cornerSkin45', sections.cornerSkin45.loops), frame), mats.aluminum, 'corner-skin-45', { part: 'AS35877', ...ud }))
+      cg.add(mesh(prism(section('cornerClip45', sections.cornerClip45.loops), frame), mats.aluminum, 'corner-clip-45', { part: 'Clip45', ...ud }))
+    } else {
+      cg.add(mesh(prism(section('cornerPost', sections.cornerPost.loops), frame), mats.aluminum, 'corner-post', { part: 'CornerPost' }))
+      cg.add(mesh(prism(section('insideCorner', sections.insideCorner.loops), frame), mats.aluminum, 'inside-corner', { part: 'InsideCorner' }))
+    }
     group.add(cg)
   }
 
@@ -402,7 +432,7 @@ export function buildSunroom(layout, sections) {
  * from the layout; nothing here is product data. userData.visual marks these meshes.
  */
 function addInfill(wg, wall, p, ctx) {
-  const { at, r3, in3, stretch, Z0, seatTopAt, spec, mats, mesh, ud } = ctx
+  const { at, r3, in3, stretch, Z0, seatTopAt, spec, mats, mesh, ud, glassDepth } = ctx
   const fin = spec.finHeight
   const a = p.s0
   const b = p.s1
@@ -445,7 +475,7 @@ function addInfill(wg, wall, p, ctx) {
   }
 
   const n = p.number
-  const gd = VIS.glassDepth
+  const gd = glassDepth
   const thin = VIS.glassThickness * 0.5
   lites.forEach((L, j) => {
     const isMain = j === main

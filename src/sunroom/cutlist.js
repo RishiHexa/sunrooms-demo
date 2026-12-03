@@ -26,10 +26,26 @@
  *   members4.py        channels are mitred through the outside corner (plan bisector) and cut on
  *                      the house line; the bottom channel is removed across a door opening;
  *                      corner post / inside corner are cut flat.
+ *   gs4.py             glass stops (ACE-339) of every glazed opening: see glassStops.js.
  * Members of walls that are not buildable are not listed (the layout reports those errors).
  * The roof is not in this list yet.
  */
 import { panelTopAt, wallPoint, wallTopAt } from './layout.js'
+import { ASSUMED_SASH_STOPS, computeGlassStops, GLASS_STOP_PART } from './glassStops.js'
+
+/**
+ * Version of the cut-list rules, shown on the parts list and in the export, so a sheet can be
+ * traced to the rules that produced it.
+ *   1  2026-12-02  wall frame members, corners
+ *   2  2026-12-03  + glass stops (ACE-339, gs4.py); frame rows unchanged
+ *   3  2026-12-03  + 45° corners (AS35877 skin, inside clip): PROVISIONAL, the list is blocked
+ *                  for export while any corner is provisional; rooms with only 90° corners
+ *                  give the same rows as v2
+ */
+export const CUTLIST_RULES_VERSION = 3
+
+/** Part id of the 45° corner's inside clip: the supplier drawing gives it no die number. */
+export const CLIP45_PART = 'Clip45'
 
 const EPS = 1e-9
 const SQUARE_TOL_DEG = 1e-6
@@ -184,6 +200,9 @@ const PART_NAMES = {
   T05: 'Top / bottom channel',
   CornerPost: 'Corner post',
   InsideCorner: 'Inside corner',
+  AS35877: '45° corner skin',
+  [CLIP45_PART]: '45° corner inside clip (no die number)',
+  [GLASS_STOP_PART]: 'Glass stop',
 }
 
 /**
@@ -200,9 +219,24 @@ export function computeCutList(layout, sections) {
     'Receivers and T04 rails run body face to body face (the opening width) and are coped round the vertical fins at both ends (panel_builder.py); the cope is not an angle and is not shown in the angles.',
     'Compound ends: Angle is measured on the depth face, Bevel on the height face. The saw setting depends on how the profile is laid on the saw; confirm with the supplier.',
   ]
-  if (!layout.house) return { ok: false, blocked: 'The layout has no house wall.', rows, notes }
+  if (!layout.house) return { ok: false, blocked: 'The layout has no house wall.', rows, notes, rulesVersion: CUTLIST_RULES_VERSION }
   const plan = layout.planRef
   const Z0 = spec.seatBottom
+  const stops = computeGlassStops(layout, sections)
+  notes.push(
+    'Glass stops (ACE-339) follow gs4.py (supplier, 2026-11-28): horizontal stops run between the vertical frame faces, butt cut; vertical stops fit between them; a raked top stop is cut plumb and the vertical stops under it are cut on the rake.',
+    'Solid panels and door openings get no glass stops; the opening above a raked door header does (gs4.py).',
+  )
+  if (stops.members.some((m) => m.assumption)) notes.push(`${ASSUMED_SASH_STOPS} Rows marked "assumed".`)
+  for (const pr of stops.problems) notes.push(`${layout.walls.find((w) => w.index === pr.wall)?.name ?? 'Wall'} wall, ${pr.message}`)
+  const provisional = layout.provisional ?? []
+  if (layout.corners.some((c) => c.kind === '45')) {
+    notes.push(
+      '45° corners: AS35877 skin and inside clip (no die number) from the supplier assembly drawing (2026-11-28). They run from the bottom seat line to the lower top seat line of the two walls, the rule used for the 90° corner post; not confirmed for 45°.',
+      '45° corners: bottom and top channels are mitred through the corner on the bisector, as at 90° corners; how the channels finish at a 45° corner is not confirmed by the supplier.',
+    )
+  }
+  for (const pv of provisional) notes.push(`NOT FOR PRODUCTION. ${pv.message}`)
 
   /** End plane of a wall at a corner (mitre through the outside corner) or the house line. */
   function endPlane(wall, which) {
@@ -221,6 +255,7 @@ export function computeCutList(layout, sections) {
     return { point: flat(Vx), normal: V(-b.y, b.x, 0) }
   }
 
+  const wallPush = new Map() // wall index -> its row pusher (glass stops are listed after the corners)
   const sortedWalls = [...layout.walls].sort((a, b) => wallOrder(a.name) - wallOrder(b.name) || a.name.localeCompare(b.name))
   for (const wall of sortedWalls) {
     if (!wall.buildable) continue
@@ -357,6 +392,8 @@ export function computeCutList(layout, sections) {
         )
       }
     }
+
+    wallPush.set(wall.index, push)
   }
 
   // corners: post + inside corner, cut flat at the lower of the two walls' top seat lines
@@ -368,10 +405,18 @@ export function computeCutList(layout, sections) {
     const top = Math.min(panelTopAt(wb, 0, spec), panelTopAt(wa, wa.length, spec))
     const name = `${wa.name} / ${wb.name}`
     const mk = `${wa.name}-${wb.name}`.toUpperCase().replace(/\s+/g, '')
-    for (const [part, partName, mesh, loops] of [
-      ['CornerPost', 'Corner post', 'corner-post', sections.cornerPost.loops],
-      ['InsideCorner', 'Inside corner', 'inside-corner', sections.insideCorner.loops],
-    ]) {
+    const pieces =
+      c.kind === '45'
+        ? [
+            ['AS35877', '45° corner skin', 'corner-skin-45', sections.cornerSkin45.loops, 'SK'],
+            [CLIP45_PART, '45° corner inside clip', 'corner-clip-45', sections.cornerClip45.loops, 'CL'],
+          ]
+        : [
+            ['CornerPost', 'Corner post', 'corner-post', sections.cornerPost.loops, 'CP'],
+            ['InsideCorner', 'Inside corner', 'inside-corner', sections.insideCorner.loops, 'IC'],
+          ]
+    const assumption = c.provisional ? provisional.find((pv) => pv.vertex === c.vertex)?.message ?? 'Provisional corner.' : undefined
+    for (const [part, partName, mesh, loops, code] of pieces) {
       const cut = memberCut({
         origin: flat(c.point, Z0), t: UP, ex: flat(wb.right), ey: flat(wb.inward), loops, mirrorU: false,
         depthAxis: flat(wb.inward), hAxis: flat(wb.right), vertical: true, start: null, end: null, length: top - Z0,
@@ -381,7 +426,7 @@ export function computeCutList(layout, sections) {
         wallName: name,
         corner: c.vertex,
         qty: 1,
-        mark: `CORNER-${mk}-${part === 'CornerPost' ? 'CP' : 'IC'}`,
+        mark: `CORNER-${mk}-${code}`,
         part,
         partName,
         panel: null,
@@ -397,7 +442,21 @@ export function computeCutList(layout, sections) {
         end1: cut.end1,
         end2: cut.end2,
         line: cut.line,
+        ...(assumption ? { assumption } : {}),
       })
+    }
+  }
+
+  // glass stops (glassStops.js), after every rule-v1 row so earlier item numbers do not move
+  for (const wall of sortedWalls) {
+    const push = wallPush.get(wall.index)
+    if (!push) continue
+    for (const g of stops.members) {
+      if (g.wall !== wall.index) continue
+      push(
+        { mark: g.mark, part: GLASS_STOP_PART, partName: g.partName, panel: g.panel, meshKey: `wall-${wall.index}/${g.name}`, opening: g.opening, detail: g.detail, assumption: g.assumption },
+        g.member,
+      )
     }
   }
 
@@ -405,8 +464,14 @@ export function computeCutList(layout, sections) {
     row.item = i + 1
     row.profile = PART_NAMES[row.part] ?? row.part
   })
-  const blocked = layout.ok ? null : 'The layout has errors: fix them before exporting the parts list (walls with errors are not listed).'
-  return { ok: layout.ok, blocked, rows, notes }
+  const blocked = !layout.ok
+    ? 'The layout has errors: fix them before exporting the parts list (walls with errors are not listed).'
+    : provisional.length
+      ? `Not for production: this room has 45° corners (${provisional.length}), whose corner allowance is measured from the supplier's drawing, not given by the supplier. The parts list is shown for review only; export is blocked until the supplier confirms the 45° corner allowance.`
+      : stops.problems.length
+        ? `Some openings are too small for their glass stops: ${stops.problems.map((p) => p.message).join(' ')}`
+        : null
+  return { ok: layout.ok && !provisional.length && !stops.problems.length, blocked, rows, notes, rulesVersion: CUTLIST_RULES_VERSION }
 }
 
 function wallOrder(name) {
@@ -421,7 +486,7 @@ export function summarizeCutList(rows) {
   const groups = new Map()
   const q = (v) => (v == null ? '' : Math.round(v * 1e6))
   for (const r of rows) {
-    const key = [r.part, r.partName.replace(/ \(piece .*\)$/, ''), q(r.runningLength), q(r.shortPoint), q(r.angle1), q(r.angle2), q(r.bevel1), q(r.bevel2), r.orientation, r.end1.longPoint, r.end2.longPoint, !!r.coped].join('|')
+    const key = [r.part, r.partName.replace(/ \(piece .*\)$/, ''), q(r.runningLength), q(r.shortPoint), q(r.angle1), q(r.angle2), q(r.bevel1), q(r.bevel2), r.orientation, r.end1.longPoint, r.end2.longPoint, !!r.coped, r.assumption ?? ''].join('|')
     const g = groups.get(key)
     if (g) {
       g.qty += r.qty

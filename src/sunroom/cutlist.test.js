@@ -42,8 +42,12 @@ describe('cut list — supplier 216 x 144 room', () => {
 
   it('is complete and exportable', () => {
     expect(cl.blocked).toBeNull()
-    // 3 walls: 2 channels each, 2 wall channels, 8 panels x 5 members, 2 corners x 2
-    expect(cl.rows.length).toBe(6 + 2 + 8 * 5 + 4)
+    // frame (rules v1): 3 walls: 2 channels each, 2 wall channels, 8 panels x 5 members, 2 corners x 2
+    const frame = cl.rows.filter((r) => r.part !== 'ACE-339')
+    expect(frame.length).toBe(6 + 2 + 8 * 5 + 4)
+    // frame rows keep their v1 item numbers; glass stops (rules v2) follow: 8 panels x 2 openings x 4
+    expect(frame.map((r) => r.item)).toEqual(frame.map((_, i) => i + 1))
+    expect(cl.rows.length).toBe(frame.length + 8 * 2 * 4)
     expect(new Set(cl.rows.map((r) => r.mark)).size).toBe(cl.rows.length)
     expect(new Set(cl.rows.map((r) => r.meshKey)).size).toBe(cl.rows.length)
   })

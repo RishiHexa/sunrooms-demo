@@ -54,6 +54,7 @@ export function prepareExplode(model, layout) {
         if (n.endsWith('-receiver-bottom')) e.y -= E.receiver
         else if (n.endsWith('-receiver-top')) e.y += E.receiver
         else if (n.endsWith('-rail')) e.addScaledVector(inn, E.rail)
+        else if (/-gs-/.test(n)) e.addScaledVector(inn, 2 * E.rail) // glass stops: interior side, past the rails
       } else if (n === 'bottom-channel') e.y -= E.channel
       else if (n === 'top-channel') e.y += E.channel
       else if (n === 'wall-channel-left') e.addScaledVector(r, -(mid + 1) * E.panel)
@@ -76,7 +77,7 @@ export function prepareExplode(model, layout) {
       .addScaledVector(d3(wa.right), (midOf(wa) + 1) * E.panel)
       .addScaledVector(d3(wb.right), -(midOf(wb) + 1) * E.panel)
     const inward = outA.clone().add(outB).normalize().negate()
-    for (const m of g.children) if (m.name === 'inside-corner') offsetOf(m).addScaledVector(inward, E.corner)
+    for (const m of g.children) if (m.name === 'inside-corner' || m.name === 'corner-clip-45') offsetOf(m).addScaledVector(inward, E.corner)
   }
 
   // roof ---------------------------------------------------------------------------------------

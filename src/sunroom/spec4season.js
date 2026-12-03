@@ -23,6 +23,18 @@ export const SPEC_4SEASON = Object.freeze({
   cornerAllowance: 5.514, // C
   wallAllowance: 1.5, // W
   panelJoint: 1.5, // P
+  // 45 degree corner (interior angle 135°, AS35877 skin; supplier delivery 2026-11-28).
+  // PROVISIONAL: the supplier gave no allowance for it. Measured from the two "45 Degree corner"
+  // assemblies in 4SeasonParts-All.dxf (scripts/extract-sections4.mjs, sections4.json corner45),
+  // corrected by the same drawing's 90° offset from C = 5.514. Walls ending at one are flagged
+  // not for production and the cut list is blocked until status is 'confirmed' with a supplier
+  // value (then record the source here and bump CUTLIST_RULES_VERSION).
+  corner45: Object.freeze({
+    interiorAngle: 135,
+    allowance: sections.corner45.allowance,
+    status: sections.corner45.status, // 'provisional'
+    source: sections.corner45.source,
+  }),
 
   // --- Panel size limits (supplier email, 4 season) -----------------------------------
   panelLimits: Object.freeze({

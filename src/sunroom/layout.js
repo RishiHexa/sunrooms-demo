@@ -24,6 +24,19 @@ import { interiorAngle, outwardNormal, signedArea, wallEndpoints, wallLength } f
 const EPS = 1e-9
 const ANGLE_TOL_DEG = 1e-4
 
+/**
+ * Corner kinds by interior angle. 90°: corner post, allowance C from PanelCalcs (documented).
+ * 135° ("45 degree corner", AS35877 skin): allowance measured from the supplier's assembly
+ * drawing (spec.corner45, PROVISIONAL) — walls ending at one are laid out but are not for
+ * production (layout.provisional; the cut list is blocked). Any other angle: unsupported (null).
+ */
+export function cornerKind(angleDeg, spec) {
+  if (Math.abs(angleDeg - 90) <= ANGLE_TOL_DEG) return { kind: '90', allowance: spec.cornerAllowance, provisional: false }
+  const c45 = spec.corner45
+  if (c45 && Math.abs(angleDeg - c45.interiorAngle) <= ANGLE_TOL_DEG) return { kind: '45', allowance: c45.allowance, provisional: c45.status !== 'confirmed' }
+  return null
+}
+
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y })
 const add = (a, b) => ({ x: a.x + b.x, y: a.y + b.y })
 const mul = (a, k) => ({ x: a.x * k, y: a.y * k })
@@ -230,11 +243,15 @@ export function computeLayout(plan, spec) {
     const endKind = (vertex) => {
       // the other wall meeting at this vertex
       const other = vertex === i ? (i - 1 + n) % n : (i + 1) % n
-      return { kind: other === hi ? 'house' : 'corner', vertex, otherWall: other }
+      if (other === hi) return { kind: 'house', vertex, otherWall: other }
+      // corner: allowance by corner kind; an unsupported angle keeps the 90° allowance (the wall
+      // is not buildable then: the corner is reported as an error below)
+      const ck = cornerKind(interiorAngle(plan, vertex), spec)
+      return { kind: 'corner', vertex, otherWall: other, cornerKind: ck?.kind ?? null, allowance: ck?.allowance ?? spec.cornerAllowance, provisional: !!ck?.provisional }
     }
     const leftEnd = endKind(leftVertex)
     const rightEnd = endKind(rightVertex)
-    const allowance = (e) => (e.kind === 'house' ? spec.wallAllowance : spec.cornerAllowance)
+    const allowance = (e) => (e.kind === 'house' ? spec.wallAllowance : e.allowance)
     const run = L - allowance(leftEnd) - allowance(rightEnd)
 
     const hLeft = heightAt(leftPt)
@@ -349,13 +366,13 @@ export function computeLayout(plan, spec) {
     // wall whose outside-left end is this vertex
     const wb = walls.find((w) => w.leftEnd.vertex === v)
     const wa = walls.find((w) => w.rightEnd.vertex === v)
-    const corner = { vertex: v, point: plan.vertices[v], angle: ang, wallLeft: wa?.index, wallRight: wb?.index, supported: true }
-    if (Math.abs(ang - 90) > ANGLE_TOL_DEG) {
-      corner.supported = false
+    const ck = cornerKind(ang, spec)
+    const corner = { vertex: v, point: plan.vertices[v], angle: ang, wallLeft: wa?.index, wallRight: wb?.index, supported: !!ck, kind: ck?.kind ?? null, provisional: !!ck?.provisional }
+    if (!ck) {
       const message =
         Math.abs(ang - 270) <= ANGLE_TOL_DEG
           ? 'Inside corner (270°): the 4-Season profile set has no inside corner post or panel allowance for it yet (supplier drawings mark it "? INSIDE OUTSIDE CORNER POST"). The two walls meeting here are not built.'
-          : `Corner at ${fmtAngle(ang)}: only 90° corner posts are available for this system. The two walls meeting here are not built.`
+          : `Corner at ${fmtAngle(ang)}: only 90° corners and 45° corners (135°) are available for this system. The two walls meeting here are not built.`
       errors.push({ vertex: v, message })
     }
     corners.push(corner)
@@ -370,12 +387,15 @@ export function computeLayout(plan, spec) {
     const nrm = { x: -w.inward.x, y: -w.inward.y }
     const f = dot(nrm, eout)
     const r = dot(nrm, viewerRight)
+    // a wall at exactly 45° (a 45° corner's chamfer) is a diagonal, not front/side: cos 45° is
+    // 0.70711, so the limit is just above it
+    const LIM = Math.SQRT1_2 + 1e-9
     let name
-    if (f > 0.7071) name = 'Front'
-    else if (r > 0.7071) name = 'Right'
-    else if (r < -0.7071) name = 'Left'
-    else if (f < -0.7071) name = 'Back'
-    else name = r > 0 ? 'Front right' : 'Front left'
+    if (f > LIM) name = 'Front'
+    else if (r > LIM) name = 'Right'
+    else if (r < -LIM) name = 'Left'
+    else if (f < -LIM) name = 'Back'
+    else name = `${f >= 0 ? 'Front' : 'Back'} ${r > 0 ? 'right' : 'left'}`
     used[name] = (used[name] ?? 0) + 1
     w.name = name
     w.nameIndex = used[name]
@@ -383,13 +403,23 @@ export function computeLayout(plan, spec) {
   for (const w of walls) if (used[w.name] > 1) w.name = `${w.name} ${w.nameIndex}`
   for (const w of walls) for (const m of w.notes) warnings.push({ wall: w.index, message: `${w.name} wall: ${m}` })
 
+  // Provisional corners: laid out and drawn, never for production (the cut list is blocked).
+  const provisional = []
+  for (const c of corners) {
+    if (!c.provisional) continue
+    const names = [c.wallLeft, c.wallRight].map((k) => walls.find((w) => w.index === k)?.name).filter(Boolean)
+    const message = `45° corner between the ${names.join(' and ')} walls: the corner allowance ${fmtNum(spec.corner45.allowance)}" is measured from the supplier's assembly drawing (2026-11-28), not given by the supplier. Panel widths on these walls are NOT FOR PRODUCTION until the supplier confirms it.`
+    provisional.push({ vertex: c.vertex, walls: [c.wallLeft, c.wallRight], message })
+    warnings.push({ vertex: c.vertex, message })
+  }
+
   // A wall can only be built if both of its ends are buildable.
   const badVertex = new Set(errors.filter((e) => e.vertex != null).map((e) => e.vertex))
   for (const w of walls) {
     w.buildable = !w.error && !badVertex.has(w.leftEnd.vertex) && !badVertex.has(w.rightEnd.vertex)
   }
 
-  return { ok: errors.length === 0, errors, warnings, walls, corners, house, spec, area, planRef: plan }
+  return { ok: errors.length === 0, errors, warnings, provisional, walls, corners, house, spec, area, planRef: plan }
 }
 
 function fmt(inches) {

@@ -50,11 +50,15 @@ export function buildCutListWorkbook(cutList, { layout, generatedAt = new Date()
       { header: 'Coped', width: 8 },
       { header: 'Running length (mm)', width: 19, format: 'dec1' },
       { header: 'Short point (mm)', width: 16, format: 'dec1' },
+      // added in cut list rules v2 (appended so the earlier columns keep their places)
+      { header: 'Detail', width: 28 },
+      { header: 'Assumption', width: 60, format: 'wrap' },
     ],
     rows: rows.map((r) => [
       r.item, r.mark, r.wallName, r.panel, r.part, r.partName, r.profile, r.position, r.qty,
       r.runningLength, r.shortPoint, r.angle1, r.angle2, r.orientation, r.bevel1, r.bevel2,
       r.end1.longPoint, r.end2.longPoint, r.coped ? 'Yes' : '', mm(r.runningLength), mm(r.shortPoint),
+      r.detail ?? '', r.assumption ?? '',
     ]),
   }
   const groups = summarizeCutList(rows)
@@ -78,15 +82,18 @@ export function buildCutListWorkbook(cutList, { layout, generatedAt = new Date()
       { header: 'Coped', width: 8 },
       { header: 'Running length (mm)', width: 19, format: 'dec1' },
       { header: 'Marks', width: 60, format: 'wrap' },
+      { header: 'Assumption', width: 60, format: 'wrap' },
     ],
     rows: groups.map((g) => [
       g.part, g.partName, g.profile, g.position, g.qty, g.runningLength, g.shortPoint, g.angle1, g.angle2,
       g.orientation, g.bevel1, g.bevel2, g.end1.longPoint, g.end2.longPoint, g.coped ? 'Yes' : '', mm(g.runningLength), g.marks.join(', '),
+      g.assumption ?? '',
     ]),
   }
   const info = [
     ['System', layout?.spec?.name ?? ''],
     ['Generated', generatedAt.toISOString()],
+    ['Cut list rules', cutList.rulesVersion != null ? `v${cutList.rulesVersion}` : ''],
     ['Pieces', rows.reduce((s, r) => s + r.qty, 0)],
     ...CONVENTIONS.map((c) => ['Convention', c]),
     ...cutList.notes.map((n) => ['Note', n]),

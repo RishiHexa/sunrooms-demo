@@ -22,7 +22,7 @@ const filter = ref('')
 const groups = computed(() => {
   const q = filter.value.trim().toLowerCase()
   const rows = q
-    ? props.cutList.rows.filter((r) => [r.mark, r.part, r.partName, r.wallName, r.orientation].some((s) => s?.toLowerCase().includes(q)))
+    ? props.cutList.rows.filter((r) => [r.mark, r.part, r.partName, r.wallName, r.orientation, r.detail, r.assumption ? 'assumed' : null].some((s) => s?.toLowerCase().includes(q)))
     : props.cutList.rows
   const out = []
   for (const r of rows) {
@@ -104,7 +104,11 @@ watch(
           </tr>
           <tr v-for="r in g.rows" :key="r.mark" class="row" :class="{ active: r.meshKey === activeKey }">
             <td class="l part">
-              <div class="pname">{{ r.partName }}<span v-if="r.panel" class="pnl"> · P{{ r.panel }}</span></div>
+              <div class="pname">
+                {{ r.partName }}<span v-if="r.panel" class="pnl"> · P{{ r.panel }}</span>
+                <span v-if="r.assumption" class="assumed" :title="r.assumption">assumed</span>
+              </div>
+              <div v-if="r.detail" class="sub detail">{{ r.detail }}</div>
               <div class="sub"><span class="code">{{ r.part }}</span> {{ r.mark }}</div>
             </td>
             <td class="num" :title="`Short point ${len(r.shortPoint)}`">
@@ -130,6 +134,7 @@ watch(
       </table>
       <p v-if="!groups.length" class="empty">{{ cutList.rows.length ? 'No part matches the filter.' : 'No buildable walls yet.' }}</p>
       <ul class="notes">
+        <li v-if="cutList.rulesVersion">Cut list rules v{{ cutList.rulesVersion }}.</li>
         <li v-for="(n, i) in cutList.notes" :key="i">{{ n }}</li>
       </ul>
     </div>
@@ -253,6 +258,19 @@ tr.group td {
 }
 .part {
   min-width: 120px;
+}
+.detail {
+  font-family: var(--font);
+}
+.assumed {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #fff1c2;
+  color: #7a5200;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: help;
 }
 .code {
   padding: 0 4px;

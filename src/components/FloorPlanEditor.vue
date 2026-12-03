@@ -8,7 +8,7 @@ import {
   moveVertex,
   outwardNormal,
   snap,
-  snapToRightAngles,
+  snapCornerAngles,
   splitWall,
   toggleLock,
   toggleOrientation,
@@ -282,8 +282,8 @@ function onPointerMove(e) {
   // Always solve from the plan as it was at drag start: deterministic, no drift.
   const w = toWorld(p.x - pointer.grab.x, p.y - pointer.grab.y)
   let target = { x: snap(w.x), y: snap(w.y) }
-  // Nearly-square corners snap exactly square (hold Alt to drag freely).
-  if (!e.altKey) target = snapToRightAngles(pointer.before, pointer.index, target)
+  // Corners near 90° or 45° / 135° snap onto them exactly (hold Alt to drag freely).
+  if (!e.altKey) target = snapCornerAngles(pointer.before, pointer.index, target)
   const res = moveVertex(pointer.before, pointer.index, target)
   if (res.ok) {
     preview(res.plan)

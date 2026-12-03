@@ -2,6 +2,7 @@
 import { createDefaultPlan } from './defaults.js'
 import {
   snapToRightAngles,
+  snapCornerAngles,
   RIGHT_ANGLE_SNAP_DEG,
   interiorAngle,
   moveVertex,
@@ -204,6 +205,69 @@ describe('snapToRightAngles', () => {
     const off = Math.tan(((RIGHT_ANGLE_SNAP_DEG + 1) * Math.PI) / 180) * (317.4375 - 160.0625)
     const target = { x: 160.0625, y: 281.8125 + off }
     expect(snapToRightAngles(p, 3, target)).toEqual(target)
+  })
+})
+
+describe('snapCornerAngles (90° and 45°)', () => {
+  const W = (orientation = null, locked = false, house = false) => ({ orientation, locked, house, panels: null })
+  // 168 x 136, 18" set-backs at the front corners; every wall free except the house
+  const chamfered = () => ({
+    vertices: [{ x: 0, y: 0 }, { x: 168, y: 0 }, { x: 168, y: 118 }, { x: 150, y: 136 }, { x: 18, y: 136 }, { x: 0, y: 118 }],
+    walls: [W('h', false, true), W(), W(), W(), W(), W()],
+  })
+  const angleAt = (P, A, B) => {
+    const a = { x: A.x - P.x, y: A.y - P.y }
+    const b = { x: B.x - P.x, y: B.y - P.y }
+    return (Math.acos((a.x * b.x + a.y * b.y) / (Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y))) * 180) / Math.PI
+  }
+
+  it('snaps a nearly-45° chamfer onto exact 135° corners at both neighbours', () => {
+    const p = chamfered()
+    const target = { x: 150.4, y: 136.3 } // about 1° off at both neighbours
+    const out = snapCornerAngles(p, 3, target)
+    expect(out.x).toBeCloseTo(150, 9)
+    expect(out.y).toBeCloseTo(136, 9)
+    const q = moveVertex(p, 3, out).plan
+    close(interiorAngle(q, 2), 135)
+    close(interiorAngle(q, 4), 135)
+  })
+
+  it('snaps the dragged corner itself onto 135° when both of its walls are free', () => {
+    const p = chamfered()
+    const A = p.vertices[2]
+    const B = p.vertices[4]
+    // a point seeing A and B at 134°, away from the neighbours' snap lines
+    const m = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }
+    const L = Math.hypot(B.x - A.x, B.y - A.y)
+    const nrm = { x: (B.y - A.y) / L, y: -(B.x - A.x) / L }
+    const th = (134 * Math.PI) / 180
+    const h = L / 2 / Math.tan(th / 2) // apex height of the isoceles point seeing AB at th
+    const target = { x: m.x + nrm.x * h, y: m.y + nrm.y * h }
+    expect(angleAt(target, A, B)).toBeCloseTo(134, 6)
+    const out = snapCornerAngles(p, 3, target)
+    expect(angleAt(out, A, B)).toBeCloseTo(135, 9)
+    expect(Math.hypot(out.x - target.x, out.y - target.y)).toBeLessThan(1)
+  })
+
+  it('snaps a free wall to 45° from a wall with a fixed (vertical) direction', () => {
+    const p = chamfered()
+    p.walls[1].orientation = 'v'
+    const target = { x: 168, y: 118.5 } // chamfer about 1° off 45°
+    const out = snapCornerAngles(p, 2, target)
+    const q = moveVertex(p, 2, out).plan
+    close(interiorAngle(q, 2), 135)
+  })
+
+  it('square snapping is unchanged (snapToRightAngles ignores 45°)', () => {
+    const p = chamfered()
+    const target = { x: 150.4, y: 136.3 }
+    expect(snapToRightAngles(p, 3, target)).toEqual(target)
+  })
+
+  it('leaves angles alone outside the tolerance', () => {
+    const p = chamfered()
+    const target = { x: 152, y: 141 } // 10° off 135° at A, front 2.1° off level at B, 123° at the vertex
+    expect(snapCornerAngles(p, 3, target)).toEqual(target)
   })
 })
 
