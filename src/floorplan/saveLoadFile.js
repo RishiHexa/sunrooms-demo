@@ -9,9 +9,10 @@ import { configFileName, parseConfig, serializeConfig } from './saveLoad.js'
 const MAX_FILE_BYTES = 2 * 1024 * 1024 // a configuration is a few KB; refuse anything absurd
 
 /** Trigger a browser download of the configuration. Returns the file name. */
-export function downloadConfig(plan, unit) {
-  const name = configFileName()
-  const blob = new Blob([serializeConfig(plan, unit)], { type: 'application/json' })
+export function downloadConfig(plan, unit, look = null) {
+  const now = new Date()
+  const name = configFileName(now)
+  const blob = new Blob([serializeConfig(plan, unit, now, look)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -25,7 +26,7 @@ export function downloadConfig(plan, unit) {
 
 /**
  * Read and check a chosen file.
- * @returns {Promise<{ ok: true, plan, unit } | { ok: false, error: string }>}
+ * @returns {Promise<{ ok: true, plan, unit, look } | { ok: false, error: string }>}
  */
 export async function readConfigFile(file) {
   if (file.size > MAX_FILE_BYTES) return { ok: false, error: 'That file is too large to be a sunroom configuration.' }

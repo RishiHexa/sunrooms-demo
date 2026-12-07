@@ -116,16 +116,33 @@ function noFitMessage(plan, w, spec) {
  * @returns {{ ok: true, plan } | { ok: false, error: string }}
  */
 export function choosePanelSize(plan, i, k, patch, spec) {
+  return choosePanelSizeEdits(plan, i, [{ k, patch }], spec)
+}
+
+/**
+ * Several size changes on different panels of wall i, checked together: the wall may only get a new
+ * error if the finished result has it (a step on its own may pass through a state that would be
+ * refused, e.g. widening one panel before its neighbour is narrowed). Used by the drag handles
+ * that move a joint between two panels.
+ * @param edits [{ k, patch }]  patch as in setPanelSize
+ * @returns {{ ok: true, plan } | { ok: false, error: string }}  plan is the input object when edits is empty
+ */
+export function choosePanelSizeEdits(plan, i, edits, spec) {
+  if (!edits.length) return { ok: true, plan }
   const lay = computeLayout(plan, spec)
   const lw = wallOf(lay, i)
   if (!lw) return { ok: false, error: 'The house wall has no panels.' }
-  const res = setPanelSize(plan, i, k, patch, lw.count)
-  if (!res.ok) return res
+  let cur = plan
+  for (const { k, patch } of edits) {
+    const res = setPanelSize(cur, i, k, patch, lw.count)
+    if (!res.ok) return res
+    cur = res.plan
+  }
   const mine = (l) => l.errors.filter((e) => e.wall === i).map((e) => e.message)
   const before = new Set(mine(lay))
-  const added = mine(computeLayout(res.plan, spec)).filter((m) => !before.has(m))
+  const added = mine(computeLayout(cur, spec)).filter((m) => !before.has(m))
   if (added.length) return { ok: false, error: added[0] }
-  return { ok: true, plan: res.plan }
+  return { ok: true, plan: cur }
 }
 
 // ---- several panels at once (multi-selection in the wall elevation) ---------------------------

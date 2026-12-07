@@ -2,37 +2,46 @@
  * Save / load of a configuration as a JSON file (pure: no DOM here, see saveLoadFile.js).
  *
  * A configuration is the floor plan (corners, wall constraints, panel counts / types / sizes,
- * heights, roof style) plus the display unit. Lengths are always stored in inches. The light /
- * dark theme and the 3D finish are viewer preferences, not part of the build, so they are not saved.
+ * heights, roof style, roof panel settings), the display unit and the frame / roof colour chosen in
+ * the 3D viewer. Lengths are always stored in inches. The light / dark theme and ambient occlusion
+ * are viewer preferences, not part of the build, so they are not saved.
  *
  * File shape:
- *   { "format": "sunroom-config", "version": 1, "savedAt": "<ISO time>", "unit": "in" | "mm", "plan": { ...plan } }
+ *   { "format": "sunroom-config", "version": 1, "savedAt": "<ISO time>", "unit": "in" | "mm",
+ *     "look": { "frame": "<finish key>", "roof": "<finish key>" },   (optional: older files have none)
+ *     "plan": { ...plan } }
  *
  * parseConfig never trusts the file: it checks every field, rebuilds the plan from known fields
  * only (so a hand-edited or foreign file cannot smuggle in odd keys) and runs the same
- * validatePlan the editor uses. It returns { ok, plan, unit } or { ok: false, error }.
+ * validatePlan the editor uses. It returns { ok, plan, unit, look } or { ok: false, error };
+ * `look` is null when the file has none (so loading it leaves the current colours alone), and an
+ * unknown finish key falls back to the default finish instead of refusing the file.
  */
 import { clonePlan, validatePlan } from './geometry.js'
+import { normalizeLook } from '../sunroom/finishes.js'
 
 export const CONFIG_FORMAT = 'sunroom-config'
 export const CONFIG_VERSION = 1
 
 const PANEL_TYPES = ['fixed', 'slider', 'casement', 'solid', 'door'] // spec panelTypes
 const ROOF_STYLES = ['studio'] // lean-to = no roof key
+const ROOF_FILLS = ['start', 'end', 'split'] // where the partial roof panel goes
 const MAX_WALLS = 200 // sanity bound, nobody builds a 200-sided sunroom
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
 const numOrNull = (v) => v == null || isNum(v)
 
-/** The JSON text of a configuration. */
-export function serializeConfig(plan, unit = 'in', now = new Date()) {
+/** The JSON text of a configuration. `look` = the viewer's finish ({ frame, roof, ... }), optional. */
+export function serializeConfig(plan, unit = 'in', now = new Date(), look = null) {
+  const finish = look ? normalizeLook(look) : null
   return JSON.stringify(
     {
       format: CONFIG_FORMAT,
       version: CONFIG_VERSION,
       savedAt: now.toISOString(),
       unit: unit === 'mm' ? 'mm' : 'in',
+      ...(finish && { look: { frame: finish.frame, roof: finish.roof } }),
       plan: clonePlan(plan),
     },
     null,
@@ -76,7 +85,7 @@ function checkWall(w, i) {
 
 /**
  * Validate a parsed JSON value as a configuration.
- * @returns {{ ok: true, plan: object, unit: 'in'|'mm' } | { ok: false, error: string }}
+ * @returns {{ ok: true, plan: object, unit: 'in'|'mm', look: {frame: string, roof: string}|null } | { ok: false, error: string }}
  */
 export function validateConfig(data) {
   if (!isObj(data) || data.format !== CONFIG_FORMAT) return bad('This is not a sunroom configuration file.')
@@ -105,11 +114,28 @@ export function validateConfig(data) {
     if (!numOrNull(p.roof.eave) || !numOrNull(p.roof.pitch)) return bad('The roof eave and pitch must be numbers.')
     if ([p.roof.eave, p.roof.pitch].some((x) => x != null && x <= 0)) return bad('The roof eave and pitch must be greater than 0.')
   }
+  if (p.roofPanels != null) {
+    const r = p.roofPanels
+    if (!isObj(r)) return bad('The roof panel settings are not valid.')
+    const o = r.overhang ?? {}
+    if (!isObj(o) || ![o.common, o.left, o.right, o.front].every(numOrNull)) return bad('The roof overhangs must be numbers.')
+    if ([o.common, o.left, o.right, o.front].some((x) => x != null && x < 0)) return bad('The roof overhangs cannot be negative.')
+    if (r.fill != null && !ROOF_FILLS.includes(r.fill)) return bad(`Unknown placement "${r.fill}" for the partial roof panel.`)
+    if (!numOrNull(r.width) || !numOrNull(r.thickness)) return bad('The roof panel width and depth must be numbers.')
+    if ([r.width, r.thickness].some((x) => x != null && x <= 0)) return bad('The roof panel width and depth must be greater than 0.')
+    if (r.type != null && typeof r.type !== 'string') return bad('The roof panel type must be text.')
+  }
 
   const plan = clonePlan({ ...p, heights: p.heights ?? {} }) // known fields only
   const err = validatePlan(plan)
   if (err) return bad(`The floor plan is not valid: ${err}`)
-  return { ok: true, plan, unit }
+  let look = null
+  if (data.look != null) {
+    if (!isObj(data.look)) return bad('The colour settings are not valid.')
+    const { frame, roof } = normalizeLook(data.look)
+    look = { frame, roof }
+  }
+  return { ok: true, plan, unit, look }
 }
 
 /** Parse the text of a configuration file. */

@@ -78,6 +78,25 @@ describe('round trip', () => {
     expect(res.plan.walls.map((w) => w.orientation)).toEqual(p.walls.map((w) => w.orientation))
   })
 
+  it('restores the frame and roof colour (but not ambient occlusion)', () => {
+    const text = serializeConfig(createDefaultPlan(), 'in', new Date(), { frame: 'bronze', roof: 'slate', ao: false })
+    expect(JSON.parse(text).look).toEqual({ frame: 'bronze', roof: 'slate' })
+    expect(parseConfig(text).look).toEqual({ frame: 'bronze', roof: 'slate' })
+  })
+
+  it('a file without colours (older, or saved without a look) loads with look = null', () => {
+    expect('look' in saved(createDefaultPlan())).toBe(false)
+    expect(parseConfig(serializeConfig(createDefaultPlan())).look).toBeNull()
+  })
+
+  it('an unknown finish falls back to the default instead of refusing the file', () => {
+    const f = saved(createDefaultPlan())
+    f.look = { frame: 'chartreuse', roof: 'slate' }
+    expect(validateConfig(f).look).toEqual({ frame: 'white', roof: 'slate' })
+    f.look = 'bronze'
+    expect(validateConfig(f).ok).toBe(false)
+  })
+
   it('does not alias the saved plan', () => {
     const p = createDefaultPlan()
     const res = parseConfig(serializeConfig(p))

@@ -9,10 +9,12 @@ import { setPanelCount } from './floorplan/geometry.js'
 import { useIsPhone } from './useMedia.js'
 import { useTheme } from './useTheme.js'
 import { downloadConfig, readConfigFile } from './floorplan/saveLoadFile.js'
+import { useLook } from './sunroom/useLook.js'
 
 const { isDark, toggleTheme } = useTheme()
 const { plan, unit, commit, loadConfig } = useFloorPlan()
-const { layout } = useSunroom()
+const { look, setLook } = useLook()
+const { layout, roof } = useSunroom()
 
 const view = ref('2d')
 const viewerMounted = ref(false) // create the WebGL context only once 3D is first opened
@@ -43,7 +45,7 @@ function say(kind, text) {
 onBeforeUnmount(() => clearTimeout(statusTimer))
 
 function onSave() {
-  const name = downloadConfig(plan.value, unit.value)
+  const name = downloadConfig(plan.value, unit.value, look.value)
   say('ok', `Saved ${name}`)
 }
 
@@ -58,7 +60,24 @@ async function onFileChosen(e) {
     return
   }
   loadConfig(res.plan, res.unit)
+  if (res.look) setLook(res.look) // older files have no colours: keep the current ones
   say('ok', `Loaded ${file.name} (Undo restores the previous plan)`)
+}
+
+// ---- drawing set (PDF): plan, wall elevations, parts, connection details, cut list ----
+const exporting = ref(false)
+async function onPdf() {
+  if (exporting.value) return
+  exporting.value = true
+  say('ok', 'Making the drawing set…')
+  try {
+    const { downloadReport } = await import('./sunroom/report/downloadReport.js') // loaded on first use
+    const res = await downloadReport({ layout: layout.value, roof: roof?.value ?? null, unit: unit.value, look: look.value })
+    if (!res.ok) say('error', `Could not make the drawing set: ${res.error}`)
+    else say('ok', `Saved ${res.name} (${res.pages} pages${res.warning ? `; ${res.warning}` : ''})`)
+  } finally {
+    exporting.value = false
+  }
 }
 
 function onCount(wallIndex, count) {
@@ -80,6 +99,16 @@ function onCount(wallIndex, count) {
         <button class="file-btn" type="button" title="Load a saved configuration (JSON file)" @click="fileInput.click()">
           <span class="material-icons" aria-hidden="true">file_upload</span>
           <span class="file-label">Load</span>
+        </button>
+        <button
+          class="file-btn"
+          type="button"
+          title="Download the drawing set (PDF): plan, wall elevations, parts, connection details, cut list"
+          :disabled="exporting"
+          @click="onPdf"
+        >
+          <span class="material-icons" aria-hidden="true">picture_as_pdf</span>
+          <span class="file-label">{{ exporting ? 'PDF…' : 'PDF' }}</span>
         </button>
         <input ref="fileInput" class="file-input" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" @change="onFileChosen" />
       </div>
@@ -215,8 +244,12 @@ function onCount(wallIndex, count) {
 .file-btn .material-icons {
   font-size: 20px;
 }
-.file-btn:hover {
+.file-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.15);
+}
+.file-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
 }
 .file-btn:focus-visible {
   outline: 2px solid #7fa3d6;

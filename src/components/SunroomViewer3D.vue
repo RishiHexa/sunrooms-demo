@@ -9,7 +9,9 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { buildSunroom, disposeGroup } from '../sunroom/build3d.js'
-import { DEFAULT_LOOK, FRAME_FINISHES, ROOF_FINISHES, applyFinish, dressGround, dressModel, normalizeLook } from '../sunroom/look.js'
+import { FRAME_FINISHES, ROOF_FINISHES, applyFinish, dressGround, dressModel } from '../sunroom/look.js'
+import { useLook } from '../sunroom/useLook.js'
+import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
 import { computeCutList } from '../sunroom/cutlist.js'
 import { buildCutListWorkbook } from '../sunroom/cutlistExport.js'
 import PartsList from './PartsList.vue'
@@ -746,7 +748,166 @@ function updateTabs() {
     t.el.classList.toggle('on', on)
     t.el.classList.toggle('show', show)
   }
+  updateGrips()
 }
+
+// ---------------------------------------------------------------------------
+// Resize grips in 3D: the same edits as the elevation's grips (sunroom/useResizeGrips.js: panel
+// widths at a joint, knee / transom rail heights; validated, previewed live, one undo step per
+// drag, Esc cancels). Only on the selected wall: an arrow button on every joint between two
+// panels (drag along the wall) and on every knee / transom rail (drag up / down), shown while the
+// panel next to them is hovered. A drag is measured on the wall's plane just outside the wall,
+// so the grip follows the pointer whatever the camera angle. Positions come from the layout.
+// ---------------------------------------------------------------------------
+const resizeMsg = ref('') // why the last resize was refused
+let resizeMsgTimer = 0
+function sayResize(msg) {
+  resizeMsg.value = msg
+  clearTimeout(resizeMsgTimer)
+  if (msg) resizeMsgTimer = setTimeout(() => (resizeMsg.value = ''), 6000)
+}
+/** The selected wall's layout, when it has panels to resize (not the house wall). */
+function gripWallLayout() {
+  const w = selection.value.wall
+  if (w < 0 || plan.value.walls[w]?.house) return null
+  const lw = props.layout.walls.find((x) => x.index === w)
+  return lw && lw.panels.length ? lw : null
+}
+const rz = useResizeGrips({
+  wall: gripWallLayout,
+  spec: () => props.layout.spec,
+  unit: () => unit.value,
+  selected: () => selectedPanels(selection.value),
+  onStart: () => sayResize(''),
+  onError: sayResize,
+})
+
+let grips = null // THREE.Group of CSS2D grip buttons for the selected wall
+let gripEls = [] // { el, obj, key, kind, k, name, s, z }
+let gripSig = '' // which grips exist; positions are only updated while it stays the same (a drag rebuilds the layout every move)
+let gripWall = -1
+const gripOffset = new THREE.Vector3()
+const gripPlane = new THREE.Plane()
+const gripNormal = new THREE.Vector3()
+const gripHit = new THREE.Vector3()
+
+/** Wall-local (s, height) -> world, just outside the exterior line (the same spot the tabs use). */
+function outsidePoint(lw, s, z, out = new THREE.Vector3()) {
+  return out.set(lw.origin.x + lw.right.x * s - lw.inward.x * TAB_OUT_IN, z, lw.origin.y + lw.right.y * s - lw.inward.y * TAB_OUT_IN)
+}
+function gripSpecs(lw, spec) {
+  const out = []
+  lw.panels.forEach((p, k) => {
+    const next = lw.panels[k + 1]
+    if (next && !(p.door && next.door)) {
+      const top = Math.min(panelTopAt(lw, p.s1, spec), panelTopAt(lw, next.s0, spec))
+      out.push({ key: `j${k}`, kind: 'joint', k, s: (p.s1 + next.s0) / 2, z: top / 2 })
+    }
+    for (const r of panelRows(lw, p, spec).rails) {
+      if (r.name in RAIL_FIELD) out.push({ key: `r${k}${r.name}`, kind: 'rail', k, name: r.name, s: (p.s0 + p.s1) / 2, z: (r.z0 + r.z1) / 2 })
+    }
+  })
+  return out
+}
+/** Point on the wall plane under the pointer, as wall-local (s, z); null when the ray misses it. */
+function wallCoords(ev, lw) {
+  const r = renderer.domElement.getBoundingClientRect()
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1)
+  raycaster.setFromCamera(ndc, camera)
+  gripNormal.set(lw.inward.x, 0, lw.inward.y)
+  gripPlane.setFromNormalAndCoplanarPoint(gripNormal, outsidePoint(lw, 0, 0, gripHit).add(grips.position))
+  if (!raycaster.ray.intersectPlane(gripPlane, gripHit)) return null
+  gripHit.sub(grips.position) // undo the exploded-view offset
+  return { s: (gripHit.x - lw.origin.x) * lw.right.x + (gripHit.z - lw.origin.y) * lw.right.y, z: gripHit.y }
+}
+/** How far the pointer has moved since the drag began, in wall inches. */
+function measureGrip(e) {
+  const lw = gripWallLayout()
+  const start = lw && grips ? wallCoords(e, lw) : null
+  if (!start) return () => null
+  return (ev) => {
+    const p = wallCoords(ev, lw)
+    return p ? { dx: p.s - start.s, dz: p.z - start.z } : null
+  }
+}
+function gripButton(g) {
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = `grip3d ${g.kind}`
+  el.innerHTML = `<span class="material-icons" aria-hidden="true">${g.kind === 'joint' ? 'swap_horiz' : 'swap_vert'}</span><span class="grip3d-val"></span>`
+  el.setAttribute('aria-label', g.kind === 'joint' ? `Resize panels ${g.k + 1} and ${g.k + 2}` : `Move the ${RAIL_LABEL[g.name].toLowerCase()} of panel ${g.k + 1}`)
+  el.addEventListener('pointerdown', (e) => {
+    e.stopPropagation() // not an orbit drag
+    e.preventDefault()
+    if (g.kind === 'joint') rz.beginJoint(e, g.k, measureGrip(e))
+    else rz.beginRail(e, g.k, g.name, measureGrip(e))
+  })
+  el.addEventListener('keydown', (e) => (g.kind === 'joint' ? rz.keyJoint(e, g.k) : rz.keyRail(e, g.k, g.name)))
+  el.addEventListener('click', (e) => e.stopPropagation())
+  el.addEventListener('dblclick', (e) => {
+    e.stopPropagation()
+    if (g.kind === 'joint') rz.resetJoint(g.k)
+    else rz.resetRail(g.k, g.name)
+  })
+  return el
+}
+function disposeGrips() {
+  if (grips) {
+    scene.remove(grips)
+    grips.traverse((o) => o.isCSS2DObject && o.element.remove())
+  }
+  grips = null
+  gripEls = []
+  gripSig = ''
+  gripWall = -1
+}
+/** Build / refresh the grips of the selected wall (call after the layout or the selection changed). */
+function syncGrips() {
+  const lw = gripWallLayout()
+  const list = lw ? gripSpecs(lw, props.layout.spec) : []
+  const sig = lw ? `${lw.index}|${list.map((g) => g.key).join(',')}` : ''
+  if (grips && sig === gripSig) {
+    for (const g of gripEls) outsidePoint(lw, g.s, g.z, g.obj.position)
+    return updateGrips()
+  }
+  disposeGrips()
+  if (!lw || !list.length) return
+  grips = new THREE.Group()
+  grips.name = 'resize-grips'
+  gripWall = lw.index
+  gripSig = sig
+  for (const g of list) {
+    const obj = new CSS2DObject(gripButton(g))
+    outsidePoint(lw, g.s, g.z, obj.position)
+    grips.add(obj)
+    gripEls.push({ ...g, el: obj.element, obj })
+  }
+  scene.add(grips)
+  updateGrips()
+  updateOverlays()
+}
+/** Grip states: shown while the panel next to them is hovered; the one being dragged stays up. */
+function updateGrips() {
+  if (!grips) return
+  const h = hoverCell
+  const dragId = rz.drag.value?.id
+  for (const g of gripEls) {
+    const over = !!h && h.wall === gripWall
+    const show = over && (g.kind === 'joint' ? h.panel === g.k || h.panel === g.k + 1 : h.panel === g.k)
+    g.el.classList.toggle('show', show)
+    g.el.classList.toggle('drag', dragId === g.key)
+    g.el.title = g.kind === 'joint' ? rz.jointTitle(g.k) : rz.railTitle(g.k, g.name)
+  }
+}
+// the size read-out lives inside the grip being dragged
+watch(rz.readout, (r) => {
+  for (const g of gripEls) {
+    const mine = !!r && r.id === g.key
+    g.el.querySelector('.grip3d-val').textContent = mine ? r.text : ''
+    g.el.classList.toggle('error', mine && r.error)
+  }
+  updateGrips()
+})
 function onKeyDown(e) {
   if (e.key === 'Escape' && props.active) {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')
@@ -836,19 +997,20 @@ const PART_NAMES = [
   [/^ridge-cap$/, 'Ridge cap (visual stand-in)'],
   [/^wedge-wall-\d+$/, 'Wood wedge'],
 ]
+const fmtRoofDim = (v) => `${parseFloat(v.toFixed(3))}"`
 function describe(mesh) {
   const u = mesh.userData
   const group = topGroupOf(mesh)
   let title = PART_NAMES.find(([re]) => re.test(mesh.name))?.[1] ?? mesh.name
   const half = u.roofSide ? ` (${u.roofSide} half)` : ''
-  if (u.roofPanel) title = `Roof panel ${u.roofPanel}${half}`
+  if (u.roofPanel) title = `Roof panel ${u.roofPanel}${half}${u.partial ? ' (partial)' : ''}`
   else if (u.seamAfter) title = `Roof seam ${u.seamAfter}${half}`
   const where = []
   const wm = /^wall-(\d+)$/.exec(group)
   if (wm) where.push(`Wall ${Number(wm[1]) + 1}`)
   if (u.panel) where.push(`Panel ${u.panel}`)
   if (group.startsWith('corner-')) where.push('Corner')
-  if (group === 'roof') where.push('Roof')
+  if (group === 'roof') where.push(u.panelWidth ? `${fmtRoofDim(u.panelWidth)} wide × ${fmtRoofDim(u.panelLength)} long × ${fmtRoofDim(u.panelDepth)} deep` : 'Roof')
   return { title, part: u.part ?? null, where: where.join(' · ') }
 }
 
@@ -948,26 +1110,14 @@ function toggleParts() {
 
 // ---------------------------------------------------------------------------
 // Look (sunroom/look.js): finish colour preview + ambient occlusion. A viewer preference only —
-// not part of the plan, the estimate, the parts list or pricing. Remembered per browser.
+// not part of the plan, the estimate, the parts list or pricing. State lives in useLook (shared
+// with App.vue): remembered per browser, and the colours are saved in configuration files.
 // ---------------------------------------------------------------------------
-const LOOK_KEY = 'sunroom3d.look'
-function loadLook() {
-  try {
-    const raw = localStorage.getItem(LOOK_KEY)
-    if (raw) return normalizeLook(JSON.parse(raw))
-  } catch {
-    // unreadable / blocked storage: defaults
-  }
-  return normalizeLook({ ...DEFAULT_LOOK, ao: !isPhone.value }) // AO is costly on phones
-}
-const look = ref(loadLook())
+const { look, setLook } = useLook()
 const showLook = ref(false)
 const frameFinishes = FRAME_FINISHES
 const roofFinishes = ROOF_FINISHES
 const swatch = (c) => '#' + c.toString(16).padStart(6, '0')
-function setLook(patch) {
-  look.value = { ...look.value, ...patch }
-}
 function toggleLookPanel() {
   showLook.value = !showLook.value
   if (showLook.value) {
@@ -976,11 +1126,6 @@ function toggleLookPanel() {
   }
 }
 watch(look, (v, old) => {
-  try {
-    localStorage.setItem(LOOK_KEY, JSON.stringify(v))
-  } catch {
-    // storage full / blocked: the choice just is not remembered
-  }
   if (model && (v.frame !== old.frame || v.roof !== old.roof)) {
     applyFinish(model, v)
     clearHighlightMats() // tint clones were made from the old colours
@@ -1092,6 +1237,11 @@ function updateOverlays() {
   if (tabs) {
     tabs.visible = !isolated.value && !!layers.value.walls
     if (model) for (const g of tabs.children) g.position.copy(wallExplodeOffset(model, g.userData.wallIndex, explodeT, tabOffset))
+  }
+  // resize grips: same rules as the tabs
+  if (grips) {
+    grips.visible = !isolated.value && !!layers.value.walls
+    if (model) grips.position.copy(wallExplodeOffset(model, gripWall, explodeT, gripOffset))
   }
 }
 
@@ -1238,6 +1388,7 @@ function rebuild() {
   scene.add(model)
   buildDims()
   syncTabs() // the layout changed: tabs follow the new openings / rails
+  syncGrips()
   buildPicks()
   applySelection()
   applyVisibility()
@@ -1341,6 +1492,7 @@ watch([unit, () => editor.open, () => editor.wall, selection], () => {
   if (renderer && model) {
     buildDims()
     syncTabs()
+    syncGrips()
     applySelection()
     updateOverlays()
   }
@@ -1364,6 +1516,8 @@ onBeforeUnmount(() => {
   disposeDims()
   disposePicks()
   disposeTabs()
+  disposeGrips()
+  clearTimeout(resizeMsgTimer)
   disposeIsoDims()
   isoDimMaterial.dispose()
   clearHighlightMats()
@@ -1535,7 +1689,7 @@ defineExpose({ fit })
         <input type="checkbox" :checked="look.ao" @change="setLook({ ao: $event.target.checked })" />
         Ambient occlusion
       </label>
-      <p class="look-note">Preview only — not saved to the plan or parts list.</p>
+      <p class="look-note">Preview only — kept in the saved file, not in the plan or parts list.</p>
     </div>
 
     <PartsList
@@ -1568,6 +1722,11 @@ defineExpose({ fit })
         Show all
         <kbd>Esc</kbd>
       </button>
+    </div>
+    <div v-if="resizeMsg" class="resize-msg" role="alert">
+      <span class="material-icons" aria-hidden="true">error_outline</span>
+      <span>{{ resizeMsg }}</span>
+      <button type="button" aria-label="Dismiss" @click="sayResize('')"><span class="material-icons" aria-hidden="true">close</span></button>
     </div>
     <WallElevation
       v-if="showElevation && !isolated && !showParts && !(isPhone && dimsOpen)"
@@ -1687,6 +1846,103 @@ defineExpose({ fit })
     opacity: 0.7;
     visibility: visible;
   }
+}
+/* resize grips on the selected wall: arrow buttons in the accent colour (the tabs are neutral and
+   dotted). Same show / hide rules as the tabs; while dragging, the grip also reads out the size. */
+.viewer :deep(.grip3d) {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 3px;
+  border: 1px solid var(--acc-ink);
+  border-radius: 14px;
+  background: var(--acc-soft);
+  color: var(--acc-ink);
+  cursor: ew-resize;
+  touch-action: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s, visibility 0s linear 0.6s;
+}
+.viewer :deep(.grip3d.rail) {
+  cursor: ns-resize;
+}
+.viewer :deep(.grip3d .material-icons) {
+  font-size: 20px;
+}
+.viewer :deep(.grip3d-val) {
+  display: none;
+  padding-right: 6px;
+  font: 600 11px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.viewer :deep(.grip3d.drag .grip3d-val) {
+  display: inline;
+}
+.viewer :deep(.grip3d.show),
+.viewer :deep(.grip3d.drag),
+.viewer :deep(.grip3d:hover),
+.viewer :deep(.grip3d:focus-visible) {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.viewer :deep(.grip3d:hover) {
+  background: var(--acc-mid);
+}
+.viewer :deep(.grip3d:focus-visible) {
+  outline: 2px solid var(--acc-ink);
+  outline-offset: 1px;
+}
+.viewer :deep(.grip3d.drag) {
+  background: var(--acc-fill);
+  border-color: var(--acc-fill);
+  color: #fff;
+}
+.viewer :deep(.grip3d.drag.error) {
+  background: var(--danger-ink-2);
+  border-color: var(--danger-ink-2);
+}
+@media (hover: none) {
+  .viewer :deep(.grip3d) {
+    opacity: 0.85;
+    visibility: visible;
+  }
+}
+.resize-msg {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, calc(100% - 160px));
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--danger-border-3);
+  border-radius: 8px;
+  background: var(--danger-bg-3);
+  color: var(--danger-ink-4);
+  font: 12px/1.4 Roboto, 'Segoe UI', system-ui, sans-serif;
+}
+.resize-msg .material-icons {
+  font-size: 18px;
+}
+.resize-msg button {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
 }
 .panel {
   position: absolute;
