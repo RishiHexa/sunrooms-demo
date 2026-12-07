@@ -1,0 +1,124 @@
+/**
+ * Save / load of a configuration as a JSON file (pure: no DOM here, see saveLoadFile.js).
+ *
+ * A configuration is the floor plan (corners, wall constraints, panel counts / types / sizes,
+ * heights, roof style) plus the display unit. Lengths are always stored in inches. The light /
+ * dark theme and the 3D finish are viewer preferences, not part of the build, so they are not saved.
+ *
+ * File shape:
+ *   { "format": "sunroom-config", "version": 1, "savedAt": "<ISO time>", "unit": "in" | "mm", "plan": { ...plan } }
+ *
+ * parseConfig never trusts the file: it checks every field, rebuilds the plan from known fields
+ * only (so a hand-edited or foreign file cannot smuggle in odd keys) and runs the same
+ * validatePlan the editor uses. It returns { ok, plan, unit } or { ok: false, error }.
+ */
+import { clonePlan, validatePlan } from './geometry.js'
+
+export const CONFIG_FORMAT = 'sunroom-config'
+export const CONFIG_VERSION = 1
+
+const PANEL_TYPES = ['fixed', 'slider', 'casement', 'solid', 'door'] // spec panelTypes
+const ROOF_STYLES = ['studio'] // lean-to = no roof key
+const MAX_WALLS = 200 // sanity bound, nobody builds a 200-sided sunroom
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
+const numOrNull = (v) => v == null || isNum(v)
+
+/** The JSON text of a configuration. */
+export function serializeConfig(plan, unit = 'in', now = new Date()) {
+  return JSON.stringify(
+    {
+      format: CONFIG_FORMAT,
+      version: CONFIG_VERSION,
+      savedAt: now.toISOString(),
+      unit: unit === 'mm' ? 'mm' : 'in',
+      plan: clonePlan(plan),
+    },
+    null,
+    2,
+  )
+}
+
+/** A download file name such as "sunroom-2026-12-07.json". */
+export function configFileName(now = new Date()) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `sunroom-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.json`
+}
+
+const bad = (error) => ({ ok: false, error })
+
+function checkWall(w, i) {
+  const at = `Wall ${i + 1}`
+  if (!isObj(w)) return `${at} is not an object.`
+  if (w.orientation !== null && w.orientation !== 'h' && w.orientation !== 'v') return `${at}: orientation must be "h", "v" or null.`
+  if (typeof w.locked !== 'boolean') return `${at}: "locked" must be true or false.`
+  if (w.house != null && typeof w.house !== 'boolean') return `${at}: "house" must be true or false.`
+  if (w.panels != null && !(Number.isInteger(w.panels) && w.panels >= 1 && w.panels <= 100)) return `${at}: the panel count must be a whole number of 1 or more.`
+  if (w.windows != null) {
+    if (!Array.isArray(w.windows) || w.windows.length > 100) return `${at}: "windows" must be a list.`
+    for (const e of w.windows) {
+      if (e == null) continue
+      if (!isObj(e) || !PANEL_TYPES.includes(e.type)) return `${at}: unknown panel type "${isObj(e) ? e.type : e}".`
+      if (e.transom != null && typeof e.transom !== 'boolean') return `${at}: "transom" must be true or false.`
+    }
+  }
+  if (w.sizes != null) {
+    if (!Array.isArray(w.sizes) || w.sizes.length > 100) return `${at}: "sizes" must be a list.`
+    for (const e of w.sizes) {
+      if (e == null) continue
+      if (!isObj(e) || !numOrNull(e.width) || !numOrNull(e.kneeTop) || !numOrNull(e.transomClear)) return `${at}: panel sizes must be numbers.`
+      if ([e.width, e.kneeTop, e.transomClear].some((x) => x != null && x <= 0)) return `${at}: panel sizes must be greater than 0.`
+    }
+  }
+  return null
+}
+
+/**
+ * Validate a parsed JSON value as a configuration.
+ * @returns {{ ok: true, plan: object, unit: 'in'|'mm' } | { ok: false, error: string }}
+ */
+export function validateConfig(data) {
+  if (!isObj(data) || data.format !== CONFIG_FORMAT) return bad('This is not a sunroom configuration file.')
+  if (!Number.isInteger(data.version) || data.version < 1) return bad('The file has no valid version number.')
+  if (data.version > CONFIG_VERSION) return bad(`The file was saved by a newer version of the configurator (file version ${data.version}, this one reads up to ${CONFIG_VERSION}).`)
+  const unit = data.unit === 'mm' ? 'mm' : 'in'
+
+  const p = data.plan
+  if (!isObj(p) || !Array.isArray(p.vertices) || !Array.isArray(p.walls)) return bad('The file has no floor plan.')
+  const n = p.vertices.length
+  if (n < 3 || n > MAX_WALLS) return bad(`A floor plan needs between 3 and ${MAX_WALLS} corners.`)
+  if (p.walls.length !== n) return bad('The number of walls does not match the number of corners.')
+  for (const [i, v] of p.vertices.entries()) {
+    if (!isObj(v) || !isNum(v.x) || !isNum(v.y)) return bad(`Corner ${i + 1} has an invalid position.`)
+  }
+  for (const [i, w] of p.walls.entries()) {
+    const err = checkWall(w, i)
+    if (err) return bad(err)
+  }
+  if (p.heights != null) {
+    if (!isObj(p.heights) || !numOrNull(p.heights.front) || !numOrNull(p.heights.back)) return bad('The room heights must be numbers.')
+    if ([p.heights.front, p.heights.back].some((x) => x != null && x <= 0)) return bad('The room heights must be greater than 0.')
+  }
+  if (p.roof != null) {
+    if (!isObj(p.roof) || !ROOF_STYLES.includes(p.roof.style)) return bad(`Unknown roof style "${isObj(p.roof) ? p.roof.style : p.roof}".`)
+    if (!numOrNull(p.roof.eave) || !numOrNull(p.roof.pitch)) return bad('The roof eave and pitch must be numbers.')
+    if ([p.roof.eave, p.roof.pitch].some((x) => x != null && x <= 0)) return bad('The roof eave and pitch must be greater than 0.')
+  }
+
+  const plan = clonePlan({ ...p, heights: p.heights ?? {} }) // known fields only
+  const err = validatePlan(plan)
+  if (err) return bad(`The floor plan is not valid: ${err}`)
+  return { ok: true, plan, unit }
+}
+
+/** Parse the text of a configuration file. */
+export function parseConfig(text) {
+  let data
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return bad('The file is not valid JSON.')
+  }
+  return validateConfig(data)
+}

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, onBeforeUnmount } from 'vue'
 import FloorPlanEditor from './components/FloorPlanEditor.vue'
 import SunroomViewer3D from './components/SunroomViewer3D.vue'
 import BuildSummary from './components/BuildSummary.vue'
@@ -8,9 +8,10 @@ import { useSunroom } from './sunroom/useSunroom.js'
 import { setPanelCount } from './floorplan/geometry.js'
 import { useIsPhone } from './useMedia.js'
 import { useTheme } from './useTheme.js'
+import { downloadConfig, readConfigFile } from './floorplan/saveLoadFile.js'
 
 const { isDark, toggleTheme } = useTheme()
-const { plan, unit, commit } = useFloorPlan()
+const { plan, unit, commit, loadConfig } = useFloorPlan()
 const { layout } = useSunroom()
 
 const view = ref('2d')
@@ -29,6 +30,37 @@ function show(v) {
   if (v === '3d') viewerMounted.value = true
 }
 
+// ---- save / load a configuration as a JSON file ----
+const fileInput = ref(null)
+const status = ref(null) // { kind: 'ok' | 'error', text }
+let statusTimer = 0
+
+function say(kind, text) {
+  status.value = { kind, text }
+  clearTimeout(statusTimer)
+  if (kind === 'ok') statusTimer = setTimeout(() => (status.value = null), 4000)
+}
+onBeforeUnmount(() => clearTimeout(statusTimer))
+
+function onSave() {
+  const name = downloadConfig(plan.value, unit.value)
+  say('ok', `Saved ${name}`)
+}
+
+async function onFileChosen(e) {
+  const input = e.target
+  const file = input.files?.[0]
+  input.value = '' // so choosing the same file again still fires
+  if (!file) return
+  const res = await readConfigFile(file)
+  if (!res.ok) {
+    say('error', `Could not load ${file.name}: ${res.error}`)
+    return
+  }
+  loadConfig(res.plan, res.unit)
+  say('ok', `Loaded ${file.name} (Undo restores the previous plan)`)
+}
+
 function onCount(wallIndex, count) {
   const res = setPanelCount(plan.value, wallIndex, count)
   if (res.ok) commit(res.plan)
@@ -40,6 +72,17 @@ function onCount(wallIndex, count) {
     <header class="header">
       <span class="logo material-icons" aria-hidden="true">home</span>
       <span class="brand">Sunroom Configurator</span>
+      <div class="file-actions">
+        <button class="file-btn" type="button" title="Download this configuration as a JSON file" @click="onSave">
+          <span class="material-icons" aria-hidden="true">file_download</span>
+          <span class="file-label">Save</span>
+        </button>
+        <button class="file-btn" type="button" title="Load a saved configuration (JSON file)" @click="fileInput.click()">
+          <span class="material-icons" aria-hidden="true">file_upload</span>
+          <span class="file-label">Load</span>
+        </button>
+        <input ref="fileInput" class="file-input" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" @change="onFileChosen" />
+      </div>
       <button
         class="theme-btn"
         type="button"
@@ -61,6 +104,13 @@ function onCount(wallIndex, count) {
         Summary
       </button>
     </header>
+    <div v-if="status" class="status" :class="status.kind" :role="status.kind === 'error' ? 'alert' : 'status'">
+      <span class="material-icons" aria-hidden="true">{{ status.kind === 'error' ? 'error_outline' : 'check_circle' }}</span>
+      <span class="status-text">{{ status.text }}</span>
+      <button class="status-x" type="button" aria-label="Dismiss" @click="status = null">
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
+    </div>
     <main class="workspace">
       <div v-if="isPhone && summaryOpen" class="scrim" @click="summaryOpen = false"></div>
       <BuildSummary
@@ -87,6 +137,7 @@ function onCount(wallIndex, count) {
 
 <style scoped>
 .app {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -135,8 +186,95 @@ function onCount(wallIndex, count) {
   z-index: 7;
 }
 
+/* Save / Load sit first in the right-hand group: margin-left:auto pushes them (and the theme and
+   phone Summary buttons after them) to the right edge. */
+.file-actions {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+}
+.file-input {
+  display: none;
+}
+.file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.file-btn .material-icons {
+  font-size: 20px;
+}
+.file-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+.file-btn:focus-visible {
+  outline: 2px solid #7fa3d6;
+  outline-offset: 1px;
+}
+.status {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  max-width: min(560px, 92vw);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: var(--panel-shadow);
+  font-size: 13px;
+}
+.status.ok > .material-icons:first-child {
+  color: #2f855a;
+}
+.status.error {
+  border-color: #e53e3e;
+}
+.status.error > .material-icons:first-child {
+  color: #e53e3e;
+}
+.status-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.status-x {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.status-x .material-icons {
+  font-size: 16px;
+}
+.status-x:hover {
+  background: rgba(127, 127, 127, 0.2);
+}
+
 .theme-btn {
-  margin-left: auto; /* pushes itself (and the phone Summary button after it) to the right edge */
+  margin-left: 0;
   flex: 0 0 auto;
   width: 30px;
   height: 30px;
@@ -220,6 +358,12 @@ function onCount(wallIndex, count) {
   }
   .brand {
     font-size: 16px;
+  }
+  .file-label {
+    display: none; /* icon-only on phones, so the header fits */
+  }
+  .file-btn {
+    padding: 0 6px;
   }
 }
 </style>
