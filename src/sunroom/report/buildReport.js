@@ -5,7 +5,9 @@
  * Sheets, in order:
  *   1  Overview            3D views, room figures, contents
  *   2  Floor plan          dimensioned plan, wall schedule, roof panels
- *   3+ Wall n              exterior elevation of each wall, panel schedule, wall notes
+ *   3  Roof plan           every roof panel (marks, widths, overhangs), panel schedule
+ *   4  Roof section        heights, slope / pitch, panel length along the slope
+ *   5+ Wall n              exterior elevation of each wall, panel schedule, wall notes
  *   .. Parts & profiles    every die used, to scale, with how it connects
  *   .. Connection details  assembled sections through real places in this room
  *   .. Cut list            pieces grouped for cutting
@@ -22,11 +24,13 @@ import { catalogueFor, catalogueSheet, detailSheet, detailsFor, planMembers } fr
 import { cutListSheets, notesSheets } from './schedule.js'
 import { computeGlassStops } from '../glassStops.js'
 import { C } from './kit.js'
+import { computeRoof } from '../roofPanels.js'
+import { roofPlanSheet, roofSectionSheet } from './roof.js'
 
 /**
  * @param {object} o
  * @param o.layout  computeLayout result (must be ok)
- * @param o.roof    computeRoof result or null
+ * @param o.roof    computeRoof result; null / omitted = computeRoof(layout, sections), as the app does
  * @param o.unit    'in' | 'mm' (display unit; values are stored in inches)
  * @param o.images  [{ bytes: Uint8Array (JPEG), label }] 3D views, first = the large one; optional
  * @param o.buildNotes notes from the 3D build, optional
@@ -38,11 +42,12 @@ export function buildReport(opts) {
 }
 
 /** The drawing set as an unsaved document (doc.pages can be inspected / trimmed before doc.save()). */
-export function composeReport({ layout, roof = null, unit = 'in', images = [], generatedAt = new Date(), sections = SECTIONS_4SEASON, buildNotes = [] }) {
+export function composeReport({ layout, roof: roofIn = null, unit = 'in', images = [], generatedAt = new Date(), sections = SECTIONS_4SEASON, buildNotes = [] }) {
   if (!layout?.house) throw new Error('The layout has no house wall.')
   if (!layout.ok) throw new Error(`The layout has errors: ${layout.errors[0]?.message ?? 'fix them first.'}`)
   const doc = createPdf({ title: `Sunroom drawings ${fmtDate(generatedAt)}`, subject: `${layout.spec.name} sunroom configuration`, date: generatedAt })
   const cutList = computeCutList(layout, sections)
+  const roof = roofIn ?? computeRoof(layout, sections)
   const ctx = {
     layout,
     roof,
@@ -74,6 +79,12 @@ export function composeReport({ layout, roof = null, unit = 'in', images = [], g
 
   const overview = add('Sunroom overview', (p) => overviewSheet(p, ctx), { toc: 'Overview' })
   add('Floor plan', (p) => planSheet(p, ctx), { legend: { swatch: C.glass, text: 'Glazed opening', sub: 'Wall band = channel depth' } })
+  if (roof?.panel) {
+    add('Roof plan', (p) => roofPlanSheet(p, ctx), { legend: { swatch: '#e4e9ee', text: 'Roof panels in plan', sub: 'Walls under the roof dashed' } })
+    add('Roof section', (p) => roofSectionSheet(p, ctx), { legend: { swatch: '#cfd8df', text: 'Roof panel, cut', sub: 'Indicative: edge members not drawn' } })
+  } else if (roof) {
+    add('Roof', (p) => roofErrorSheet(p, roof))
+  }
   for (const w of ctx.ordered) {
     const n = ctx.numbers.get(w.index)
     add(`Wall ${n} — ${w.name} · Exterior elevation`, (p) => wallSheet(p, ctx, w), {
@@ -131,6 +142,12 @@ export function composeReport({ layout, roof = null, unit = 'in', images = [], g
   })
   drawContents(overview, ctx.contentsAt, contents.map((c) => ({ title: c.title, page: c.index })))
   return { doc, sheets: sheets.map((s, i) => ({ title: s.title, page: i + 1 })) }
+}
+
+/** Roof sheet when the roof settings give no panels (e.g. a panel width of 0): says why. */
+function roofErrorSheet(page, roof) {
+  page.text('The roof cannot be drawn with the current roof settings.', 40, 60, { size: 11, font: 'bold', color: C.accent })
+  page.text(roof.error ?? 'No roof panels.', 40, 78, { size: 9, color: C.ink })
 }
 
 /** File name for the drawing set: sunroom-drawings-YYYY-MM-DD-HHMM.pdf */

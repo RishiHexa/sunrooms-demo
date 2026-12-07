@@ -109,3 +109,36 @@ export function roofOutline(layout, roof) {
   const ridge = roof.style === 'studio' && h.ridgeAlong != null ? [P(h.ridgeAlong, 0), P(h.ridgeAlong, d1)] : null
   return { outline, ridge }
 }
+
+/**
+ * Every roof panel in plan (its horizontal projection), from computeRoof's panel run; the same
+ * placement build3d.js uses. [] when there is no roof result.
+ *   lean-to: panel i from a = x to x + width, from roofPanelTopFromHouse (the back channel) to the
+ *            front roof edge.
+ *   Studio:  panel i from the house (start) to start + width along the run, one per half, from the
+ *            eave edge to the ridge.
+ * @returns {{ panel, half: 'left'|'right'|null, mark: string, quad: object[] }[]}
+ *   half is the page side (house at the top of the page), not the a-min / a-max end.
+ */
+export function roofPanelQuads(layout, roof, sections) {
+  const h = layout.house
+  if (!h || !roof?.panel || !roof.footprint || !roof.overhang) return []
+  const P = (a, d) => ({ x: h.origin.x + h.ea.x * a + h.eout.x * d, y: h.origin.y + h.ea.y * a + h.eout.y * d })
+  const quad = (a0, a1, d0, d1) => [P(a0, d0), P(a1, d0), P(a1, d1), P(a0, d1)]
+  if (roof.style === 'studio') {
+    const R = planAxes(layout).R
+    const aminIsLeft = dot(h.ea, R) > 0
+    const out = []
+    for (const end of ['amin', 'amax']) {
+      const half = (end === 'amin') === aminIsLeft ? 'left' : 'right'
+      const aEdge = end === 'amin' ? h.amin - roof.overhang[aminIsLeft ? 'left' : 'right'] : h.amax + roof.overhang[aminIsLeft ? 'right' : 'left']
+      for (const p of roof.panels) {
+        out.push({ panel: p, half, mark: `RP${p.index}${half === 'left' ? 'L' : 'R'}`, quad: quad(aEdge, h.ridgeAlong, p.start, p.start + p.width) })
+      }
+    }
+    return out
+  }
+  const d0 = sections.roofPanelTopFromHouse
+  const d1 = h.depth + roof.overhang.front
+  return roof.panels.map((p) => ({ panel: p, half: null, mark: `RP${p.index}`, quad: quad(p.x, p.x + p.width, d0, d1) }))
+}

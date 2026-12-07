@@ -342,10 +342,15 @@ export function levelMark(page, x, y, text, sub = null, { lineFrom = null } = {}
   if (sub) page.text(sub, x + 11, y + 7, { size: 6, color: C.muted })
 }
 
-/** Leader: line from a label to a point, with a small dot on the point. */
+/**
+ * Leader: line from a label to a point, with a small dot on the point. `to` may also be a list of
+ * points: one label, one line to each.
+ */
 export function leader(page, from, to, text, { align = 'left', size = 7, font = 'bold', sub = null } = {}) {
-  page.line(from[0], from[1], to[0], to[1], { stroke: C.ink2, width: 0.4 })
-  page.circle(to[0], to[1], 1.1, { fill: C.ink2 })
+  for (const t of Array.isArray(to[0]) ? to : [to]) {
+    page.line(from[0], from[1], t[0], t[1], { stroke: C.ink2, width: 0.4 })
+    page.circle(t[0], t[1], 1.1, { fill: C.ink2 })
+  }
   const tx = from[0] + (align === 'right' ? -3 : 3)
   page.text(text, tx, from[1] + 2.5, { size, font, color: C.ink, align })
   if (sub) page.text(sub, tx, from[1] + 2.5 + size + 1, { size: size - 1, color: C.muted, align })
