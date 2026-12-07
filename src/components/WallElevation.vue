@@ -405,8 +405,8 @@ const rz = useResizeGrips({
   onError: (m) => (actionError.value = m),
 })
 const { dragging } = rz
-/** Double-headed arrow, 16 wide, centred on the origin (the rail grips rotate it to point up / down). */
-const ARROW_D = 'M-8,0 H8 M-8,0 l3.5,-3.5 M-8,0 l3.5,3.5 M8,0 l-3.5,-3.5 M8,0 l-3.5,3.5'
+/** Double-headed arrow (line + open heads), 14 tall, centred on the origin, pointing up / down (the joint grips rotate it to point left / right). Same as the 3D view's grips. */
+const ARROW_D = 'M0,-7 V7 M-4,-3 L0,-7 L4,-3 M-4,3 L0,7 L4,3'
 
 /** Grip on the joint between panel k and k + 1: halfway up the lower of the two openings. */
 const jointGrips = computed(() => {
@@ -443,7 +443,7 @@ const bubble = computed(() => {
   if (!r) return null
   const g = r.kind === 'joint' ? jointGrips.value.find((x) => x.k === r.k) : railGrips.value.find((x) => x.k === r.k && x.name === r.name)
   if (!g) return null
-  return { text: r.text, x: g.x, y: g.y - (r.kind === 'joint' ? 24 : 20), w: r.text.length * 6.3 + 14, error: r.error }
+  return { text: r.text, x: g.x, y: g.y - 24, w: r.text.length * 6.3 + 14, error: r.error }
 })
 
 const collapsed = ref(false)
@@ -585,8 +585,8 @@ const collapsed = ref(false)
           >
             <title>{{ rz.jointTitle(g.k) }}</title>
             <rect class="grip-hit" :x="g.x - 14" :y="g.y - 12" width="28" height="24" />
-            <rect class="grip-pill" :x="g.x - 13" :y="g.y - 9" width="26" height="18" rx="6" />
-            <path class="grip-arrow" :transform="`translate(${g.x}, ${g.y})`" :d="ARROW_D" />
+            <circle class="grip-pill" :cx="g.x" :cy="g.y" r="12" />
+            <path class="grip-arrow" :transform="`translate(${g.x}, ${g.y}) rotate(90)`" :d="ARROW_D" />
           </g>
           <g
             v-for="g in railGrips"
@@ -603,8 +603,8 @@ const collapsed = ref(false)
           >
             <title>{{ rz.railTitle(g.k, g.name) }}</title>
             <rect class="grip-hit" :x="g.x - Math.max(g.w / 2, 12)" :y="g.y - 15" :width="Math.max(g.w, 24)" height="30" />
-            <rect class="grip-pill" :x="g.x - 9" :y="g.y - 13" width="18" height="26" rx="6" />
-            <path class="grip-arrow" :transform="`translate(${g.x}, ${g.y}) rotate(90)`" :d="ARROW_D" />
+            <circle class="grip-pill" :cx="g.x" :cy="g.y" r="12" />
+            <path class="grip-arrow" :transform="`translate(${g.x}, ${g.y})`" :d="ARROW_D" />
           </g>
           <g v-if="bubble" class="bubble" :class="{ error: bubble.error }">
             <rect :x="bubble.x - bubble.w / 2" :y="bubble.y - 9" :width="bubble.w" height="18" rx="5" />
@@ -1160,7 +1160,7 @@ const collapsed = ref(false)
   fill: var(--sel-fill);
   stroke: var(--sel-line);
 }
-/* resize grips: arrow pills in the accent colour (the selection tabs are dotted and neutral) */
+/* resize grips: dark round buttons with a white double arrow (the selection tabs are light and dotted) */
 .grip {
   touch-action: none;
   outline: none;
@@ -1176,15 +1176,15 @@ const collapsed = ref(false)
   pointer-events: all;
 }
 .grip-pill {
-  fill: var(--acc-soft);
-  stroke: var(--acc-ink);
-  stroke-width: 1;
+  fill: rgba(34, 34, 34, 0.92);
+  stroke: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
   transition: opacity 0.12s, fill 0.12s;
 }
 .grip-arrow {
   fill: none;
-  stroke: var(--acc-ink);
-  stroke-width: 1.5;
+  stroke: #fff;
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
@@ -1201,17 +1201,14 @@ const collapsed = ref(false)
   opacity: 1;
 }
 .grip:hover .grip-pill {
-  fill: var(--acc-mid);
+  fill: #000;
 }
 .grip:focus-visible .grip-pill {
+  stroke: var(--acc-ink);
   stroke-width: 2;
 }
 .grip.drag .grip-pill {
   fill: var(--acc-fill);
-  stroke: var(--acc-fill);
-}
-.grip.drag .grip-arrow {
-  stroke: #fff;
 }
 .bubble {
   pointer-events: none;

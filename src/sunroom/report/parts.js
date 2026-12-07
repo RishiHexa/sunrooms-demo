@@ -415,18 +415,25 @@ function planDetail(page, ctx, d, box) {
   page.restore()
   page.rect(clip.x, clip.y, clip.w, clip.h, { stroke: C.tableRule, width: 0.4 })
 
-  // labels with leaders, left / right of the drawing, sorted by height
+  // labels with leaders, left / right of the drawing, sorted by height. Members with the same label
+  // (and sub) on one side share one label with a leader to each (e.g. the four glass stops of a joint).
   const midX = clip.x + clip.w / 2
   const sides = { left: [], right: [] }
-  for (const s of shown) (s.at[0] < midX ? sides.left : sides.right).push(s)
+  for (const s of shown) {
+    const list = s.at[0] < midX ? sides.left : sides.right
+    const same = list.find((g) => g.m.label === s.m.label && (g.m.sub ?? null) === (s.m.sub ?? null))
+    if (same) same.ats.push(s.at)
+    else list.push({ m: s.m, ats: [s.at] })
+  }
   for (const [side, list] of Object.entries(sides)) {
-    list.sort((a, b) => a.at[1] - b.at[1])
+    for (const g of list) g.y = g.ats.reduce((sum, a) => sum + a[1], 0) / g.ats.length
+    list.sort((a, b) => a.y - b.y)
     let yy = clip.y + 6
     const step = Math.max(20, Math.min(30, (clip.h - 12) / Math.max(1, list.length)))
-    for (const s of list) {
-      const ly = Math.max(yy, Math.min(s.at[1], clip.y + clip.h - 6 - (list.length - list.indexOf(s) - 1) * step))
+    for (const [i, g] of list.entries()) {
+      const ly = Math.max(yy, Math.min(g.y, clip.y + clip.h - 6 - (list.length - i - 1) * step))
       const lx = side === 'left' ? clip.x - 8 - (dimLeft ? DIMW : 0) : clip.x + clip.w + 8 + (dimRight ? DIMW : 0)
-      leader(page, [lx, ly], s.at, s.m.label, { align: side === 'left' ? 'right' : 'left', sub: s.m.sub ?? null, size: 6.8 })
+      leader(page, [lx, ly], g.ats, g.m.label, { align: side === 'left' ? 'right' : 'left', sub: g.m.sub ?? null, size: 6.8 })
       yy = ly + step
     }
   }

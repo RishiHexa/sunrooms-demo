@@ -830,11 +830,15 @@ function measureGrip(e) {
     return p ? { dx: p.s - start.s, dz: p.z - start.z } : null
   }
 }
+/** Double-headed arrow (line + open heads), up / down for a rail, left / right for a joint. */
+const GRIP_ARROW_D = 'M0,-7 V7 M-4,-3 L0,-7 L4,-3 M-4,3 L0,7 L4,3'
+const gripArrowSvg = (horizontal) =>
+  `<svg class="grip3d-arrow" viewBox="-10 -10 20 20" width="20" height="20" aria-hidden="true"><path d="${GRIP_ARROW_D}"${horizontal ? ' transform="rotate(90)"' : ''}/></svg>`
 function gripButton(g) {
   const el = document.createElement('button')
   el.type = 'button'
   el.className = `grip3d ${g.kind}`
-  el.innerHTML = `<span class="material-icons" aria-hidden="true">${g.kind === 'joint' ? 'swap_horiz' : 'swap_vert'}</span><span class="grip3d-val"></span>`
+  el.innerHTML = `${gripArrowSvg(g.kind === 'joint')}<span class="grip3d-val"></span>`
   el.setAttribute('aria-label', g.kind === 'joint' ? `Resize panels ${g.k + 1} and ${g.k + 2}` : `Move the ${RAIL_LABEL[g.name].toLowerCase()} of panel ${g.k + 1}`)
   el.addEventListener('pointerdown', (e) => {
     e.stopPropagation() // not an orbit drag
@@ -867,7 +871,16 @@ function syncGrips() {
   const list = lw ? gripSpecs(lw, props.layout.spec) : []
   const sig = lw ? `${lw.index}|${list.map((g) => g.key).join(',')}` : ''
   if (grips && sig === gripSig) {
-    for (const g of gripEls) outsidePoint(lw, g.s, g.z, g.obj.position)
+    // same grips, new sizes: move each one to where the new layout puts it (a joint moves with the
+    // panel widths, a rail with its height)
+    const at = new Map(list.map((g) => [g.key, g]))
+    for (const g of gripEls) {
+      const n = at.get(g.key)
+      if (!n) continue
+      g.s = n.s
+      g.z = n.z
+      outsidePoint(lw, g.s, g.z, g.obj.position)
+    }
     return updateGrips()
   }
   disposeGrips()
@@ -1847,32 +1860,38 @@ defineExpose({ fit })
     visibility: visible;
   }
 }
-/* resize grips on the selected wall: arrow buttons in the accent colour (the tabs are neutral and
-   dotted). Same show / hide rules as the tabs; while dragging, the grip also reads out the size. */
+/* resize grips on the selected wall: dark round buttons with a white double arrow (the tabs are
+   light and dotted). Same show / hide rules as the tabs; while dragging, the grip also reads out the size. */
 .viewer :deep(.grip3d) {
   pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 3px;
-  border: 1px solid var(--acc-ink);
-  border-radius: 14px;
-  background: var(--acc-soft);
-  color: var(--acc-ink);
+  gap: 2px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 15px;
+  background: rgba(34, 34, 34, 0.92);
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   cursor: ew-resize;
   touch-action: none;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.12s, visibility 0s linear 0.6s;
+  transition: opacity 0.12s, background 0.12s, visibility 0s linear 0.6s;
 }
 .viewer :deep(.grip3d.rail) {
   cursor: ns-resize;
 }
-.viewer :deep(.grip3d .material-icons) {
-  font-size: 20px;
+.viewer :deep(.grip3d-arrow) {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .viewer :deep(.grip3d-val) {
   display: none;
@@ -1893,20 +1912,17 @@ defineExpose({ fit })
   transition-delay: 0s;
 }
 .viewer :deep(.grip3d:hover) {
-  background: var(--acc-mid);
+  background: #000;
 }
 .viewer :deep(.grip3d:focus-visible) {
   outline: 2px solid var(--acc-ink);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 .viewer :deep(.grip3d.drag) {
   background: var(--acc-fill);
-  border-color: var(--acc-fill);
-  color: #fff;
 }
 .viewer :deep(.grip3d.drag.error) {
   background: var(--danger-ink-2);
-  border-color: var(--danger-ink-2);
 }
 @media (hover: none) {
   .viewer :deep(.grip3d) {
