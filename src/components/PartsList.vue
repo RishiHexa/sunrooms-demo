@@ -22,7 +22,7 @@ const filter = ref('')
 const groups = computed(() => {
   const q = filter.value.trim().toLowerCase()
   const rows = q
-    ? props.cutList.rows.filter((r) => [r.mark, r.part, r.partName, r.wallName, r.orientation, r.detail, r.assumption ? 'assumed' : null].some((s) => s?.toLowerCase().includes(q)))
+    ? props.cutList.rows.filter((r) => [r.mark, r.part, r.partName, r.wallName, r.orientation, r.detail].some((s) => s?.toLowerCase().includes(q)))
     : props.cutList.rows
   const out = []
   for (const r of rows) {
@@ -105,9 +105,7 @@ watch(
           <tr v-for="r in g.rows" :key="r.mark" class="row" :class="{ active: r.meshKey === activeKey }">
             <td class="l part">
               <div class="pname">
-                {{ r.partName }}<span v-if="r.panel" class="pnl"> · P{{ r.panel }}</span>
-                <span v-if="r.assumption" class="assumed" :title="r.assumption">assumed</span>
-              </div>
+                {{ r.partName }}<span v-if="r.panel" class="pnl"> · P{{ r.panel }}</span>              </div>
               <div v-if="r.detail" class="sub detail">{{ r.detail }}</div>
               <div class="sub"><span class="code">{{ r.part }}</span> {{ r.mark }}</div>
             </td>
@@ -261,16 +259,6 @@ tr.group td {
 }
 .detail {
   font-family: var(--font);
-}
-.assumed {
-  margin-left: 4px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--assumed-bg);
-  color: var(--assumed-ink);
-  font-size: 10px;
-  font-weight: 500;
-  cursor: help;
 }
 .code {
   padding: 0 4px;

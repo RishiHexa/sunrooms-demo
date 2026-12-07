@@ -48,6 +48,15 @@ function redo() {
   plan.value = redoStack.value.pop()
 }
 
+/**
+ * Replace the whole configuration (a loaded file). Goes through `commit`, so Undo brings the
+ * previous plan back; the unit is a display setting and is simply switched.
+ */
+function loadConfig(nextPlan, nextUnit) {
+  commit(nextPlan)
+  unit.value = nextUnit === 'mm' ? 'mm' : 'in'
+}
+
 export function useFloorPlan() {
   return {
     plan,
@@ -57,6 +66,7 @@ export function useFloorPlan() {
     commit,
     preview,
     commitFrom,
+    loadConfig,
     undo,
     redo,
   }

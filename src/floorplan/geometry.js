@@ -33,6 +33,11 @@
  *                  pitch  roof rise in inches per foot (12"), or null = spec default
  *                Absent and lean-to are the same thing: a lean-to plan carries no roof key, so
  *                its stored shape is exactly as before.
+ *   roofPanels:  OPTIONAL, absent = every roof panel default (supplier width / depth, model
+ *                overhangs, leftover panel last). When present (sunroom/roofPanels.js):
+ *                  { overhang: { common, left, right, front }, fill, width, thickness, type }
+ *                each null = default; per-edge overhang wins over common; fill is
+ *                null | 'start' | 'end' | 'split' (where the partial panel goes).
  *
  * Every operation returns { ok: true, plan } or { ok: false, error } and never
  * mutates its input. Rejected operations leave the stored plan untouched.
@@ -71,6 +76,23 @@ export function clonePlan(plan) {
     },
     // only plans that have a roof entry carry one (lean-to plans keep their old shape)
     ...(plan.roof ? { roof: { style: plan.roof.style, eave: plan.roof.eave ?? null, pitch: plan.roof.pitch ?? null } } : {}),
+    // likewise the roof panel settings (sunroom/roofPanels.js): absent = all defaults
+    ...(plan.roofPanels
+      ? {
+          roofPanels: {
+            overhang: {
+              common: plan.roofPanels.overhang?.common ?? null,
+              left: plan.roofPanels.overhang?.left ?? null,
+              right: plan.roofPanels.overhang?.right ?? null,
+              front: plan.roofPanels.overhang?.front ?? null,
+            },
+            fill: plan.roofPanels.fill ?? null,
+            width: plan.roofPanels.width ?? null,
+            thickness: plan.roofPanels.thickness ?? null,
+            type: plan.roofPanels.type ?? null,
+          },
+        }
+      : {}),
   }
 }
 

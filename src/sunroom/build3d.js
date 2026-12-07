@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { panelTopAt, wallPoint, wallTopAt } from './layout.js'
 import { SLIDER_MOTION, sliderTravel } from './slider.js'
 import { computeGlassStops } from './glassStops.js'
+import { computeRoof } from './roofPanels.js'
 
 // VISUAL ONLY — infill placeholders. No GF50 sash, slider, casement or door-leaf profiles are in
 // the supplier files, so these sizes are display choices, not product data. The glass stops
@@ -540,6 +541,8 @@ function addInfill(wg, wall, p, ctx) {
   })
 }
 
+const fmtIn = (v) => `${parseFloat(v.toFixed(3))}"`
+
 function norm2(a) {
   const l = Math.hypot(a.x, a.y)
   return { x: a.x / l, y: a.y / l }
@@ -563,13 +566,16 @@ function buildRoof(layout, sections, mats, mesh, notes) {
     const p = { x: h.origin.x + h.ea.x * a + h.eout.x * (D - Y), y: h.origin.y + h.ea.y * a + h.eout.y * (D - Y) }
     return v3(p, Z)
   }
-  const X0 = h.amin - spec.roofOverhangSide
-  const X1 = h.amax + spec.roofOverhangSide
+  // panel run, overhangs, panel depth: roofPanels.js (defaults = the model values, as before)
+  const roof = computeRoof(layout, sections)
+  const thick = roof.panel.thickness
+  const X0 = roof.footprint.x0
+  const X1 = X0 + roof.footprint.span
   const W = X1 - X0
   const t2w = towardHouse.clone().multiplyScalar(COS).addScaledVector(UP, SIN) // up the slope
   const n2w = towardHouse.clone().multiplyScalar(-SIN).addScaledVector(UP, COS) // roof normal
   const housePlane = { point: v3(h.origin, 0), normal: dir3({ x: -h.eout.x, y: -h.eout.y }) }
-  const yLo = -spec.roofOverhangFront // panel low end (underside corner), lean-to Y
+  const yLo = -roof.overhang.front // panel low end (underside corner), lean-to Y
   const sTop = D - sections.roofPanelTopFromHouse // panel top end (underside corner), lean-to Y
   const lip = spec.roofLip
 
@@ -601,7 +607,10 @@ function buildRoof(layout, sections, mats, mesh, notes) {
 
   // gutter along the low edge: frame origin (Y = 0, Z = front height); panel low end corner at
   // (yLo, tan * (yLo + lip)). The fascia fits the same end.
-  const lowShift = fitShift([yLo, TAN0 * (yLo + lip)], [yLo, TAN * (yLo + lip)])
+  // The gutter / fascia sections were captured fitting the model's panel low end (-roofOverhangFront);
+  // carry them from there to this roof's low end (another overhang and/or slope).
+  const yLo0 = -spec.roofOverhangFront
+  const lowShift = fitShift([yLo0, TAN0 * (yLo0 + lip)], [yLo, TAN * (yLo + lip)])
   rg.add(mesh(prism(section('roofGutter', sections.roofGutter.loops), {
     origin: P(X0, lowShift[0], H_LOW + lowShift[1]), ex: exFit, ey: eyFit, ez: ea3, length: W,
   }), mats.aluminum, 'gutter', { part: 'GF50' }))
@@ -616,29 +625,20 @@ function buildRoof(layout, sections, mats, mesh, notes) {
     const b = Pyz(yLo, h1)
     return [a, b, along(b, Lunder), along(a, Lunder)]
   }
-  if (Lunder > spec.roofPanelMaxLength) notes.push(`Roof panel length ${Lunder.toFixed(2)}" exceeds the ${spec.roofPanelMaxLength}" maximum.`)
+  for (const m of [...roof.warnings, ...roof.notes]) notes.push(m)
   // userData.component groups meshes that the viewer isolates/explodes as one piece (visual only)
   const slab = (poly, x, w, mat, name, userData = { part: 'roof-panel' }) =>
     rg.add(mesh(prism(polySection(poly), { origin: P(x, 0, 0), ex: towardHouse, ey: UP, ez: ea3, length: w }), mat, name, userData))
-  let x = X0
-  let i = 0
-  const widths = []
-  while (X1 - x > 1e-6) {
-    const w = Math.min(spec.roofPanelWidth, X1 - x)
-    widths.push([x, w])
-    i++
-    const ud = (layer) => ({ part: 'roof-panel', component: `roof-p${i}`, roofPanel: i, layer })
+  for (const { index: i, x, width: w, partial } of roof.panels) {
+    const ud = (layer) => ({ part: 'roof-panel', component: `roof-p${i}`, roofPanel: i, layer, partial, panelWidth: w, panelLength: roof.panel.length, panelDepth: thick })
     slab(quad(0, spec.roofSkin), x, w, mats.roofSkin, `roof-p${i}-skin-bottom`, ud('skin-bottom'))
-    slab(quad(spec.roofSkin, spec.roofPanelThickness - spec.roofSkin), x, w, mats.roofFoam, `roof-p${i}-foam`, ud('foam'))
-    slab(quad(spec.roofPanelThickness - spec.roofSkin, spec.roofPanelThickness), x, w, mats.roofSkin, `roof-p${i}-skin-top`, ud('skin-top'))
-    x += w
+    slab(quad(spec.roofSkin, thick - spec.roofSkin), x, w, mats.roofFoam, `roof-p${i}-foam`, ud('foam'))
+    slab(quad(thick - spec.roofSkin, thick), x, w, mats.roofSkin, `roof-p${i}-skin-top`, ud('skin-top'))
   }
-  const lastW = widths[widths.length - 1][1]
-  if (widths.length > 1 && lastW < spec.roofPanelMinWidth) notes.push(`Last roof panel is ${lastW.toFixed(3)}" wide (minimum ${spec.roofPanelMinWidth}").`)
   // stand-in seams at interior joints
   const sm = spec.roofSeam
-  widths.slice(1).forEach(([sx], j) => {
-    const a = along(Pyz(yLo, spec.roofPanelThickness), sm.cutLow)
+  roof.panels.slice(1).map((p) => [p.x]).forEach(([sx], j) => {
+    const a = along(Pyz(yLo, thick), sm.cutLow)
     const b = [a[0] - SIN * sm.height, a[1] + COS * sm.height]
     const L = Lunder - sm.cutLow - sm.cutHigh
     // seam j+1 sits between roof panels j+1 and j+2
@@ -699,8 +699,11 @@ function buildStudioRoof(layout, sections, mats, mesh, notes) {
   const H_LOW = h.eaveHeight
   const half = (h.amax - h.amin) / 2
   const lip = spec.roofLip
-  const yLo = -spec.roofOverhangFront // eave overhang (lean-to front overhang, MODEL)
-  const runEnd = h.depth + spec.roofOverhangSide // front gable overhang (lean-to side overhang, MODEL)
+  // overhangs, panel run and panel depth: roofPanels.js (defaults = the lean-to model values)
+  const roof = computeRoof(layout, sections)
+  const thick = roof.panel.thickness
+  const yLo = -roof.overhang.left // eave overhang (both eaves are one value)
+  const runEnd = h.depth + roof.overhang.front // front gable overhang
   const eout3 = dir3(h.eout)
   const TAN0 = spec.roofSectionSlope
   if (!Number.isFinite(TAN0)) throw new Error('spec.roofSectionSlope is missing: cannot place the roof edge members.')
@@ -721,19 +724,15 @@ function buildStudioRoof(layout, sections, mats, mesh, notes) {
     return [a, b, atRidge(b), atRidge(a)]
   }
   const Lunder = (half - yLo) / COS
-  if (Lunder > spec.roofPanelMaxLength) notes.push(`Roof panel length ${Lunder.toFixed(2)}" exceeds the ${spec.roofPanelMaxLength}" maximum.`)
-  const lowShift = fitShift([yLo, TAN0 * (yLo + lip)], [yLo, TAN * (yLo + lip)])
+  for (const m of [...roof.warnings, ...roof.notes]) notes.push(m)
+  // The gutter / fascia sections were captured fitting the model's panel low end (-roofOverhangFront);
+  // carry them from there to this roof's low end (another overhang and/or slope).
+  const yLo0 = -spec.roofOverhangFront
+  const lowShift = fitShift([yLo0, TAN0 * (yLo0 + lip)], [yLo, TAN * (yLo + lip)])
   const ridgePt = { x: h.origin.x + h.ea.x * h.ridgeAlong, y: h.origin.y + h.ea.y * h.ridgeAlong }
 
   // panel joints along the run (house -> front gable overhang)
-  const runs = []
-  for (let x = 0; runEnd - x > 1e-6;) {
-    const w = Math.min(spec.roofPanelWidth, runEnd - x)
-    runs.push([x, w])
-    x += w
-  }
-  const lastW = runs[runs.length - 1][1]
-  if (runs.length > 1 && lastW < spec.roofPanelMinWidth) notes.push(`Last roof panel is ${lastW.toFixed(3)}" wide (minimum ${spec.roofPanelMinWidth}").`)
+  const runs = roof.panels.map((p) => [p.start, p.width, p])
 
   for (const side of ['left', 'right']) {
     const sgn = side === 'left' ? 1 : -1 // +ea from the left side wall toward the ridge
@@ -751,18 +750,18 @@ function buildStudioRoof(layout, sections, mats, mesh, notes) {
     // panels
     const slab = (poly, x, w, mat, name, userData) =>
       rg.add(mesh(prism(polySection(poly), { origin: P(x, 0, 0), ex: tr3, ey: UP, ez: eout3, length: w }), mat, name, userData))
-    runs.forEach(([x, w], j) => {
-      const i = j + 1
-      const ud = (layer) => ({ part: 'roof-panel', component: `roof-${side}-p${i}`, roofPanel: i, roofSide: side, layer })
+    runs.forEach(([x, w, p]) => {
+      const i = p.index
+      const ud = (layer) => ({ part: 'roof-panel', component: `roof-${side}-p${i}`, roofPanel: i, roofSide: side, layer, partial: p.partial, panelWidth: w, panelLength: roof.panel.length, panelDepth: thick })
       slab(quad(0, spec.roofSkin), x, w, mats.roofSkin, `roof-${side}-p${i}-skin-bottom`, ud('skin-bottom'))
-      slab(quad(spec.roofSkin, spec.roofPanelThickness - spec.roofSkin), x, w, mats.roofFoam, `roof-${side}-p${i}-foam`, ud('foam'))
-      slab(quad(spec.roofPanelThickness - spec.roofSkin, spec.roofPanelThickness), x, w, mats.roofSkin, `roof-${side}-p${i}-skin-top`, ud('skin-top'))
+      slab(quad(spec.roofSkin, thick - spec.roofSkin), x, w, mats.roofFoam, `roof-${side}-p${i}-foam`, ud('foam'))
+      slab(quad(thick - spec.roofSkin, thick), x, w, mats.roofSkin, `roof-${side}-p${i}-skin-top`, ud('skin-top'))
     })
     // stand-in seams at interior joints, stopping short of both ends as on the lean-to
     const sm = spec.roofSeam
     const along = (p, d) => [p[0] + COS * d, p[1] + SIN * d]
     runs.slice(1).forEach(([sx], j) => {
-      const a = along(Pyz(yLo, spec.roofPanelThickness), sm.cutLow)
+      const a = along(Pyz(yLo, thick), sm.cutLow)
       const b = [a[0] - SIN * sm.height, a[1] + COS * sm.height]
       const L = Lunder - sm.cutLow - sm.cutHigh
       slab([a, b, along(b, L), along(a, L)], sx - sm.thickness / 2, sm.thickness, mats.aluminum, 'roof-seam', {
@@ -785,7 +784,7 @@ function buildStudioRoof(layout, sections, mats, mesh, notes) {
 
   // stand-in ridge cap over the panel tops (no supplier section): visual only
   {
-    const top = Pyz(yLo, spec.roofPanelThickness)
+    const top = Pyz(yLo, thick)
     const zTop = atRidge(top)[1]
     const w = 6
     const c = 0.1
@@ -809,7 +808,7 @@ function buildStudioRoof(layout, sections, mats, mesh, notes) {
     }), mats.wood, `wedge-wall-${wall.index}`, { part: 'wedge' }))
   }
 
-  notes.push('Studio roof (visual only): built from the lean-to roof sections and rules with the ridge in place of the house wall; overhangs are the lean-to model values (eave 24", front gable 16"). The ridge cap is a stand-in: the supplier files have no Studio ridge, house flashing or roof sizes.')
+  notes.push(`Studio roof (visual only): built from the lean-to roof sections and rules with the ridge in place of the house wall; overhangs are eave ${fmtIn(roof.overhang.left)} and front gable ${fmtIn(roof.overhang.front)} (lean-to model values unless set). The ridge cap is a stand-in: the supplier files have no Studio ridge, house flashing or roof sizes.`)
   return rg
 }
 

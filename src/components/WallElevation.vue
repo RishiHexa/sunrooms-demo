@@ -16,6 +16,7 @@ import { formatMm } from '../floorplan/units.js'
 import { panelOption, panelTopAt } from '../sunroom/layout.js'
 import { MAIN_ROLES, ROW_LABELS, mainRoleOf, mergeRows, panelRows, rowBands, setRowType, splitRow } from '../sunroom/rows.js'
 import { click, doubleClick, isCellSelected, level, makeSelection, rolesOf, selectColumn, selectRow, selectedPanels } from '../sunroom/drill.js'
+import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
 
 /**
  * 2D elevation of the selected wall, seen from outside (left -> right), with drill-down
@@ -28,6 +29,11 @@ import { click, doubleClick, isCellSelected, level, makeSelection, rolesOf, sele
  * drawing. Edits go through choosePanelOption / choosePanelSize (sunroom/panelOptions.js), the
  * same path and stored option the Dimensions panel uses; with several panels selected, through
  * their all-or-nothing wrappers choosePanelOptions / choosePanelSizes.
+ *
+ * Resize handles (sunroom/resize.js): the grip on the joint between two panels moves that joint
+ * (the two panels' widths change together and lock); the grip on a knee / transom rail moves the
+ * rail. They set the same per-panel size overrides as the fields in the side panel, through the
+ * same validation, with a live preview while dragging (one undo step per drag, Esc cancels).
  */
 const props = defineProps({
   layout: { type: Object, required: true },
@@ -386,6 +392,60 @@ function toggleWidthLock(pp) {
   commit(out.plan)
 }
 
+// ---- resize handles (shared with the 3D view: sunroom/useResizeGrips.js) ----------------------------
+const rz = useResizeGrips({
+  wall: () => wall.value,
+  spec: () => spec.value,
+  unit: () => props.unit,
+  selected: () => selKs.value,
+  onStart: () => {
+    actionError.value = ''
+    notice.value = null
+  },
+  onError: (m) => (actionError.value = m),
+})
+const { dragging } = rz
+/** Double-headed arrow, 16 wide, centred on the origin (the rail grips rotate it to point up / down). */
+const ARROW_D = 'M-8,0 H8 M-8,0 l3.5,-3.5 M-8,0 l3.5,3.5 M8,0 l-3.5,-3.5 M8,0 l-3.5,3.5'
+
+/** Grip on the joint between panel k and k + 1: halfway up the lower of the two openings. */
+const jointGrips = computed(() => {
+  const w = wall.value
+  const v = view.value
+  if (!w || !v) return []
+  const out = []
+  for (let k = 0; k < panels.value.length - 1; k++) {
+    const a = panels.value[k]
+    const b = panels.value[k + 1]
+    if (a.p.door && b.p.door) continue // both fixed width: nothing to move
+    const top = Math.min(panelTopAt(w, a.p.s1, spec.value), panelTopAt(w, b.p.s0, spec.value))
+    out.push({ k, x: (a.x1 + b.x0) / 2, y: (v.Y(0) + v.Y(top)) / 2 })
+  }
+  return out
+})
+/** Grip on every knee / transom rail that is drawn, at the middle of its panel. */
+const railGrips = computed(() =>
+  panels.value.flatMap((pp) => pp.rails.filter((r) => r.name in RAIL_FIELD).map((r) => ({ k: pp.k, name: r.name, x: pp.cx, y: r.y + Math.max(r.h, 1.5) / 2, w: Math.min(32, pp.x1 - pp.x0) }))),
+)
+
+/** How far the pointer has moved since pointerdown, in wall inches (screen y grows downward). */
+function measureFrom(e) {
+  const { clientX: x0, clientY: y0 } = e
+  const k = view.value.k
+  return (ev) => ({ dx: (ev.clientX - x0) / k, dz: -(ev.clientY - y0) / k })
+}
+const startJoint = (e, g) => view.value && rz.beginJoint(e, g.k, measureFrom(e))
+const startRail = (e, g) => view.value && rz.beginRail(e, g.k, g.name, measureFrom(e))
+
+/** Size read-out shown next to the grip being dragged. */
+const bubble = computed(() => {
+  const r = rz.readout.value
+  if (!r) return null
+  const g = r.kind === 'joint' ? jointGrips.value.find((x) => x.k === r.k) : railGrips.value.find((x) => x.k === r.k && x.name === r.name)
+  if (!g) return null
+  return { text: r.text, x: g.x, y: g.y - (r.kind === 'joint' ? 24 : 20), w: r.text.length * 6.3 + 14, error: r.error }
+})
+
 const collapsed = ref(false)
 </script>
 
@@ -508,6 +568,48 @@ const collapsed = ref(false)
             <rect class="tab-pill" :x="rowTabX - 6" :y="b.y - 12" width="12" height="24" rx="4" />
             <circle v-for="(d, j) in DOTS_V" :key="j" class="tab-dot" :cx="rowTabX + d[0]" :cy="b.y + d[1]" r="1.1" />
           </g>
+
+          <!-- resize grips (arrows, unlike the dotted selection tabs): drag the joint between two panels, or a knee / transom rail -->
+          <g
+            v-for="g in jointGrips"
+            :key="'jg' + g.k"
+            class="grip joint-grip"
+            :class="{ show: hoverPanel === g.k || hoverPanel === g.k + 1, drag: dragging('j' + g.k) }"
+            role="button"
+            tabindex="0"
+            :aria-label="`Resize panels ${g.k + 1} and ${g.k + 2}`"
+            @pointerdown.stop.prevent="startJoint($event, g)"
+            @keydown="rz.keyJoint($event, g.k)"
+            @click.stop
+            @dblclick.stop="rz.resetJoint(g.k)"
+          >
+            <title>{{ rz.jointTitle(g.k) }}</title>
+            <rect class="grip-hit" :x="g.x - 14" :y="g.y - 12" width="28" height="24" />
+            <rect class="grip-pill" :x="g.x - 13" :y="g.y - 9" width="26" height="18" rx="6" />
+            <path class="grip-arrow" :transform="`translate(${g.x}, ${g.y})`" :d="ARROW_D" />
+          </g>
+          <g
+            v-for="g in railGrips"
+            :key="'rg' + g.k + g.name"
+            class="grip rail-grip"
+            :class="{ show: hoverPanel === g.k, drag: dragging('r' + g.k + g.name) }"
+            role="button"
+            tabindex="0"
+            :aria-label="`Move the ${RAIL_LABEL[g.name].toLowerCase()} of panel ${g.k + 1}`"
+            @pointerdown.stop.prevent="startRail($event, g)"
+            @keydown="rz.keyRail($event, g.k, g.name)"
+            @click.stop
+            @dblclick.stop="rz.resetRail(g.k, g.name)"
+          >
+            <title>{{ rz.railTitle(g.k, g.name) }}</title>
+            <rect class="grip-hit" :x="g.x - Math.max(g.w / 2, 12)" :y="g.y - 15" :width="Math.max(g.w, 24)" height="30" />
+            <rect class="grip-pill" :x="g.x - 9" :y="g.y - 13" width="18" height="26" rx="6" />
+            <path class="grip-arrow" :transform="`translate(${g.x}, ${g.y}) rotate(90)`" :d="ARROW_D" />
+          </g>
+          <g v-if="bubble" class="bubble" :class="{ error: bubble.error }">
+            <rect :x="bubble.x - bubble.w / 2" :y="bubble.y - 9" :width="bubble.w" height="18" rx="5" />
+            <text :x="bubble.x" :y="bubble.y + 4">{{ bubble.text }}</text>
+          </g>
         </svg>
         <p v-if="wall && !wall.panels.length" class="empty">{{ wall.error || 'This wall has no panel layout yet.' }}</p>
         <p v-else-if="!wall" class="empty">The house wall has no panels.</p>
@@ -534,6 +636,13 @@ const collapsed = ref(false)
             <li>
               <span class="material-icons" aria-hidden="true">drag_indicator</span>
               <span>Hover a panel or row for its <b>tab</b> (above the panel / left of the wall): it selects the whole panel, or that row on every panel.</span>
+            </li>
+            <li>
+              <span class="material-icons" aria-hidden="true">open_in_full</span>
+              <span>
+                <b>Drag a grip</b> to resize: the one on a joint between panels moves it, the one on a rail moves the rail. <span class="key">Esc</span> cancels,
+                double-click resets.
+              </span>
             </li>
             <li>
               <span class="material-icons" aria-hidden="true">lock</span>
@@ -1051,8 +1160,80 @@ const collapsed = ref(false)
   fill: var(--sel-fill);
   stroke: var(--sel-line);
 }
-/* touch screens have no hover: keep the tabs visible */
+/* resize grips: arrow pills in the accent colour (the selection tabs are dotted and neutral) */
+.grip {
+  touch-action: none;
+  outline: none;
+}
+.joint-grip {
+  cursor: ew-resize;
+}
+.rail-grip {
+  cursor: ns-resize;
+}
+.grip-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+.grip-pill {
+  fill: var(--acc-soft);
+  stroke: var(--acc-ink);
+  stroke-width: 1;
+  transition: opacity 0.12s, fill 0.12s;
+}
+.grip-arrow {
+  fill: none;
+  stroke: var(--acc-ink);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+.grip:not(.show):not(.drag) .grip-pill,
+.grip:not(.show):not(.drag) .grip-arrow {
+  opacity: 0;
+}
+.grip:hover .grip-pill,
+.grip:hover .grip-arrow,
+.grip:focus-visible .grip-pill,
+.grip:focus-visible .grip-arrow {
+  opacity: 1;
+}
+.grip:hover .grip-pill {
+  fill: var(--acc-mid);
+}
+.grip:focus-visible .grip-pill {
+  stroke-width: 2;
+}
+.grip.drag .grip-pill {
+  fill: var(--acc-fill);
+  stroke: var(--acc-fill);
+}
+.grip.drag .grip-arrow {
+  stroke: #fff;
+}
+.bubble {
+  pointer-events: none;
+}
+.bubble rect {
+  fill: var(--acc-fill);
+}
+.bubble.error rect {
+  fill: var(--danger-ink-2);
+}
+.bubble text {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+  fill: #fff;
+}
+/* touch screens have no hover: keep the tabs and grips visible */
 @media (hover: none) {
+  .grip:not(.show):not(.drag) .grip-pill,
+  .grip:not(.show):not(.drag) .grip-arrow {
+    opacity: 0.8;
+  }
   .tab-pill,
   .tab-dot {
     opacity: 0.7;

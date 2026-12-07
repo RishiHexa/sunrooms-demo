@@ -108,7 +108,9 @@ describe('layout with 45° corners', () => {
     expect(lay.corners.map((c) => c.kind)).toEqual(['45', '45', '45', '45'])
     expect(lay.provisional).toEqual([])
     expect(lay.assumed.length).toBe(4)
-    expect(lay.warnings.filter((w) => /ASSUMED values \(A45-1, A45-2, A45-3, A45-4, decided 2026-12-07\)/.test(w.message)).length).toBe(4)
+    // the assumed-45° notice is kept in layout.assumed, not shown as a banner warning
+    expect(lay.assumed.filter((w) => /ASSUMED values \(A45-1, A45-2, A45-3, A45-4, decided 2026-12-07\)/.test(w.message)).length).toBe(4)
+    expect(lay.warnings.some((w) => /A45-1/.test(w.message))).toBe(false)
     expect(lay.warnings.some((w) => /NOT FOR PRODUCTION/.test(w.message))).toBe(false)
     expect(lay.walls.map((w) => w.name).sort()).toEqual(['Front', 'Front left', 'Front right', 'Left', 'Right'])
     const chamfer = byName(lay, 'Front left')

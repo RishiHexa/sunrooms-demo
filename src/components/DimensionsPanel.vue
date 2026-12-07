@@ -2,9 +2,12 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import LengthField from './LengthField.vue'
 import ConstraintToggles from './ConstraintToggles.vue'
+import RoofPanelsDialog from './RoofPanelsDialog.vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { MIN_WALL_LENGTH_IN, clearPanelOptions, resetRoomHeights, setRoofStyle, setRoomHeights, setStudioHeights, wallLength } from '../floorplan/geometry.js'
 import { applyStudioRoof, placePeakJoints } from '../sunroom/studio.js'
+import { SECTIONS_4SEASON } from '../sunroom/spec4season.js'
+import { computeRoof, roofEdgeOfWall, setRoofOverhang } from '../sunroom/roofPanels.js'
 import { choosePanelOption, choosePanelProduct, typeAvailability } from '../sunroom/panelOptions.js'
 import { formatInches, formatMm } from '../floorplan/units.js'
 import { panelOption, supportsTransom } from '../sunroom/layout.js'
@@ -122,6 +125,45 @@ const widthHint = computed(() => {
   return parts.join(' · ')
 })
 const widthError = computed(() => props.wallError || layoutWall.value?.error || '')
+
+// ---- roof overhang over the selected wall (plan.roofPanels; the roof edge this wall faces) ------
+const roofNow = computed(() => computeRoof(props.layout, SECTIONS_4SEASON))
+const wallEdge = computed(() => (layoutWall.value && house.value ? roofEdgeOfWall(layoutWall.value, house.value) : { edge: null, outermost: false }))
+const wallEdgeLabel = computed(() => {
+  const e = wallEdge.value.edge
+  return !e ? '' : roofNow.value?.style === 'studio' && e !== 'front' ? 'eaves (both sides)' : e === 'front' ? (roofNow.value?.style === 'studio' ? 'front gable' : 'front edge') : `${e} edge`
+})
+const wallOverhang = computed(() => (wallEdge.value.edge && roofNow.value?.overhang ? roofNow.value.overhang[wallEdge.value.edge] : null))
+const wallOverhangHint = computed(() => {
+  const src = roofNow.value?.overhang?.source?.[wallEdge.value.edge]
+  const from = src === 'edge' ? 'set' : src === 'common' ? 'from “All edges”' : 'default'
+  return `Roof ${wallEdgeLabel.value} (${from}); the same for every wall on this edge.${wallEdge.value.outermost ? '' : ' Measured from the outermost wall line on this edge.'}`
+})
+// roof panel settings live in a popup (RoofPanelsDialog); this panel only shows a summary
+const roofPopup = ref(false)
+const roofSummary = computed(() => {
+  const r = roofNow.value
+  if (!r || r.error) return ''
+  const nice = (v) => (props.unit === 'mm' ? formatMm(v) : formatInches(v))
+  const part = r.panels.filter((p) => p.partial)
+  const bits = []
+  if (r.full) bits.push(`${r.full} × ${nice(r.panel.width)}`)
+  if (part.length) bits.push(`${part.length} partial ${nice(part[0].width)}`)
+  return `${r.count} panel${r.count === 1 ? '' : 's'}${r.style === 'studio' ? ' (both sides)' : ''}: ${bits.join(' + ')}`
+})
+const overhangError = ref('')
+watch([plan, () => props.wall], () => (overhangError.value = ''))
+function setWallOverhang(v) {
+  const e = wallEdge.value.edge
+  const key = roofNow.value?.style === 'studio' && e !== 'front' ? 'eave' : e
+  const res = setRoofOverhang(plan.value, key, v, props.layout.spec)
+  if (!res.ok) {
+    overhangError.value = res.error
+    return
+  }
+  overhangError.value = ''
+  commit(res.plan)
+}
 
 // ---- windows & doors (per-panel options) ------------------------------------------------------
 // Stored on the plan (walls[i].windows) through choosePanelOption -> setPanelOption; the layout applies the sizes and
@@ -249,6 +291,20 @@ function resetOptions() {
         <p v-if="!house" class="note">Heights are available once the plan has one house wall.</p>
       </section>
 
+      <!-- roof panels: summary here, the settings in a popup -->
+      <section v-if="roofNow && !roofNow.error">
+        <div class="sec-head">
+          <span class="dv-title">Roof panels</span>
+          <button class="dv-act sm" :class="{ on: roofPopup }" :aria-expanded="roofPopup" title="Overhangs, where the partial panel goes, panel type, width, length and depth" @click="roofPopup = !roofPopup">
+            <span class="material-icons" aria-hidden="true">tune</span>
+            {{ roofPopup ? 'Close' : 'Edit' }}
+          </button>
+        </div>
+        <p class="note roof-sum">{{ roofSummary }}</p>
+        <p v-if="roofNow.warnings.length" class="warn">{{ roofNow.warnings[0] }}</p>
+      </section>
+      <RoofPanelsDialog v-if="roofPopup" :layout="layout" :unit="unit" @close="roofPopup = false" />
+
       <!-- selected wall -->
       <section>
         <div class="sec-head">
@@ -266,6 +322,16 @@ function resetOptions() {
             :hint="widthHint"
             :error="widthError"
             @change="(v) => emit('width', v)"
+          />
+          <LengthField
+            v-if="wallEdge.edge && roofNow?.overhang"
+            label="Roof overhang"
+            :value="wallOverhang"
+            :unit="unit"
+            :min="0"
+            :hint="wallOverhangHint"
+            :error="overhangError"
+            @change="setWallOverhang"
           />
           <div class="wall-tools">
             <ConstraintToggles

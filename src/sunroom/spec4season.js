@@ -220,6 +220,13 @@ export const SPEC_4SEASON = Object.freeze({
   channelInnerDepth: 4.4082, // roof4.py CH_D_IN (wedge depth)
   roofPanelMaxLength: 24 * 12, // supplier email: max roof panel length 24'
   roofPanelMinWidth: 6, // supplier email
+  // Roof panel types (client request 2026-12-07: "panel type, width, length, depth"). The supplier
+  // files document one roof panel only: skin / 4" foam core / skin. More types are added HERE once
+  // the supplier gives them (key, label, default thickness); nothing else reads a type's name.
+  roofPanelTypes: Object.freeze([Object.freeze({ id: 'insulated', label: 'Insulated foam core', thickness: 4.0 })]),
+  defaultRoofPanelType: 'insulated',
+  // UI guard for typed overhangs, NOT a supplier rule (none is documented): keeps a typo sane.
+  roofOverhangMax: 60,
 })
 
 export const SECTIONS_4SEASON = sections.sections

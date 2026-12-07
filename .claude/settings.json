@@ -9,7 +9,8 @@
       "ClaudeInChromeDomain(localhost:5191)",
       "ClaudeInChromeDomain(localhost:5179)",
       "ClaudeInChromeDomain(aistudio.google.com)",
-      "mcp__claude-in-chrome__tabs_create_mcp"
+      "mcp__claude-in-chrome__tabs_create_mcp",
+      "ClaudeInChromeDomain(localhost:5217)"
     ]
   }
 }
