@@ -3,14 +3,13 @@ import { computed, ref } from 'vue'
 // Light / dark appearance. A UI preference only: it never reaches the plan, layout, cut list,
 // BOM, pricing or any export, and no calculation reads it.
 //
-// With nothing stored the app follows the OS setting (and follows it live). Clicking the header
-// toggle stores an explicit choice. The same rules run in index.html before first paint so a dark
-// user never sees a white flash; keep the two in step (storage key, attribute, theme-color).
+// Light is the default: with nothing stored the app is light, whatever the OS setting says.
+// Clicking the header toggle stores an explicit choice. The same rules run in index.html before
+// first paint so a stored dark choice never flashes white; keep the two in step (storage key,
+// attribute, theme-color).
 
 export const THEME_KEY = 'sunroom.theme'
 const META_COLOR = { light: '#2b4c6f', dark: '#1b2838' } // header colour, for the mobile browser chrome
-
-const mql = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
 
 function readStored() {
   try {
@@ -21,15 +20,10 @@ function readStored() {
   }
 }
 
-const choice = ref(readStored()) // 'light' | 'dark' | null (= follow the OS)
-const systemDark = ref(mql ? mql.matches : false)
-mql?.addEventListener('change', (e) => {
-  systemDark.value = e.matches
-  apply()
-})
+const choice = ref(readStored()) // 'light' | 'dark' | null (= the default, light)
 
 /** The theme in effect right now: 'light' | 'dark'. */
-const theme = computed(() => choice.value ?? (systemDark.value ? 'dark' : 'light'))
+const theme = computed(() => choice.value ?? 'light')
 
 function apply() {
   if (typeof document === 'undefined') return
