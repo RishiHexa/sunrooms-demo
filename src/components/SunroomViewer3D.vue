@@ -19,6 +19,7 @@ import { panelAt, panelRows, rowAt, MAIN_ROLES } from '../sunroom/rows.js'
 import { SLIDER_MOTION, easeSlide } from '../sunroom/slider.js'
 import { click as drillClick, doubleClick as drillDoubleClick, level as drillLevel, reconcile, up as drillUp } from '../sunroom/drill.js'
 import { useIsPhone } from '../useMedia.js'
+import { ALL_LAYERS_ON, LAYERS, PEEL_MAX, layerOf, peel, peelLevel, solo } from '../sunroom/layers.js'
 
 const props = defineProps({
   layout: { type: Object, required: true },
@@ -369,7 +370,8 @@ function pickHit(e) {
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
   raycaster.setFromCamera(ndc, camera)
   // the house context mesh is wider than the house wall: it also selects the house wall
-  const houseMesh = model?.getObjectByName('house-wall')
+  const house = model?.getObjectByName('house-wall')
+  const houseMesh = house && house.visible ? house : null
   const houseIdx = plan.value.walls.findIndex((w) => w.house)
   const targets = houseMesh && houseIdx >= 0 ? [...picks.children, houseMesh] : picks.children
   const hit = raycaster.intersectObjects(targets, false)[0]
@@ -378,7 +380,7 @@ function pickHit(e) {
   // the roof hides the walls under it: a nearer roof hit wins
   const roof = model?.getObjectByName('roof')
   if (roof) {
-    const roofHit = raycaster.intersectObject(roof, true)[0]
+    const roofHit = raycaster.intersectObject(roof, true).find((h) => h.object.visible)
     if (roofHit && roofHit.distance < hit.distance - 0.5) return null
   }
   return { wall: hit.object.userData.wallIndex, point: hit.point, object: hit.object }
@@ -554,10 +556,8 @@ function isolate(key, { frame = false } = {}) {
   model.traverse((o) => o.isMesh && componentKey(o) === key && meshes.push(o))
   if (!meshes.length) return false
   if (!isolated.value) savedView = { position: camera.position.clone(), target: controls.target.clone() }
-  model.traverse((o) => {
-    if (o.isMesh) o.visible = meshes.includes(o)
-  })
   isolatedMeshes = meshes
+  applyVisibility()
   isolated.value = { key, ...describe(meshes[0]) }
   buildIsoDims()
   updateOverlays()
@@ -568,15 +568,47 @@ function isolate(key, { frame = false } = {}) {
 function exitIsolation() {
   if (!isolated.value) return
   disposeIsoDims()
-  model?.traverse((o) => {
-    if (o.isMesh) o.visible = true
-  })
   isolatedMeshes = []
+  applyVisibility()
   isolated.value = null
   updateOverlays()
   if (savedView) flyTo(savedView.position, savedView.target)
   savedView = null
 }
+
+// ---------------------------------------------------------------------------
+// Layers (sunroom/layers.js) — show / hide roof, walls, floor track, floor. Visual only. An
+// isolated component (Shift+click, parts list "View in 3D") is shown even if its layer is hidden.
+// ---------------------------------------------------------------------------
+const layers = ref({ ...ALL_LAYERS_ON })
+const showLayers = ref(false)
+const layersHidden = computed(() => LAYERS.some((l) => !layers.value[l.key]))
+const peelValue = computed(() => peelLevel(layers.value))
+function toggleLayer(key) {
+  layers.value = { ...layers.value, [key]: !layers.value[key] }
+}
+function soloLayer(key) {
+  layers.value = solo(layers.value, key)
+}
+function onPeel(e) {
+  layers.value = peel(Number(e.target.value))
+}
+function toggleLayersPanel() {
+  showLayers.value = !showLayers.value
+  if (showLayers.value) showParts.value = false
+}
+
+/** Mesh / ground visibility from the layer toggles, or the isolated component alone. */
+function applyVisibility() {
+  const vis = layers.value
+  if (ground) ground.visible = vis.floor
+  if (!model) return
+  const iso = isolatedMeshes.length > 0
+  model.traverse((o) => {
+    if (o.isMesh) o.visible = iso ? isolatedMeshes.includes(o) : !!vis[layerOf(topGroupOf(o), o.name)]
+  })
+}
+watch(layers, applyVisibility)
 
 // ---------------------------------------------------------------------------
 // Parts list (sunroom/cutlist.js). The cut list is numeric (layout + die sections); the viewer
@@ -598,6 +630,7 @@ function toggleDims() {
 }
 function toggleParts() {
   showParts.value = !showParts.value
+  if (showParts.value) showLayers.value = false
   if (showParts.value && isPhone.value) dimsOpen.value = false
 }
 function closeDims() {
@@ -845,6 +878,7 @@ function rebuild() {
   buildDims()
   buildPicks()
   applySelection()
+  applyVisibility()
   emit('notes', notes)
 
   // light + shadow camera around the assembled model (before explode offsets are applied)
@@ -887,9 +921,15 @@ function fit() {
   if (!model) return
   if (isolated.value) return frameObjects(isolatedMeshes, true)
   const box = new THREE.Box3()
+  // frame what is shown (hidden layers excluded); everything when nothing is shown
   model.traverse((o) => {
-    if (o.isMesh && !o.userData.context) box.expandByObject(o)
+    if (o.isMesh && !o.userData.context && isShown(o)) box.expandByObject(o)
   })
+  if (box.isEmpty()) {
+    model.traverse((o) => {
+      if (o.isMesh && !o.userData.context) box.expandByObject(o)
+    })
+  }
   if (box.isEmpty()) box.setFromObject(model)
   const c = box.getCenter(new THREE.Vector3())
   const size = box.getSize(new THREE.Vector3())
@@ -1017,6 +1057,16 @@ defineExpose({ fit })
       </button>
       <button
         class="dv-btn"
+        :class="{ on: showLayers || layersHidden }"
+        data-tip="Show / hide layers"
+        aria-label="Show / hide layers"
+        :aria-expanded="showLayers"
+        @click="toggleLayersPanel"
+      >
+        <span class="material-icons" aria-hidden="true">layers</span>
+      </button>
+      <button
+        class="dv-btn"
         :class="{ on: showParts }"
         data-tip="Parts list"
         aria-label="Parts list"
@@ -1035,6 +1085,36 @@ defineExpose({ fit })
       >
         <span class="material-icons" aria-hidden="true">straighten</span>
       </button>
+    </div>
+
+    <div v-if="showLayers" class="layers-pop" role="group" aria-label="Layers">
+      <div class="layers-head">
+        <span>Layers</span>
+        <button class="layers-all" :disabled="!layersHidden" @click="layers = { ...ALL_LAYERS_ON }">Show all</button>
+      </div>
+      <div class="layers-body">
+        <input
+          class="peel"
+          type="range"
+          min="0"
+          :max="PEEL_MAX"
+          step="1"
+          :value="peelValue ?? 0"
+          :class="{ mixed: peelValue === null }"
+          aria-label="Peel layers from the top"
+          title="Drag down to hide layers from the roof down"
+          @input="onPeel"
+        />
+        <ul class="layer-rows">
+          <li v-for="l in LAYERS" :key="l.key" :class="{ off: !layers[l.key] }">
+            <button class="layer-toggle" :aria-pressed="layers[l.key]" :title="layers[l.key] ? `Hide ${l.label.toLowerCase()}` : `Show ${l.label.toLowerCase()}`" @click="toggleLayer(l.key)">
+              <span class="material-icons" aria-hidden="true">{{ layers[l.key] ? 'visibility' : 'visibility_off' }}</span>
+              <span class="layer-label">{{ l.label }}</span>
+            </button>
+            <button class="layer-solo" :title="`Show only ${l.label.toLowerCase()}`" @click="soloLayer(l.key)">only</button>
+          </li>
+        </ul>
+      </div>
     </div>
 
     <PartsList
@@ -1179,6 +1259,105 @@ defineExpose({ fit })
   font-size: 12px;
   color: #ffd770;
 }
+.layers-pop {
+  position: absolute;
+  top: 60px;
+  left: 12px;
+  z-index: 7;
+  width: 200px;
+  padding: 8px 8px 10px;
+  border-radius: 6px;
+  background: var(--canvas-btn);
+  color: #fff;
+  font: 13px/1.2 var(--font);
+}
+.layers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 6px 4px;
+  font-family: var(--font-title);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.6);
+}
+.layers-all,
+.layer-solo {
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.75);
+  font: 600 11px/1 var(--font);
+  letter-spacing: normal;
+  text-transform: none;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+.layers-all:hover:not(:disabled),
+.layer-solo:hover {
+  background: var(--canvas-btn-hover);
+  color: #fff;
+}
+.layers-all:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.layers-body {
+  display: flex;
+  gap: 4px;
+}
+/* vertical peel slider: one stop per row edge (top = everything, bottom = nothing) */
+.peel {
+  writing-mode: vertical-lr;
+  width: 20px;
+  height: calc(4 * 32px + 16px);
+  margin: -8px 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.peel.mixed {
+  opacity: 0.45;
+}
+.layer-rows {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.layer-rows li {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.18);
+}
+.layer-rows li:first-child {
+  border-top: 1px dashed rgba(255, 255, 255, 0.18);
+}
+.layer-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.layer-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.layer-toggle .material-icons {
+  font-size: 18px;
+}
+.layer-rows li.off .layer-toggle {
+  color: rgba(255, 255, 255, 0.45);
+}
 .parts-dock {
   position: absolute;
   top: 60px;
@@ -1271,6 +1450,10 @@ kbd {
     bottom: 64px; /* above the 2D/3D toggle */
     width: auto;
     max-height: min(60%, calc(100% - 124px)); /* keep the toolbar row free */
+  }
+  .layers-pop {
+    top: 52px;
+    left: 8px;
   }
   .viewer > .parts-dock {
     top: 52px;
