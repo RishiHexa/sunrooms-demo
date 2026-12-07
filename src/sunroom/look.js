@@ -1,6 +1,6 @@
 /**
  * Surface look for the 3D viewer (visual only): procedural normal / ambient-occlusion / roughness
- * maps and finish colour variants.
+ * maps (brushed-aluminium frame, embossed metal roof skin) and finish colour variants.
  *
  * Nothing here feeds the layout, cut list, BOM or pricing, and nothing reads it back: the finish
  * is a viewer preview preference, not an order option, and is not stored on the plan.
@@ -198,14 +198,24 @@ function textureSet(key, make) {
   return sets.get(key)
 }
 
-/** Painted aluminium: faint orange-peel and slight lengthwise extrusion streaks. */
-function paintSet() {
-  return textureSet('paint', () => {
-    const n = 256
-    const peel = fbm(n, 24, 24, 3, 11)
-    const streak = fbm(n, 2, 48, 2, 12) // long along u, fine across v
-    const h = peel.map((p, i) => p * 0.7 + streak[i] * 0.3)
-    return { tile: 10, normalMap: normalMapFrom(h, n, 6), roughnessMap: roughnessMapFrom(streak, n, 0.85, 1) }
+/**
+ * Brushed / extruded aluminium: hairline grooves running along the extrusion (u) as a faint AO and
+ * roughness variation only. Deliberately no normal map: bump on a metal reads as paint.
+ */
+function metalSet() {
+  return textureSet('metal', () => {
+    const n = 512
+    const hair = fbm(n, 1, 256, 1, 12) // long along u, hairline across v
+    const grooves = hair.map((p) => 1 - p) // low hair = groove
+    return {
+      tile: 12,
+      aoMap: dataTexture(n, (i, d, o) => {
+        const ao = Math.max(0.85, Math.min(1, 1 - (grooves[i] - 0.5) * 0.6))
+        d[o] = d[o + 1] = d[o + 2] = byte(ao)
+        d[o + 3] = 255
+      }),
+      roughnessMap: roughnessMapFrom(hair, n, 0.55, 1), // grooves scatter more than the ridges
+    }
   })
 }
 
@@ -299,17 +309,32 @@ function groundSet() {
 }
 
 /** Point a material at a texture set; `tile` inches per repeat (repeat is per texture, so shared). */
-function applySet(mat, set, { normalScale = 1, aoIntensity = 1 } = {}) {
+function applySet(mat, set, { normalScale = 1, aoIntensity = 1, metal, env } = {}) {
   const r = 1 / set.tile
   for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap']) {
     if (!set[k]) continue
+    if (k === 'normalMap' && metal) continue // metals stay optically flat: any bump reads as paint / plaster
     set[k].repeat.set(r, r)
     mat[k] = set[k]
   }
-  if (set.normalMap) mat.normalScale = new THREE.Vector2(normalScale, normalScale)
+  if (set.normalMap && !metal) mat.normalScale = new THREE.Vector2(normalScale, normalScale)
   if (set.aoMap) mat.aoMapIntensity = aoIntensity
+  if (metal) {
+    mat.metalness = metal.metalness
+    mat.roughness = metal.roughness
+    // A metal shows only what it reflects, and the scene's shared environment is dimmed for the
+    // diffuse materials: give metals the environment directly, at their own strength.
+    if (env) {
+      mat.envMap = env
+      mat.envMapIntensity = metal.env
+    }
+  }
   mat.needsUpdate = true
 }
+
+/** Metal parameters: metalness / base roughness / environment-reflection strength. */
+const FRAME_METAL = Object.freeze({ metalness: 1, roughness: 0.3, env: 1.0 })
+const ROOF_METAL = Object.freeze({ metalness: 0.85, roughness: 0.4, env: 1.0 })
 
 // ---------------------------------------------------------------------------
 // Model dressing
@@ -337,10 +362,12 @@ const PAINTED = ['aluminum', 'channel', 'sash']
 
 /**
  * Add the surface maps to a freshly built sunroom group (build3d.buildSunroom) and apply the
- * finish. Call before anything caches the meshes' materials. Splits the roof's top skin into its
- * own material so the roof colour can differ from the white ceiling.
+ * finish. The frame and roof skins are metal; pass the viewer's `envMap` so they have something
+ * to reflect (without one they keep the metalness but pick up the scene's dimmed environment).
+ * Call before anything caches the meshes' materials. Splits the roof's top skin into its own
+ * material so the roof colour can differ from the white ceiling.
  */
-export function dressModel(group, look = DEFAULT_LOOK) {
+export function dressModel(group, look = DEFAULT_LOOK, { envMap = null } = {}) {
   const mats = new Map()
   let roofTop = null
   group.traverse((o) => {
@@ -361,11 +388,11 @@ export function dressModel(group, look = DEFAULT_LOOK) {
 
   for (const name of PAINTED) {
     const m = mats.get(name)
-    if (m) applySet(m, paintSet(), { normalScale: 0.18 })
+    if (m) applySet(m, metalSet(), { normalScale: 0.22, aoIntensity: 0.7, metal: FRAME_METAL, env: envMap })
   }
   for (const name of ['roofSkin', 'roofSkinTop']) {
     const m = mats.get(name)
-    if (m) applySet(m, stuccoSet(), { normalScale: 0.55, aoIntensity: 0.8 })
+    if (m) applySet(m, stuccoSet(), { normalScale: 0.55, aoIntensity: 0.8, metal: ROOF_METAL, env: envMap })
   }
   if (mats.get('wood')) {
     const m = mats.get('wood')

@@ -1233,7 +1233,7 @@ function rebuild() {
   }
   clearHighlightMats()
   const { group, notes } = buildSunroom(props.layout, SECTIONS_4SEASON)
-  dressModel(group, look.value) // surface maps + finish colours, before materials are cached
+  dressModel(group, look.value, { envMap }) // surface maps + finish colours, before materials are cached
   model = group
   scene.add(model)
   buildDims()

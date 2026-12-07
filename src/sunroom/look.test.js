@@ -71,9 +71,17 @@ describe('look', () => {
   it('generates valid normal and AO maps', () => {
     const a = buildSunroom(lay, SECTIONS_4SEASON).group
     dressModel(a)
-    const m = a.userData.lookMaterials.get('roofSkin')
+    const mats = a.userData.lookMaterials
+    // metals (frame, roof skin) carry AO / roughness only; a normal map there reads as paint
+    for (const name of ['aluminum', 'roofSkin', 'roofSkinTop']) expect(mats.get(name), name).toBeDefined()
+    for (const name of ['aluminum', 'channel', 'sash', 'roofSkin', 'roofSkinTop']) {
+      if (!mats.get(name)) continue // not every build has every part (e.g. no sashes on fixed walls)
+      expect(mats.get(name).normalMap, name).toBeNull()
+      expect(mats.get(name).aoMap, name).toBeTruthy()
+      expect(mats.get(name).metalness, name).toBeGreaterThan(0.8)
+    }
+    const m = mats.get('house') ?? mats.get('wood')
     expect(m.normalMap.image.width).toBe(512)
-    expect(m.aoMap).toBeTruthy()
     // a normal map texel is a unit vector pointing out of the surface (z > 0)
     const d = m.normalMap.image.data
     for (let i = 0; i < d.length; i += 4 * 997) expect(d[i + 2]).toBeGreaterThan(127)
