@@ -523,8 +523,8 @@ export function computeLayout(plan, spec) {
     const names = [c.wallLeft, c.wallRight].map((k) => walls.find((w) => w.index === k)?.name).filter(Boolean)
     const ids = spec.corner45.assumptions.map((a) => a.id).join(', ')
     const message = `45° corner between the ${names.join(' and ')} walls: built on ASSUMED values (${ids}, decided ${spec.corner45.decided}); the corner allowance ${fmtNum(spec.corner45.allowance)}" is measured from the supplier's assembly drawing, not given by the supplier. Review with the supplier.`
+    // Recorded in layout.assumed only; deliberately not shown as a banner warning (user, 2026-12-07).
     assumed.push({ vertex: c.vertex, walls: [c.wallLeft, c.wallRight], message })
-    warnings.push({ vertex: c.vertex, message })
   }
 
   // Straight joints (180°, spec.straightJoint): built as a panel joint; flagged while assumed.
