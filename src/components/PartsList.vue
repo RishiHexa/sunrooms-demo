@@ -179,8 +179,8 @@ watch(
   margin: 8px 12px 0;
   padding: 8px;
   border-radius: 6px;
-  background: #fdecec;
-  color: #a12626;
+  background: var(--danger-bg-2);
+  color: var(--danger-ink-5);
 }
 .filter {
   margin: 8px 12px;
@@ -202,7 +202,7 @@ th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #fff;
+  background: var(--surface);
   font-family: var(--font-title);
   font-size: 10px;
   font-weight: 700;
@@ -266,8 +266,8 @@ tr.group td {
   margin-left: 4px;
   padding: 0 4px;
   border-radius: 3px;
-  background: #fff1c2;
-  color: #7a5200;
+  background: var(--assumed-bg);
+  color: var(--assumed-ink);
   font-size: 10px;
   font-weight: 500;
   cursor: help;
@@ -279,15 +279,15 @@ tr.group td {
   color: var(--text-2);
 }
 .row.active td {
-  background: #fff6db;
+  background: var(--row-active);
 }
 .view {
   width: 28px;
   height: 28px;
-  border: 1px solid var(--brand);
+  border: 1px solid var(--brand-ink);
   border-radius: 6px;
-  background: #fff;
-  color: var(--brand);
+  background: var(--surface);
+  color: var(--brand-ink);
   cursor: pointer;
   font-size: 16px;
 }

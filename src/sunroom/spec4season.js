@@ -106,6 +106,43 @@ export const SPEC_4SEASON = Object.freeze({
     ]),
   }),
 
+  // Studio roof (plan.roof.style 'studio'): a gable roof whose ridge runs out from the house wall,
+  // so the side walls are level and the front wall peaks in the middle. Supplier drawings
+  // M40294 (225 series) and M40467 (3125 series), delivery 2026-11-28; the supplier has no
+  // 4-Season Studio data (no rules, heights, peak member or roof sections). DECISION 2026-12-07
+  // (user): build it on the 4-Season profiles and panel rules with the assumed values below,
+  // exportable, every dependent cut list row naming its ST-n id. The 3D roof stays visual only.
+  //   status 'assumed'    built and exportable, rows flagged with their ST-n ids
+  //          'confirmed'  supplier confirmed: record the source, drop the assumptions it settles
+  //          any other    Studio rooms are refused (layout error), lean-to rooms are unaffected
+  // Changing status or values: bump CUTLIST_RULES_VERSION.
+  studio: Object.freeze({
+    status: 'assumed',
+    decided: '2026-12-07',
+    source: 'Lifestyle Sunrooms drawings M40294 (225) and M40467 (3125), supplier delivery 2026-11-28',
+    // ST-2: defaults when the plan stores no eave height / pitch (drawing M40294: 96" side walls,
+    // 120" at the peak of a 192" front wall, i.e. 24" rise over a 96" half width = 3" per foot)
+    eaveHeight: 96.0,
+    pitchPerFoot: 3.0,
+    assumptions: Object.freeze([
+      Object.freeze({
+        id: 'ST-1',
+        topic: 'Studio roof shape',
+        text: 'Studio roof = gable roof with the ridge square to the house wall, centred on the room width (between the outside lines of the two side walls). The side walls are level at the eave height; every other wall\'s top of top channel (exterior line) rises toward the ridge at the pitch. Taken from the supplier\'s Studio drawings M40294 / M40467, which are 225 / 3125-series rooms; built here with the 4-Season (GF50) profiles and panel rules, which the supplier has not confirmed for a Studio room. Every member of a Studio room depends on it.',
+      }),
+      Object.freeze({
+        id: 'ST-2',
+        topic: 'Studio default heights',
+        text: 'Eave height 96" (top of top channel at the side walls) and pitch 3" per foot, from drawing M40294 (96" side walls, 120" at the peak of a 192" front wall). Used only while the plan stores no eave height or pitch of its own.',
+      }),
+      Object.freeze({
+        id: 'ST-3',
+        topic: 'Studio peak joint',
+        text: 'Where a wall run meets the ridge in line (180°), the two halves are joined with the straight panel joint (S180-1..3), no post. Both supplier drawings show a narrow member at the peak (4 1/2" on M40467, 3 1/2" on M40294) with no part number; the 4-Season part and allowance for it are unknown. Panel widths on both halves depend on it.',
+      }),
+    ]),
+  }),
+
   // --- Panel size limits (supplier email, 4 season) -----------------------------------
   panelLimits: Object.freeze({
     fixed: { min: 8, max: 72, label: 'Fixed section' },

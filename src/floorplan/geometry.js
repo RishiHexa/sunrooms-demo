@@ -26,6 +26,13 @@
  *   heights:     { front, back } room heights in inches, or null = system default (see layout.js).
  *                front = top of top channel on the low (front) wall's exterior line,
  *                back  = the same at the house wall; null = follows the default slope.
+ *                Used by the lean-to roof only.
+ *   roof:        OPTIONAL, absent = lean-to roof (every plan made before the Studio roof). When
+ *                present: { style: 'studio', eave, pitch } (layout.js, spec studio):
+ *                  eave   top of top channel at the side walls, inches, or null = spec default
+ *                  pitch  roof rise in inches per foot (12"), or null = spec default
+ *                Absent and lean-to are the same thing: a lean-to plan carries no roof key, so
+ *                its stored shape is exactly as before.
  *
  * Every operation returns { ok: true, plan } or { ok: false, error } and never
  * mutates its input. Rejected operations leave the stored plan untouched.
@@ -62,6 +69,8 @@ export function clonePlan(plan) {
       front: plan.heights?.front ?? null,
       back: plan.heights?.back ?? null,
     },
+    // only plans that have a roof entry carry one (lean-to plans keep their old shape)
+    ...(plan.roof ? { roof: { style: plan.roof.style, eave: plan.roof.eave ?? null, pitch: plan.roof.pitch ?? null } } : {}),
   }
 }
 
@@ -405,6 +414,34 @@ export function splitWall(plan, i) {
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
   next.vertices.splice(i + 1, 0, mid)
   next.walls.splice(i, 1, freshWall(), freshWall())
+  if (next.vertices.length !== n + 1) return { ok: false, error: 'Split failed.' }
+  return finish(next, 'Split failed.')
+}
+
+/**
+ * Insert a vertex at `point` on wall i (strictly between its ends, on its line within 1e-6"),
+ * producing two walls in line (a 180° straight joint). Unlike splitWall (midpoint, free walls)
+ * both halves keep the wall's orientation constraint, which stays true for a point on the line;
+ * neither is length-locked, and panel data is not carried over (as splitWall). Used to put the
+ * Studio roof's peak joint on the ridge.
+ */
+export function splitWallAt(plan, i, point) {
+  if (!plan.walls[i]) return { ok: false, error: 'Unknown wall.' }
+  if (plan.walls[i].house) return { ok: false, error: 'The house wall cannot be split.' }
+  if (!(Number.isFinite(point?.x) && Number.isFinite(point?.y))) return { ok: false, error: 'Invalid split point.' }
+  const n = plan.vertices.length
+  const [a, b] = wallEndpoints(plan, i)
+  const L = Math.hypot(b.x - a.x, b.y - a.y)
+  const t = ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / (L * L)
+  const off = Math.abs((point.x - a.x) * (b.y - a.y) - (point.y - a.y) * (b.x - a.x)) / L
+  if (off > 1e-6) return { ok: false, error: 'The split point is not on the wall.' }
+  if (t * L < MIN_WALL_LENGTH_IN - EPS || (1 - t) * L < MIN_WALL_LENGTH_IN - EPS) {
+    return { ok: false, error: `The split point must leave at least ${MIN_WALL_LENGTH_IN}" of wall on each side.` }
+  }
+  const next = clonePlan(plan)
+  next.vertices.splice(i + 1, 0, { x: point.x, y: point.y })
+  const half = () => ({ ...freshWall(), orientation: plan.walls[i].orientation })
+  next.walls.splice(i, 1, half(), half())
   if (next.vertices.length !== n + 1) return { ok: false, error: 'Split failed.' }
   return finish(next, 'Split failed.')
 }
@@ -759,6 +796,38 @@ export function setRoomHeights(plan, front, back) {
 export function resetRoomHeights(plan) {
   const next = clonePlan(plan)
   next.heights = { front: null, back: null }
+  return { ok: true, plan: next }
+}
+
+/** Roof styles a plan can store (layout.js decides whether a style can be built). */
+export const ROOF_STYLES = Object.freeze(['leanto', 'studio'])
+
+/**
+ * Set the roof style. 'leanto' removes the roof entry (a lean-to plan has none, as before the
+ * Studio roof); 'studio' stores { style: 'studio', eave: null, pitch: null } (spec defaults), or
+ * keeps the stored Studio heights when the plan is already a Studio. Lean-to heights
+ * (plan.heights) are kept either way, so switching back restores them. Walls are not changed
+ * here: putting a peak joint on the ridge is a separate step (sunroom/studio.js).
+ */
+export function setRoofStyle(plan, style) {
+  if (!ROOF_STYLES.includes(style)) return { ok: false, error: 'Unknown roof style.' }
+  const next = clonePlan(plan)
+  if (style === 'leanto') delete next.roof
+  else if (next.roof?.style !== 'studio') next.roof = { style: 'studio', eave: null, pitch: null }
+  return { ok: true, plan: next }
+}
+
+/**
+ * Store the Studio eave height and pitch (inches; pitch = rise per foot). Each a number or null =
+ * spec default. Only checks that cannot depend on product data: positive finite numbers. No
+ * supplier height or pitch limits exist yet; the layout's rail fit checks still apply.
+ */
+export function setStudioHeights(plan, eave, pitch) {
+  if (plan.roof?.style !== 'studio') return { ok: false, error: 'The roof is not a Studio roof.' }
+  if (eave !== null && !(Number.isFinite(eave) && eave > 0)) return { ok: false, error: 'Enter an eave height greater than 0.' }
+  if (pitch !== null && !(Number.isFinite(pitch) && pitch > 0)) return { ok: false, error: 'Enter a pitch greater than 0.' }
+  const next = clonePlan(plan)
+  next.roof = { style: 'studio', eave, pitch }
   return { ok: true, plan: next }
 }
 

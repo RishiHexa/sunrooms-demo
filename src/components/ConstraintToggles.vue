@@ -52,14 +52,14 @@ const emit = defineEmits(['orientation', 'lock'])
   padding: 0;
   border: none;
   border-radius: 3px;
-  background: #d5d9df;
+  background: var(--tg-off);
   color: #fff;
   cursor: pointer;
   display: grid;
   place-items: center;
 }
 .tg:hover {
-  background: #a9b3c2;
+  background: var(--tg-off-hover);
 }
 .tg.on {
   background: var(--brand);

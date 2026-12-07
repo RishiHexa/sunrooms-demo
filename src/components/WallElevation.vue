@@ -367,7 +367,7 @@ const isOpen = computed(() => !!props.slideGoals[slideKey.value])
 
 // ---- width lock badge (hover) -----------------------------------------------------------------
 /** Badge width: the lock icon plus the width text (estimated from its length, 10px tabular digits). */
-const badgeW = (pp) => exact(pp.p.width).length * 5.8 + 22
+const badgeW = (pp) => exact(pp.p.width).length * 6.3 + 22
 function lockTitle(pp) {
   if (pp.p.door) return `Door: fixed ${exact(spec.value.doorWidth)} (supplier size)`
   if (pp.p.locked) return `Width locked at ${exact(pp.p.width)}: other panels take up wall changes · click to unlock`
@@ -401,7 +401,7 @@ const collapsed = ref(false)
         </template>
       </nav>
       <span class="spacer" />
-      <span class="view-note">Outside view · left → right</span>
+      <span class="view-note"><span class="material-icons" aria-hidden="true">visibility</span>Outside view · left → right</span>
       <button class="icon" :title="collapsed ? 'Show elevation' : 'Hide elevation'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
         <span class="material-icons" aria-hidden="true">keyboard_arrow_down</span>
       </button>
@@ -410,6 +410,8 @@ const collapsed = ref(false)
     <div v-show="!collapsed" class="body">
       <div ref="box" class="canvas">
         <svg v-if="view && wall" :width="size.w" :height="size.h" @click.self="onBackground">
+          <!-- ground line (visual only) -->
+          <line class="ground" :x1="view.X(0) - 14" :x2="view.X(wall.length) + 14" :y1="view.Y(0)" :y2="view.Y(0)" />
           <polygon :points="outline" class="wall-outline" :class="{ on: lvl === 'wall' }" @click="onBackground" />
           <g
             v-for="pp in panels"
@@ -446,7 +448,10 @@ const collapsed = ref(false)
             <text v-for="r in pp.rows.filter((r) => r.hPx > 13 && pp.x1 - pp.x0 > 34)" :key="'t' + r.role" class="rlabel" :x="r.cx" :y="r.cy + 4">
               {{ r.text }}
             </text>
-            <text class="pnum" :x="pp.x0 + 3" :y="view.Y(Math.max(wall.topLeft, wall.topRight)) - 6">P{{ pp.k + 1 }}</text>
+            <g class="pchip" :class="{ on: selKs.includes(pp.k) }">
+              <rect :x="pp.x0 + 1" :y="view.Y(Math.max(wall.topLeft, wall.topRight)) - 19" :width="String(pp.k + 1).length * 6.5 + 13" height="14" rx="4" />
+              <text class="pnum" :x="pp.x0 + 6.5" :y="view.Y(Math.max(wall.topLeft, wall.topRight)) - 8.5">P{{ pp.k + 1 }}</text>
+            </g>
             <!-- width badge: the lock shows on locked panels, and on any panel while it is hovered; click locks / unlocks -->
             <g
               class="wbadge"
@@ -511,10 +516,30 @@ const collapsed = ref(false)
       <aside class="side">
         <p v-if="lvl === 'wall' && !wall?.panels.length" class="hint">Fix this wall's width, panel count or panel types first; panels and rows need a valid layout.</p>
         <template v-else-if="lvl === 'wall'">
-          <p class="lead">{{ wall?.count ?? 0 }} panel{{ wall?.count === 1 ? '' : 's' }}<span v-if="wall?.panelSize"> × {{ exact(wall.panelSize) }}</span></p>
-          <p class="hint">Double-click a panel to select it. Ctrl + click to select several.</p>
-          <p class="hint">Hover a panel or row for its tab (above the panel / left of the wall): it selects the whole panel or that row on every panel.</p>
-          <p class="hint">Choosing a panel type locks that panel's width. Hover a panel to see its lock under it; click the lock to lock or unlock.</p>
+          <div class="stats">
+            <div class="stat">
+              <b>{{ wall?.count ?? 0 }}</b>
+              <span>panel{{ wall?.count === 1 ? '' : 's' }}</span>
+            </div>
+            <div v-if="wall?.panelSize" class="stat">
+              <b>{{ exact(wall.panelSize) }}</b>
+              <span>panel size</span>
+            </div>
+          </div>
+          <ul class="tips">
+            <li>
+              <span class="material-icons" aria-hidden="true">touch_app</span>
+              <span><b>Double-click</b> a panel to select it. <span class="key">Ctrl</span> + click to select several.</span>
+            </li>
+            <li>
+              <span class="material-icons" aria-hidden="true">drag_indicator</span>
+              <span>Hover a panel or row for its <b>tab</b> (above the panel / left of the wall): it selects the whole panel, or that row on every panel.</span>
+            </li>
+            <li>
+              <span class="material-icons" aria-hidden="true">lock</span>
+              <span>Choosing a panel type <b>locks</b> its width. Hover a panel to see its lock under it; click to lock or unlock.</span>
+            </li>
+          </ul>
         </template>
 
         <!-- one panel -->
@@ -715,7 +740,7 @@ const collapsed = ref(false)
         </template>
         <p v-if="actionError" class="error">{{ actionError }}</p>
         <p v-if="noticeText" class="notice">{{ noticeText }}</p>
-        <p class="foot">Esc goes up a level. Glass, sashes and door leaf are visual only.</p>
+        <p class="foot"><span class="key">Esc</span> goes up a level. Glass, sashes and door leaf are visual only.</p>
       </aside>
     </div>
   </section>
@@ -725,7 +750,7 @@ const collapsed = ref(false)
 .elev {
   display: flex;
   flex-direction: column;
-  height: 250px;
+  height: 290px;
   font: 11px/1.4 var(--font);
   color: var(--text-2);
   overflow: hidden;
@@ -760,12 +785,12 @@ const collapsed = ref(false)
   border-radius: 6px;
   font: inherit;
   font-size: 12px;
-  color: var(--brand);
+  color: var(--brand-ink);
   cursor: pointer;
   white-space: nowrap;
 }
 .crumb:hover {
-  background: rgba(43, 76, 111, 0.06);
+  background: var(--brand-tint-06);
 }
 .crumb.cur {
   color: var(--text);
@@ -780,10 +805,21 @@ const collapsed = ref(false)
   flex: 1;
 }
 .view-note {
-  color: var(--text-faint);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border-radius: 11px;
+  background: var(--border-soft);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 10px;
   white-space: nowrap;
+}
+.view-note .material-icons {
+  font-size: 14px;
+  color: var(--text-faint);
 }
 .icon {
   width: 28px;
@@ -818,6 +854,16 @@ const collapsed = ref(false)
   position: relative;
   flex: 1;
   min-width: 0;
+  /* drafting-paper dots, so the wall reads as a drawing on a surface */
+  background-color: var(--paper);
+  background-image: radial-gradient(var(--paper-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.ground {
+  stroke: #6b7280;
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
 }
 .canvas svg {
   position: absolute;
@@ -825,66 +871,139 @@ const collapsed = ref(false)
   user-select: none;
 }
 .side {
-  flex: 0 0 250px;
+  flex: 0 0 270px;
   border-left: 1px solid var(--border-soft);
-  padding: 10px 12px;
+  background: var(--surface);
+  padding: 12px 14px;
   overflow-y: auto;
+  scrollbar-width: thin;
+}
+.stats {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.stat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-3);
+}
+.stat b {
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stat span {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.tips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tips li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--text-muted);
+}
+.tips li > .material-icons {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--border-soft);
+  color: var(--brand-ink);
+  font-size: 14px;
+}
+.tips li b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.key {
+  display: inline-block;
+  padding: 1px 4px;
+  border: 1px solid var(--line-key);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: var(--key-bg);
+  color: var(--ink-3);
+  font: 600 10px/1.2 var(--font);
 }
 .wall-outline {
-  fill: #f3f5f8;
-  stroke: #9aa3ad;
+  fill: var(--wall-fill);
+  stroke: var(--line-2);
   stroke-width: 1;
 }
 .wall-outline.on {
-  stroke: #2c4770;
+  stroke: var(--acc-ink);
   stroke-width: 2;
 }
 .frame {
-  fill: #c3cad3;
-  stroke: #7d8794;
+  fill: var(--frame-fill);
+  stroke: var(--line-4);
   stroke-width: 1;
   cursor: pointer;
 }
 .row {
-  stroke: #7d8794;
+  stroke: var(--line-4);
   stroke-width: 0.75;
   cursor: pointer;
 }
 .row.glass {
-  fill: #dcebf7;
+  fill: var(--glass-fill);
 }
 .row.door {
-  fill: #e8e1d4;
+  fill: var(--door-fill);
 }
 .row.solid {
-  fill: #d5d9de;
+  fill: var(--solid-fill);
 }
 .row:hover {
-  fill: #c9def3;
+  fill: var(--row-hover);
 }
 .panel.dim {
   opacity: 0.55;
 }
 .panel.on .frame {
-  fill: #9fb4d0;
-  stroke: #2c4770;
+  fill: var(--acc-mid);
+  stroke: var(--acc-ink);
   stroke-width: 2;
 }
 .panel.bad .frame {
-  stroke: #b42318;
+  stroke: var(--danger-ink-2);
   stroke-width: 2;
 }
 /* what a hovered tab would select */
 .row.preview {
-  fill: #c9def3;
+  fill: var(--row-hover);
 }
 .panel.preview .frame {
-  stroke: #2c4770;
+  stroke: var(--acc-ink);
   stroke-width: 1.5;
 }
 .row.sel {
-  fill: #f7d77a;
-  stroke: #c08a00;
+  fill: var(--sel-fill);
+  stroke: var(--sel-line);
   stroke-width: 2;
 }
 /* selection tabs (spreadsheet-style handles): hidden until their panel / row is hovered */
@@ -896,12 +1015,12 @@ const collapsed = ref(false)
   pointer-events: all;
 }
 .tab-pill {
-  fill: #fff;
-  stroke: #9aa3ad;
+  fill: var(--surface);
+  stroke: var(--line-2);
   stroke-width: 1;
 }
 .tab-dot {
-  fill: #5b6472;
+  fill: var(--ink-3);
   pointer-events: none;
 }
 .tab-pill,
@@ -918,19 +1037,19 @@ const collapsed = ref(false)
   opacity: 1;
 }
 .tab:hover .tab-pill {
-  fill: #e8eef6;
-  stroke: #2c4770;
+  fill: var(--acc-soft);
+  stroke: var(--acc-ink);
 }
 .col-tab.on .tab-pill {
-  fill: #2c4770;
-  stroke: #2c4770;
+  fill: var(--acc-fill);
+  stroke: var(--acc-fill);
 }
 .col-tab.on .tab-dot {
   fill: #fff;
 }
 .row-tab.on .tab-pill {
-  fill: #f7d77a;
-  stroke: #c08a00;
+  fill: var(--sel-fill);
+  stroke: var(--sel-line);
 }
 /* touch screens have no hover: keep the tabs visible */
 @media (hover: none) {
@@ -940,36 +1059,48 @@ const collapsed = ref(false)
   }
 }
 .rail {
-  fill: #8c96a3;
+  fill: var(--rail-fill);
   pointer-events: none;
 }
 .mark {
   fill: none;
-  stroke: #5b6472;
+  stroke: var(--ink-3);
   stroke-width: 1;
   stroke-dasharray: 4 3;
   pointer-events: none;
 }
 .handle {
-  fill: #5b6472;
+  fill: var(--ink-3);
   pointer-events: none;
 }
 .rlabel {
   font-size: 11px;
   text-anchor: middle;
-  fill: #33404f;
+  fill: var(--ink-2);
   pointer-events: none;
 }
 .pnum {
-  font-size: 11px;
-  font-weight: 600;
-  fill: #2c4770;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  fill: var(--acc-ink);
   pointer-events: none;
 }
+.pchip rect {
+  fill: var(--acc-soft);
+  pointer-events: none;
+  transition: fill 0.12s;
+}
+.pchip.on rect {
+  fill: var(--acc-fill);
+}
+.pchip.on .pnum {
+  fill: #fff;
+}
 .pwidth {
-  font-size: 10px;
+  font-size: 11px;
   text-anchor: middle;
-  fill: #5b6472;
+  fill: var(--ink-3);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -980,7 +1111,7 @@ const collapsed = ref(false)
   place-items: center;
   margin: 0;
   padding: 16px;
-  color: #b42318;
+  color: var(--danger-ink-2);
   text-align: center;
 }
 .lead {
@@ -1003,16 +1134,19 @@ const collapsed = ref(false)
   color: var(--text-muted);
 }
 .foot {
-  margin-top: 10px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  color: var(--text-faint);
 }
 .why {
-  color: #9a6700;
+  color: var(--why-ink);
 }
 .rail.custom {
-  fill: #d9822b;
+  fill: var(--rail-custom);
 }
 .pwidth.locked {
-  fill: #9a5b13;
+  fill: var(--lock-ink);
   font-weight: 600;
 }
 /* width badge under each panel: lock shown on locked panels; the pill and lock appear on hover */
@@ -1027,8 +1161,8 @@ const collapsed = ref(false)
   pointer-events: all;
 }
 .wb-pill {
-  fill: #fff;
-  stroke: #9aa3ad;
+  fill: var(--surface);
+  stroke: var(--line-2);
   stroke-width: 1;
   opacity: 0;
   transition: opacity 0.12s;
@@ -1040,11 +1174,11 @@ const collapsed = ref(false)
   pointer-events: none;
 }
 .wb-body {
-  fill: #5b6472;
+  fill: var(--ink-3);
 }
 .wb-shackle {
   fill: none;
-  stroke: #5b6472;
+  stroke: var(--ink-3);
   stroke-width: 1.3;
 }
 .wbadge.locked .wb-icon,
@@ -1053,17 +1187,17 @@ const collapsed = ref(false)
   opacity: 1;
 }
 .wbadge.locked .wb-body {
-  fill: #9a5b13;
+  fill: var(--lock-ink);
 }
 .wbadge.locked .wb-shackle {
-  stroke: #9a5b13;
+  stroke: var(--lock-ink);
 }
 .wbadge.locked.show .wb-pill {
-  fill: #fef3c7;
-  stroke: #d9a441;
+  fill: var(--amber-bg);
+  stroke: var(--amber-line);
 }
 .wbadge:not(.door):hover .wb-pill {
-  stroke: #2c4770;
+  stroke: var(--acc-ink);
 }
 /* touch screens have no hover: keep the lock visible */
 @media (hover: none) {
@@ -1088,18 +1222,18 @@ const collapsed = ref(false)
 .tag {
   padding: 2px 6px;
   border-radius: 6px;
-  background: #fef3c7;
-  color: #b45309;
+  background: var(--amber-bg);
+  color: var(--amber-ink);
   font-family: var(--font-mono);
   font-size: 10px;
 }
 .notice {
   margin: 4px 0;
   font-size: 11px;
-  color: #1a6b3c;
+  color: var(--ok-ink-2);
 }
 .error {
-  color: #b42318;
+  color: var(--danger-ink-2);
 }
 .types {
   margin: 6px 0;

@@ -127,12 +127,17 @@ function polySection(poly) {
 // Prism builder: section (u,v) -> origin + u*ex + v*ey, extruded `length` along ez.
 // Optional cut planes {point, normal} replace the start/end caps by projecting the cap
 // vertices along ez onto the plane (exact for planar cuts).
+// UVs (visual only, for surface maps in look.js; 1 unit = 1 inch): sides u = distance along ez,
+// v = distance around the section perimeter; caps (u, v) = section coordinates.
 // ---------------------------------------------------------------------------
 const tmp = new THREE.Vector3()
 function prism(groups, { origin, ex, ey, ez, length, startCut = null, endCut = null }) {
   const det = new THREE.Vector3().crossVectors(ex, ey).dot(ez)
   const flip = det < 0
   const pos = []
+  const uvs = []
+  const ezLen2 = ez.lengthSq()
+  const along = (p) => tmp.copy(p).sub(origin).dot(ez) / ezLen2
   const project = (p, cut) => {
     if (!cut) return p
     const denom = ez.dot(cut.normal)
@@ -140,9 +145,14 @@ function prism(groups, { origin, ex, ey, ez, length, startCut = null, endCut = n
     const t = tmp.copy(cut.point).sub(p).dot(cut.normal) / denom
     return p.addScaledVector(ez, t)
   }
-  const pushTri = (a, b, c) => {
-    if (flip) pos.push(a.x, a.y, a.z, c.x, c.y, c.z, b.x, b.y, b.z)
-    else pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+  const pushTri = (a, b, c, ta, tb, tc) => {
+    if (flip) {
+      pos.push(a.x, a.y, a.z, c.x, c.y, c.z, b.x, b.y, b.z)
+      uvs.push(ta[0], ta[1], tc[0], tc[1], tb[0], tb[1])
+    } else {
+      pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+      uvs.push(ta[0], ta[1], tb[0], tb[1], tc[0], tc[1])
+    }
   }
   for (const g of groups) {
     const flat = g.contours.flat()
@@ -154,26 +164,33 @@ function prism(groups, { origin, ex, ey, ez, length, startCut = null, endCut = n
       const a = flat[i], b = flat[j], c = flat[k]
       const ccw = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0
       if (ccw) {
-        pushTri(end[i], end[j], end[k])
-        pushTri(start[i], start[k], start[j])
+        pushTri(end[i], end[j], end[k], a, b, c)
+        pushTri(start[i], start[k], start[j], a, c, b)
       } else {
-        pushTri(end[i], end[k], end[j])
-        pushTri(start[i], start[j], start[k])
+        pushTri(end[i], end[k], end[j], a, c, b)
+        pushTri(start[i], start[j], start[k], a, b, c)
       }
     }
+    const sAlong = start.map(along)
+    const eAlong = end.map(along)
     let base = 0
     for (const c of g.contours) {
+      let per = 0 // perimeter distance, continuous around the contour (seam at its first vertex)
       for (let m = 0; m < c.length; m++) {
         const p = base + m
         const q = base + ((m + 1) % c.length)
-        pushTri(start[p], start[q], end[q])
-        pushTri(start[p], end[q], end[p])
+        const n2 = c[(m + 1) % c.length]
+        const per2 = per + Math.hypot(n2[0] - c[m][0], n2[1] - c[m][1])
+        pushTri(start[p], start[q], end[q], [sAlong[p], per], [sAlong[q], per2], [eAlong[q], per2])
+        pushTri(start[p], end[q], end[p], [sAlong[p], per], [eAlong[q], per2], [eAlong[p], per])
+        per = per2
       }
       base += c.length
     }
   }
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geo.computeVertexNormals()
   return geo
 }
@@ -183,18 +200,18 @@ function prism(groups, { origin, ex, ey, ez, length, startCut = null, endCut = n
 // ---------------------------------------------------------------------------
 function makeMaterials() {
   return {
-    aluminum: new THREE.MeshStandardMaterial({ color: 0xf1f2f0, metalness: 0.25, roughness: 0.5 }),
-    channel: new THREE.MeshStandardMaterial({ color: 0xe6e8e6, metalness: 0.25, roughness: 0.5 }),
-    roofSkin: new THREE.MeshStandardMaterial({ color: 0xf7f7f5, metalness: 0.1, roughness: 0.6 }),
-    roofFoam: new THREE.MeshStandardMaterial({ color: 0xe9e2c4, roughness: 0.9 }),
-    wood: new THREE.MeshStandardMaterial({ color: 0x9a6b3f, roughness: 0.8 }),
+    aluminum: new THREE.MeshStandardMaterial({ name: 'aluminum', color: 0xf1f2f0, metalness: 0.25, roughness: 0.5 }),
+    channel: new THREE.MeshStandardMaterial({ name: 'channel', color: 0xe6e8e6, metalness: 0.25, roughness: 0.5 }),
+    roofSkin: new THREE.MeshStandardMaterial({ name: 'roofSkin', color: 0xf7f7f5, metalness: 0.1, roughness: 0.6 }),
+    roofFoam: new THREE.MeshStandardMaterial({ name: 'roofFoam', color: 0xe9e2c4, roughness: 0.9 }),
+    wood: new THREE.MeshStandardMaterial({ name: 'wood', color: 0x9a6b3f, roughness: 0.8 }),
     glass: new THREE.MeshPhysicalMaterial({
-      color: 0xbfd9e6, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide,
+      name: 'glass', color: 0xbfd9e6, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide,
     }),
-    sash: new THREE.MeshStandardMaterial({ color: 0xdfe2e0, metalness: 0.25, roughness: 0.45 }),
-    solidPanel: new THREE.MeshStandardMaterial({ color: 0xf4f4f1, roughness: 0.7 }),
-    handle: new THREE.MeshStandardMaterial({ color: 0x3a3d40, metalness: 0.5, roughness: 0.4 }),
-    house: new THREE.MeshStandardMaterial({ color: 0xc9c4bb, roughness: 0.95 }),
+    sash: new THREE.MeshStandardMaterial({ name: 'sash', color: 0xdfe2e0, metalness: 0.25, roughness: 0.45 }),
+    solidPanel: new THREE.MeshStandardMaterial({ name: 'solidPanel', color: 0xf4f4f1, roughness: 0.7 }),
+    handle: new THREE.MeshStandardMaterial({ name: 'handle', color: 0x3a3d40, metalness: 0.5, roughness: 0.4 }),
+    house: new THREE.MeshStandardMaterial({ name: 'house', color: 0xc9c4bb, roughness: 0.95 }),
   }
 }
 
@@ -421,7 +438,7 @@ export function buildSunroom(layout, sections) {
   }
 
   // roof ----------------------------------------------------------------------------------------
-  if (layout.ok) group.add(buildRoof(layout, sections, mats, mesh, notes))
+  if (layout.ok) group.add(layout.house.style === 'studio' ? buildStudioRoof(layout, sections, mats, mesh, notes) : buildRoof(layout, sections, mats, mesh, notes))
   else notes.push('Roof is not built until every wall and corner is valid.')
 
   // house wall context (visual only)
@@ -654,6 +671,145 @@ function buildRoof(layout, sections, mats, mesh, notes) {
       origin: v3(wall.origin, wall.topLeft), ex: dir3(wall.inward), ey: UP, ez: dir3(wall.right), length: wall.length,
     }), mats.wood, `wedge-wall-${wall.index}`, { part: 'wedge' }))
   }
+  return rg
+}
+
+/**
+ * Studio roof (gable, ridge square to the house wall; layout.house.style 'studio'). VISUAL ONLY,
+ * like the lean-to roof: nothing here feeds the layout or the cut list. The supplier files have
+ * no Studio roof sections, sizes or overhangs, so each half is built the way the lean-to roof is
+ * (roof4.py rules and sections), with the ridge in place of the house wall:
+ *   - half frame: Y = horizontal distance from the side wall's exterior line toward the ridge,
+ *     Z = height, run = distance from the house wall along the ridge;
+ *   - panels from the eave (lean-to front overhang) to the ridge, cut plumb on the ridge line, laid
+ *     side by side from the house to the front gable overhang (lean-to side overhang);
+ *   - gutter on each eave, fascia on each front gable edge (cut plumb at the ridge), carried to the
+ *     roof slope like the lean-to edge members; a wood wedge on each level side wall;
+ *   - a stand-in ridge cap (no supplier section). No house flashing / back channel: none exists for
+ *     a Studio roof in the supplier files.
+ */
+function buildStudioRoof(layout, sections, mats, mesh, notes) {
+  const spec = layout.spec
+  const h = layout.house
+  const rg = new THREE.Group()
+  rg.name = 'roof'
+  const TAN = h.slope
+  const COS = 1 / Math.sqrt(1 + TAN * TAN)
+  const SIN = TAN * COS
+  const H_LOW = h.eaveHeight
+  const half = (h.amax - h.amin) / 2
+  const lip = spec.roofLip
+  const yLo = -spec.roofOverhangFront // eave overhang (lean-to front overhang, MODEL)
+  const runEnd = h.depth + spec.roofOverhangSide // front gable overhang (lean-to side overhang, MODEL)
+  const eout3 = dir3(h.eout)
+  const TAN0 = spec.roofSectionSlope
+  if (!Number.isFinite(TAN0)) throw new Error('spec.roofSectionSlope is missing: cannot place the roof edge members.')
+  const dA = Math.atan(TAN) - Math.atan(TAN0)
+  const cA = Math.cos(dA)
+  const sA = Math.sin(dA)
+  const fitShift = (corner0, corner) => [
+    corner[0] - (corner0[0] * cA - corner0[1] * sA),
+    corner[1] - (corner0[0] * sA + corner0[1] * cA),
+  ]
+  const zUnder = (y) => H_LOW + TAN * (y + lip)
+  const Pyz = (y, hh) => [y + hh * -SIN, zUnder(y) + hh * COS]
+  /** point where the line through p along the slope meets the ridge (plumb cut) */
+  const atRidge = (p) => [half, p[1] + (half - p[0]) * TAN]
+  const quad = (h0, h1) => {
+    const a = Pyz(yLo, h0)
+    const b = Pyz(yLo, h1)
+    return [a, b, atRidge(b), atRidge(a)]
+  }
+  const Lunder = (half - yLo) / COS
+  if (Lunder > spec.roofPanelMaxLength) notes.push(`Roof panel length ${Lunder.toFixed(2)}" exceeds the ${spec.roofPanelMaxLength}" maximum.`)
+  const lowShift = fitShift([yLo, TAN0 * (yLo + lip)], [yLo, TAN * (yLo + lip)])
+  const ridgePt = { x: h.origin.x + h.ea.x * h.ridgeAlong, y: h.origin.y + h.ea.y * h.ridgeAlong }
+
+  // panel joints along the run (house -> front gable overhang)
+  const runs = []
+  for (let x = 0; runEnd - x > 1e-6;) {
+    const w = Math.min(spec.roofPanelWidth, runEnd - x)
+    runs.push([x, w])
+    x += w
+  }
+  const lastW = runs[runs.length - 1][1]
+  if (runs.length > 1 && lastW < spec.roofPanelMinWidth) notes.push(`Last roof panel is ${lastW.toFixed(3)}" wide (minimum ${spec.roofPanelMinWidth}").`)
+
+  for (const side of ['left', 'right']) {
+    const sgn = side === 'left' ? 1 : -1 // +ea from the left side wall toward the ridge
+    const aSide = side === 'left' ? h.amin : h.amax
+    const towardRidge = { x: h.ea.x * sgn, y: h.ea.y * sgn }
+    const tr3 = dir3(towardRidge)
+    // half frame (run, Y, Z) -> world
+    const P = (run, Y, Z) => v3({ x: h.origin.x + h.ea.x * (aSide + sgn * Y) + h.eout.x * run, y: h.origin.y + h.ea.y * (aSide + sgn * Y) + h.eout.y * run }, Z)
+    const t2w = tr3.clone().multiplyScalar(COS).addScaledVector(UP, SIN) // up the slope
+    const n2w = tr3.clone().multiplyScalar(-SIN).addScaledVector(UP, COS) // roof normal
+    const exFit = tr3.clone().multiplyScalar(cA).addScaledVector(UP, sA)
+    const eyFit = tr3.clone().multiplyScalar(-sA).addScaledVector(UP, cA)
+    const ridgePlane = { point: v3(ridgePt, 0), normal: tr3 }
+
+    // panels
+    const slab = (poly, x, w, mat, name, userData) =>
+      rg.add(mesh(prism(polySection(poly), { origin: P(x, 0, 0), ex: tr3, ey: UP, ez: eout3, length: w }), mat, name, userData))
+    runs.forEach(([x, w], j) => {
+      const i = j + 1
+      const ud = (layer) => ({ part: 'roof-panel', component: `roof-${side}-p${i}`, roofPanel: i, roofSide: side, layer })
+      slab(quad(0, spec.roofSkin), x, w, mats.roofSkin, `roof-${side}-p${i}-skin-bottom`, ud('skin-bottom'))
+      slab(quad(spec.roofSkin, spec.roofPanelThickness - spec.roofSkin), x, w, mats.roofFoam, `roof-${side}-p${i}-foam`, ud('foam'))
+      slab(quad(spec.roofPanelThickness - spec.roofSkin, spec.roofPanelThickness), x, w, mats.roofSkin, `roof-${side}-p${i}-skin-top`, ud('skin-top'))
+    })
+    // stand-in seams at interior joints, stopping short of both ends as on the lean-to
+    const sm = spec.roofSeam
+    const along = (p, d) => [p[0] + COS * d, p[1] + SIN * d]
+    runs.slice(1).forEach(([sx], j) => {
+      const a = along(Pyz(yLo, spec.roofPanelThickness), sm.cutLow)
+      const b = [a[0] - SIN * sm.height, a[1] + COS * sm.height]
+      const L = Lunder - sm.cutLow - sm.cutHigh
+      slab([a, b, along(b, L), along(a, L)], sx - sm.thickness / 2, sm.thickness, mats.aluminum, 'roof-seam', {
+        part: 'roof-seam', component: `roof-${side}-seam-${j + 1}`, seamAfter: j + 1, roofSide: side,
+      })
+    })
+
+    // gutter on the eave (lean-to gutter section, carried to this slope)
+    rg.add(mesh(prism(section('roofGutter', sections.roofGutter.loops), {
+      origin: P(0, lowShift[0], H_LOW + lowShift[1]), ex: exFit, ey: eyFit, ez: eout3, length: runEnd,
+    }), mats.aluminum, `gutter-${side}`, { part: 'GF50', roofSide: side }))
+
+    // fascia on the front gable edge, from the eave up to the ridge, cut plumb there
+    const fas = sections.roofFasciaLeft
+    const origin = P(runEnd, lowShift[0], H_LOW + lowShift[1]).addScaledVector(t2w, fas.tOffset)
+    rg.add(mesh(prism(section('roofFasciaLeft', fas.loops, false), {
+      origin, ex: eout3.clone().negate(), ey: n2w, ez: t2w, length: (half + 4 - yLo) / COS, endCut: ridgePlane,
+    }), mats.aluminum, `fascia-front-${side}`, { part: 'A66048', roofSide: side }))
+  }
+
+  // stand-in ridge cap over the panel tops (no supplier section): visual only
+  {
+    const top = Pyz(yLo, spec.roofPanelThickness)
+    const zTop = atRidge(top)[1]
+    const w = 6
+    const c = 0.1
+    const poly = [[-w, zTop - w * TAN], [0, zTop], [w, zTop - w * TAN], [w, zTop - w * TAN + c], [0, zTop + c], [-w, zTop - w * TAN + c]]
+    rg.add(mesh(prism(polySection(poly), { origin: v3(ridgePt, 0), ex: dir3(h.ea), ey: UP, ez: eout3, length: runEnd }),
+      mats.aluminum, 'ridge-cap', { part: 'ridge-cap', visual: true }))
+  }
+
+  // wood wedge on each level wall the roof slopes across (the side walls), as roof4.py on the
+  // lean-to's level front wall: the roof rises inward over the channel depth
+  for (const wall of layout.walls) {
+    if (!wall.buildable || Math.abs(wall.slope) > 1e-9) continue
+    const across = wall.inward.x * h.ea.x + wall.inward.y * h.ea.y // +1 / -1 for a side wall
+    if (Math.abs(across) < 0.999) continue
+    const a = (wall.origin.x - h.origin.x) * h.ea.x + (wall.origin.y - h.origin.y) * h.ea.y
+    if (Math.sign(across) !== Math.sign(h.ridgeAlong - a)) continue // must face the ridge
+    const dIn = spec.channelInnerDepth
+    const poly = [[0, 0], [dIn, 0], [dIn, TAN * (dIn + spec.roofLip)], [0, TAN * spec.roofLip]]
+    rg.add(mesh(prism(polySection(poly), {
+      origin: v3(wall.origin, wall.topLeft), ex: dir3(wall.inward), ey: UP, ez: dir3(wall.right), length: wall.length,
+    }), mats.wood, `wedge-wall-${wall.index}`, { part: 'wedge' }))
+  }
+
+  notes.push('Studio roof (visual only): built from the lean-to roof sections and rules with the ridge in place of the house wall; overhangs are the lean-to model values (eave 24", front gable 16"). The ridge cap is a stand-in: the supplier files have no Studio ridge, house flashing or roof sizes.')
   return rg
 }
 

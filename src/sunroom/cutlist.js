@@ -50,8 +50,14 @@ import { ASSUMED_SASH_STOPS, computeGlassStops, GLASS_STOP_PART } from './glassS
  *                  line joined as a panel joint, no post; channels cut square at the joint; rows
  *                  on those walls name S180-n in Assumption. Rooms without a 180° joint give the
  *                  same rows as v4 (before v5 such rooms were refused, nothing was listed).
+ *   6  2026-12-07  + Studio roof (plan.roof.style 'studio', spec studio, decision 2026-12-07):
+ *                  wall heights follow the gable (side walls level, front rising to the ridge),
+ *                  the peak is a straight panel joint; every row of a Studio room names ST-1 (and
+ *                  ST-2 while the default heights are used), rows on the walls meeting at the peak
+ *                  also ST-3. The members and their cut rules are the same as v5. Lean-to rooms give
+ *                  the same rows as v5 (before v6 a Studio room did not exist).
  */
-export const CUTLIST_RULES_VERSION = 5
+export const CUTLIST_RULES_VERSION = 6
 
 /** Part id of the 45° corner's inside clip: the supplier drawing gives it no die number. */
 export const CLIP45_PART = 'Clip45'
@@ -264,6 +270,18 @@ export function computeCutList(layout, sections) {
   /** Assumption cell text for the given S180 ids. */
   const assumed180 = (ids) =>
     `Assumed ${ids.map((id) => `${id} (${sj.assumptions.find((a) => a.id === id)?.topic ?? 'see notes'})`).join(', ')}: straight (180°) joint values not given by the supplier; see notes.`
+  // Studio roof on assumed values (spec.studio): the register once per sheet; ST ids per row.
+  const st = layout.studio?.assumed ? spec.studio : null
+  if (st) {
+    for (const a of st.assumptions) {
+      if (a.id === 'ST-2' && !layout.studio.ids.includes('ST-2')) continue // heights entered: not used
+      if (a.id === 'ST-3' && !layout.studio.peakJoints.length) continue // no peak joint in this room
+      notes.push(`ASSUMED ${a.id} (${a.topic}; decided ${st.decided}, review with the supplier): ${a.text}`)
+    }
+  }
+  /** Assumption cell text for the given ST ids. */
+  const assumedST = (ids) =>
+    `Assumed ${ids.map((id) => `${id} (${st.assumptions.find((a) => a.id === id)?.topic ?? 'see notes'})`).join(', ')}: Studio roof values not given by the supplier; see notes.`
 
   /** End plane of a wall at a corner (mitre through the outside corner) or the house line. */
   function endPlane(wall, which) {
@@ -326,6 +344,11 @@ export function computeCutList(layout, sections) {
         const atJoint = (straightLeft && member.start === leftCut) || (straightRight && member.end === rightCut)
         const ids = ['S180-1', ...(jointVerticals.has(row.meshKey) ? ['S180-2'] : []), ...(atJoint ? ['S180-3'] : [])]
         extra = { assumption: joinAssumptions(extra.assumption ?? row.assumption, assumed180(ids)) }
+      }
+      if (st) {
+        // every row of a Studio room (ST-1, ST-2); walls at the peak joint: opening widths (ST-3)
+        const ids = [...layout.studio.ids, ...(wall.leftEnd.peakJoint || wall.rightEnd.peakJoint ? ['ST-3'] : [])]
+        extra = { assumption: joinAssumptions(extra.assumption ?? row.assumption, assumedST(ids)) }
       }
       rows.push({
         wall: wall.index,
@@ -470,7 +493,9 @@ export function computeCutList(layout, sections) {
     const provisionalNote = c.provisional ? provisional.find((pv) => pv.vertex === c.vertex)?.message ?? 'Provisional corner.' : undefined
     for (const [part, partName, mesh, loops, code] of pieces) {
       // assumed 45° corner: skin A45-1 + A45-4; the clip also A45-2 (no die number)
-      const assumption = provisionalNote ?? (c.assumed ? assumed45(part === CLIP45_PART ? ['A45-1', 'A45-2', 'A45-4'] : ['A45-1', 'A45-4']) : undefined)
+      const assumption45 = provisionalNote ?? (c.assumed ? assumed45(part === CLIP45_PART ? ['A45-1', 'A45-2', 'A45-4'] : ['A45-1', 'A45-4']) : undefined)
+      // Studio room: the post height follows the Studio heights (ST-1, ST-2)
+      const assumption = st ? joinAssumptions(assumption45, assumedST(layout.studio.ids)) : assumption45
       const cut = memberCut({
         origin: flat(c.point, Z0), t: UP, ex: flat(wb.right), ey: flat(wb.inward), loops, mirrorU: false,
         depthAxis: flat(wb.inward), hAxis: flat(wb.right), vertical: true, start: null, end: null, length: top - Z0,

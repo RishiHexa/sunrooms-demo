@@ -75,6 +75,22 @@ Two walls in line (for example after splitting a wall) used to be refused, and b
 - **What did not change:** rooms without a 180° joint give the same layout and cut-list rows as v4 (checked in `straightJoint.test.js`).
 - **To review:** if John confirms, set `status: 'confirmed'` and bump `CUTLIST_RULES_VERSION`. Any other status refuses 180° joints again, as before v5.
 
+## Decision 2026-12-07: Studio roof built on assumed values (cut list rules v6)
+
+The three "225Studio" drawings show a new room style. The front wall peaks in the middle, the side walls are level, and the roof is a gable whose ridge runs out from the house wall. M40294 is a 225 room, 192" × 144", with a 96" eave, a 120" peak and a 14° pitch (3/12). M40467 is a 3125 room, 136" × 168", with 45° front corners. The supplier has given no 4-Season Studio data: no rules, no heights, no peak member, no ridge or roof sections. The user decided to build it on the 4-Season profiles and panel rules, using the assumed values below. Studio rooms can be exported, and every dependent row is flagged. The plan stores the style as `plan.roof = { style: 'studio', eave, pitch }`. Lean-to plans have no `roof` key, so they are unchanged. In `spec4season.js`, `studio.status` is `'assumed'`.
+
+| Id | Topic | Value assumed |
+|---|---|---|
+| ST-1 | Roof shape | Gable roof. The ridge runs square to the house wall and is centred on the room width. The side walls are level at the eave height; the other walls rise toward the ridge at the pitch. Built with the 4-Season profiles. |
+| ST-2 | Default heights | 96" eave, 3" per foot pitch, from M40294. Used only while the plan stores no eave height or pitch of its own. |
+| ST-3 | Peak joint | A straight panel joint on the ridge (S180-1..3), with no post. Both drawings show a narrow peak member, 4 1/2" on M40467 and 3 1/2" on M40294, but neither gives a part number. |
+
+- **Rows flagged:** every row of a Studio room names ST-1, and also ST-2 while the default heights are used. Rows on the two walls that meet at the peak also name ST-3, along with their S180 ids. The Notes sheet lists the assumptions that apply.
+- **Peak placement:** a wall's top is one straight rake, so a wall crossing the ridge is an error. Choosing Studio splits the front wall at the ridge. If the room is resized later, "Put the peak joint on the ridge" moves the existing joint (`src/sunroom/studio.js`).
+- **3D roof:** visual only and not in the cut list, like the lean-to roof. It uses the lean-to roof sections and overhangs, mirrored about the ridge. The ridge cap is a stand-in. There is no house flashing.
+- **What did not change:** the layout, cut list, glass stops and 3D model of lean-to rooms are identical to v5. This was checked by comparing the full output of 8 lean-to rooms before and after the change. The only difference is the rules version number.
+- **To review:** if John confirms, set `status: 'confirmed'` and bump `CUTLIST_RULES_VERSION`. Any other status refuses Studio rooms, and lean-to rooms are not affected.
+
 ## Open items with the supplier
 
 1. **Assumed:** do slider and casement main openings get frame glass stops? gs4.py has no sashes. These rows are marked "assumed" in the cut list and the export.
@@ -84,3 +100,9 @@ Two walls in line (for example after splitting a wall) used to be refused, and b
    - how the bottom and top channels finish at a 45° corner. We assumed a mitre on the bisector (67.5° saw angle), as at 90° corners;
    - whether the skin and clip run full height, cut flat at the lower top seat line, like the 90° post.
 3. **Straight (180°) joint between two walls in line:** is it built as an ordinary panel joint (P = 1.5" between the openings, centred on the line where the walls meet, female to male, no post)? Do the bottom and top channels run through as one piece, or are they butted? Built on S180-1..3 until he answers.
+4. **Studio room in the 4-Season system (built on ST-1..3 until he answers):**
+   - Is a Studio (gable) room available with the 4-Season profiles, or only in the 225 / 3125 series?
+   - What is the member at the peak of the front wall: part or die number, width, and the panel allowance either side? The drawings show 4 1/2" (M40467) and 3 1/2" (M40294).
+   - Which eave heights and pitches are standard, and what are the limits? Is the ridge always centred?
+   - What are the roof parts: ridge beam or cap, the flashing where the roof meets the house, the panel direction and length, and the eave and gable overhangs?
+   - How are the raked top channels and receivers finished at the peak? Is a plumb cut on each half, butted, correct?

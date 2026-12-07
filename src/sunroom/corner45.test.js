@@ -158,7 +158,7 @@ describe('cut list and 3D with 45° corners', () => {
   const cl = computeCutList(lay, SECTIONS_4SEASON)
 
   it('assumed: exportable, with the full assumption register in the notes', () => {
-    expect(cl.rulesVersion).toBe(5)
+    expect(cl.rulesVersion).toBe(6)
     expect(cl.ok).toBe(true)
     expect(cl.blocked).toBeNull()
     expect(cl.rows.length).toBeGreaterThan(0)
@@ -249,7 +249,7 @@ describe('status provisional (v3 behaviour, the revert path)', () => {
   const assumedCl = computeCutList(computeLayout(studio(), S), SECTIONS_4SEASON)
 
   it('is listed for review but blocked for production', () => {
-    expect(cl.rulesVersion).toBe(5)
+    expect(cl.rulesVersion).toBe(6)
     expect(cl.ok).toBe(false)
     expect(cl.blocked).toMatch(/^Not for production/)
     expect(cl.rows.length).toBeGreaterThan(0)

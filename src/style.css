@@ -30,6 +30,186 @@
   color: var(--text);
 }
 
+/* ---- colour tokens used by the component styles --------------------------------------------------
+ * Light values are the exact colours the components used before dark mode existed; the dark column
+ * only ever applies under :root[data-theme='dark'] (see useTheme.js). Visual only: no calculation,
+ * dimension, price or BOM reads any of these. */
+:root {
+  --brand-ink: #2b4c6f; /* brand blue as text / outline on a surface (the fill stays --brand) */
+  --brand-tint: rgba(43, 76, 111, 0.05);
+  --focus-border: #6f8db8;
+  --focus-ring: rgba(43, 76, 111, 0.12);
+  --panel-bg: rgba(255, 255, 255, 0.95);
+  --panel-border: rgba(0, 0, 0, 0.1);
+  --surface: #fff;
+  --surface-2: #f9fafb;
+  --surface-3: #fafbfc;
+  --key-bg: #f6f7f9;
+  --hover-bg: #e9ecef;
+  --tg-off: #d5d9df;
+  --tg-off-hover: #a9b3c2;
+  --paper: #fbfcfd;
+  --paper-dot: #dfe3e8;
+  --acc-fill: #2c4770;
+  --acc-ink: #2c4770;
+  --acc-soft: #e8eef6;
+  --acc-mid: #9fb4d0;
+  --info-bg: #f0f4f8;
+  --info-border: #d5dfe9;
+  --wall-fill: #f3f5f8;
+  --frame-fill: #c3cad3;
+  --glass-fill: #dcebf7;
+  --door-fill: #e8e1d4;
+  --solid-fill: #d5d9de;
+  --row-hover: #c9def3;
+  --rail-fill: #8c96a3;
+  --sel-fill: #f7d77a;
+  --sel-line: #c08a00;
+  --sel-ink: #5b4300;
+  --amber-bg: #fef3c7;
+  --amber-ink: #b45309;
+  --amber-line: #d9a441;
+  --note-bg: #fffbeb;
+  --note-border: #fde68a;
+  --assumed-bg: #fff1c2;
+  --assumed-ink: #7a5200;
+  --row-active: #fff6db;
+  --lock-ink: #9a5b13;
+  --why-ink: #9a6700;
+  --rail-custom: #d9822b;
+  --danger-bg: #fef2f2;
+  --danger-bg-2: #fdecec;
+  --danger-bg-3: rgba(253, 236, 236, 0.95);
+  --danger-border: #fecaca;
+  --danger-border-2: #fca5a5;
+  --danger-border-3: #e3a3a3;
+  --danger-border-4: #fee2e2;
+  --danger-bar: #dc2626;
+  --danger-ink: #b91c1c;
+  --danger-ink-2: #b42318;
+  --danger-ink-3: #c62828;
+  --danger-ink-4: #b71c1c;
+  --danger-ink-5: #a12626;
+  --ok-bar: #16a34a;
+  --ok-ink: #15803d;
+  --ok-ink-2: #1a6b3c;
+  --ink-0: #1f2328;
+  --ink-1: #333;
+  --ink-2: #33404f;
+  --ink-3: #5b6472;
+  --ink-4: #8a93a0;
+  --line-1: #111;
+  --line-2: #9aa3ad;
+  --line-3: #9aa1ab;
+  --line-4: #7d8794;
+  --line-5: #8a8f97;
+  --line-6: #cfd3d9;
+  --line-grid: #eef0f3;
+  --line-key: #c9d1dc;
+  --border-strong: #d1d5db;
+  --veil-85: rgba(255, 255, 255, 0.85);
+  --veil-92: rgba(255, 255, 255, 0.92);
+  --veil-95: rgba(255, 255, 255, 0.95);
+  --veil-house: rgba(238, 240, 243, 0.92);
+  --brand-tint-06: rgba(43, 76, 111, 0.06);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --brand: #3a64a0;
+  --brand-hover: #4a76b6;
+  --brand-ink: #8fb3e6;
+  --brand-tint: rgba(143, 179, 230, 0.12);
+  --header: #1b2838;
+  --border: #2a313b;
+  --border-soft: #212831;
+  --text: #e5e9ef;
+  --text-2: #b4bcc8;
+  --text-muted: #94a0af;
+  --text-faint: #7b8696;
+  --bg: #0f1318;
+  --canvas-btn: rgba(40, 48, 60, 0.88);
+  --canvas-btn-hover: rgba(58, 69, 85, 0.96);
+  --q-shadow: 0 1px 5px rgba(0, 0, 0, 0.5), 0 2px 2px rgba(0, 0, 0, 0.35), 0 3px 1px -2px rgba(0, 0, 0, 0.3);
+  --panel-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  --focus-border: #6f8db8;
+  --focus-ring: rgba(143, 179, 230, 0.25);
+  --panel-bg: rgba(24, 29, 36, 0.95);
+  --panel-border: rgba(255, 255, 255, 0.09);
+  --surface: #181d24;
+  --surface-2: #141920;
+  --surface-3: #171c23;
+  --key-bg: #232a33;
+  --hover-bg: #2b333d;
+  --tg-off: #3a424d;
+  --tg-off-hover: #4c5663;
+  --paper: #12171d;
+  --paper-dot: #252c35;
+  --acc-fill: #3a64a0;
+  --acc-ink: #8fb3e6;
+  --acc-soft: #22344d;
+  --acc-mid: #3d5a85;
+  --info-bg: #1c2735;
+  --info-border: #2c3b4f;
+  --wall-fill: #1c222a;
+  --frame-fill: #3b4552;
+  --glass-fill: #294560;
+  --door-fill: #4a4234;
+  --solid-fill: #38414c;
+  --row-hover: #35557a;
+  --rail-fill: #6d7886;
+  --sel-fill: #8a6d1f;
+  --sel-line: #e0a800;
+  --sel-ink: #ffefb8;
+  --amber-bg: #3a2f10;
+  --amber-ink: #f0b25a;
+  --amber-line: #8a6a2a;
+  --note-bg: #2e2610;
+  --note-border: #5c4a1a;
+  --assumed-bg: #4a3a10;
+  --assumed-ink: #f5cf7a;
+  --row-active: #2e2812;
+  --lock-ink: #e0a15a;
+  --why-ink: #e3b341;
+  --rail-custom: #e0913a;
+  --danger-bg: #2d1a1c;
+  --danger-bg-2: #321c1e;
+  --danger-bg-3: rgba(50, 28, 30, 0.95);
+  --danger-border: #6b2a2f;
+  --danger-border-2: #8a3a40;
+  --danger-border-3: #7a3b3f;
+  --danger-border-4: #4a2427;
+  --danger-bar: #f87171;
+  --danger-ink: #fca5a5;
+  --danger-ink-2: #f58a80;
+  --danger-ink-3: #ff8a80;
+  --danger-ink-4: #ff9a94;
+  --danger-ink-5: #f5a3a3;
+  --ok-bar: #4ade80;
+  --ok-ink: #6ee7a1;
+  --ok-ink-2: #6ee7a1;
+  --ink-0: #e6eaf0;
+  --ink-1: #cdd3dc;
+  --ink-2: #c9d1dc;
+  --ink-3: #a3adbb;
+  --ink-4: #7f8a99;
+  --line-1: #e5e9ef;
+  --line-2: #5b6572;
+  --line-3: #5f6873;
+  --line-4: #6b7684;
+  --line-5: #6a727d;
+  --line-6: #3a424c;
+  --line-grid: #1d232b;
+  --line-key: #3d4651;
+  --border-strong: #3a424d;
+  --veil-85: rgba(24, 29, 36, 0.85);
+  --veil-92: rgba(24, 29, 36, 0.92);
+  --veil-95: rgba(24, 29, 36, 0.95);
+  --veil-house: rgba(36, 43, 52, 0.92);
+  --brand-tint-06: rgba(143, 179, 230, 0.12);
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -185,9 +365,9 @@ button {
 
 /* ---- floating side panel ---------------------------------------------------------------------- */
 .dv-panel {
-  background: rgba(255, 255, 255, 0.95);
+  background: var(--panel-bg);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(0, 0, 0, 0.1);
+  border: 1px solid var(--panel-border);
   border-radius: 12px;
   box-shadow: var(--panel-shadow);
 }
@@ -219,10 +399,10 @@ button {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border: 1px solid var(--brand);
+  border: 1px solid var(--brand-ink);
   border-radius: 6px;
-  background: #fff;
-  color: var(--brand);
+  background: var(--surface);
+  color: var(--brand-ink);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
@@ -233,7 +413,7 @@ button {
   font-size: 14px;
 }
 .dv-act:hover:not(:disabled) {
-  background: rgba(43, 76, 111, 0.05);
+  background: var(--brand-tint);
 }
 .dv-act.on,
 .dv-act.on:hover:not(:disabled) {
@@ -242,7 +422,7 @@ button {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 .dv-act:disabled {
-  background: #f9fafb;
+  background: var(--surface-2);
   border-color: var(--border);
   color: var(--text-faint);
   cursor: not-allowed;
@@ -301,12 +481,12 @@ button {
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .dv-stepper:focus-within {
-  border-color: #6f8db8;
-  box-shadow: 0 0 0 3px rgba(43, 76, 111, 0.12);
+  border-color: var(--focus-border);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 .dv-stepper > button {
   flex: 0 0 auto;
@@ -345,7 +525,7 @@ button {
   height: 32px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: 11px;
@@ -353,14 +533,14 @@ button {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .dv-input:hover:not(:disabled):not(:focus) {
-  border-color: #d1d5db;
+  border-color: var(--border-strong);
 }
 .dv-input:focus {
   outline: none;
-  border-color: #6f8db8;
-  box-shadow: 0 0 0 3px rgba(43, 76, 111, 0.12);
+  border-color: var(--focus-border);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 .dv-input:disabled {
-  background: #f9fafb;
+  background: var(--surface-2);
   color: var(--text-faint);
 }

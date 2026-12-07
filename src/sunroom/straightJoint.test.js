@@ -94,9 +94,9 @@ describe('3D and cut list', () => {
     expect(bad).toBe(0)
   })
 
-  it('exportable, rules v5, assumption register in the notes, no corner post rows for the joint', () => {
+  it('exportable, rules v6, assumption register in the notes, no corner post rows for the joint', () => {
     expect(cl.ok).toBe(true)
-    expect(cl.rulesVersion).toBe(5)
+    expect(cl.rulesVersion).toBe(6)
     expect(cl.notes.filter((n) => /^ASSUMED S180-/.test(n))).toHaveLength(3)
     expect(cl.rows.filter((r) => r.corner === lay.straightJoints[0].vertex)).toHaveLength(0)
   })

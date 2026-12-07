@@ -7,7 +7,9 @@ import { useFloorPlan } from './floorplan/useFloorPlan.js'
 import { useSunroom } from './sunroom/useSunroom.js'
 import { setPanelCount } from './floorplan/geometry.js'
 import { useIsPhone } from './useMedia.js'
+import { useTheme } from './useTheme.js'
 
+const { isDark, toggleTheme } = useTheme()
 const { plan, unit, commit } = useFloorPlan()
 const { layout } = useSunroom()
 
@@ -38,6 +40,15 @@ function onCount(wallIndex, count) {
     <header class="header">
       <span class="logo material-icons" aria-hidden="true">home</span>
       <span class="brand">Sunroom Configurator</span>
+      <button
+        class="theme-btn"
+        type="button"
+        :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+        :title="isDark ? 'Light mode' : 'Dark mode'"
+        @click="toggleTheme"
+      >
+        <span class="material-icons" aria-hidden="true">{{ isDark ? 'light_mode' : 'dark_mode' }}</span>
+      </button>
       <button
         v-if="isPhone"
         class="summary-btn"
@@ -124,9 +135,32 @@ function onCount(wallIndex, count) {
   z-index: 7;
 }
 
+.theme-btn {
+  margin-left: auto; /* pushes itself (and the phone Summary button after it) to the right edge */
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font-size: 20px;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.theme-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+.theme-btn:focus-visible {
+  outline: 2px solid #7fa3d6;
+  outline-offset: 1px;
+}
+
 /* ---- phone ---- */
 .summary-btn {
-  margin-left: auto;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;

@@ -3,7 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { buildSunroom, disposeGroup } from '../sunroom/build3d.js'
+import { DEFAULT_LOOK, FRAME_FINISHES, ROOF_FINISHES, applyFinish, dressGround, dressModel, normalizeLook } from '../sunroom/look.js'
 import { computeCutList } from '../sunroom/cutlist.js'
 import { buildCutListWorkbook } from '../sunroom/cutlistExport.js'
 import PartsList from './PartsList.vue'
@@ -65,6 +71,8 @@ function applyDrill(next) {
 
 const root = ref(null)
 let renderer, labelRenderer, scene, camera, controls, sun, ground, model, dims, picks, resizeObserver, frame
+let envMap, composer, gtaoPass
+const GROUND_DIAMETER = 6000
 let fitted = false
 
 function init() {
@@ -74,7 +82,7 @@ function init() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.25
+  renderer.toneMappingExposure = 0.85
   root.value.appendChild(renderer.domElement)
 
   // HTML labels (wall dimensions) projected from 3D; only the labels take pointer events
@@ -96,19 +104,29 @@ function init() {
   controls.minDistance = 20
   controls.maxDistance = 3000
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xc8c0b0, 1.6))
-  sun = new THREE.DirectionalLight(0xfff8ee, 2.2)
+  // image-based light: gives the painted aluminium and the glass something to reflect
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+  pmrem.dispose()
+  scene.environment = envMap
+  scene.environmentIntensity = 0.3
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b0a0, 0.6))
+  sun = new THREE.DirectionalLight(0xfff4e6, 2.6)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.0005
   sun.shadow.normalBias = 0.5
   scene.add(sun, sun.target)
 
-  ground = new THREE.Mesh(new THREE.CircleGeometry(3000, 64), new THREE.MeshStandardMaterial({ color: 0xcfd3cc, roughness: 1 }))
+  ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_DIAMETER / 2, 64), new THREE.MeshStandardMaterial({ color: 0xcfd3cc, roughness: 1 }))
   ground.rotation.x = -Math.PI / 2
   ground.position.y = -0.05
   ground.receiveShadow = true
+  dressGround(ground, GROUND_DIAMETER)
   scene.add(ground)
+
+  initComposer()
 
   const el = renderer.domElement
   el.addEventListener('pointerdown', onPointerDown)
@@ -132,6 +150,7 @@ function resize() {
   const h = root.value.clientHeight
   if (!w || !h) return
   renderer.setSize(w, h)
+  composer?.setSize(w, h)
   labelRenderer.setSize(w, h)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
@@ -147,8 +166,46 @@ function loop(now = performance.now()) {
   stepSlides(dt)
   stepFlight(now)
   controls.update()
-  renderer.render(scene, camera)
+  if (look.value.ao && composer) composer.render(dt)
+  else renderer.render(scene, camera)
   labelRenderer.render(scene, camera)
+}
+
+/**
+ * Screen-space ambient occlusion (GTAO) between members, roof and house; visual only. Scene units
+ * are inches, so the AO radius is in inches. Transparent meshes (glass, ghosted / tint overlays)
+ * and depth-only pick surfaces are left out of the AO depth / normal pass so they cast no
+ * occlusion; dimension lines are already left out by GTAOPass.
+ */
+function initComposer() {
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
+  composer = new EffectComposer(renderer, target)
+  composer.setPixelRatio(renderer.getPixelRatio())
+  composer.addPass(new RenderPass(scene, camera))
+  gtaoPass = new GTAOPass(scene, camera, 1, 1)
+  gtaoPass.updateGtaoMaterial({ radius: 10, distanceExponent: 1.5, thickness: 4, scale: 1, samples: 16 })
+  gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 })
+  gtaoPass.blendIntensity = 1
+  // GTAOPass hides points / lines for its G-buffer pass; also hide meshes that should not occlude.
+  // (_overrideVisibility is GTAOPass internals — if a three upgrade drops it, AO still works, only
+  // the glass then occludes too.)
+  if (typeof gtaoPass._overrideVisibility === 'function') {
+    const base = gtaoPass._overrideVisibility.bind(gtaoPass)
+    gtaoPass._overrideVisibility = function () {
+      base()
+      const cache = this._visibilityCache
+      this.scene.traverse((o) => {
+        if (!o.isMesh || !o.visible) return
+        const m = o.material
+        if (m.transparent || m.colorWrite === false) {
+          o.visible = false
+          cache.push(o)
+        }
+      })
+    }
+  }
+  composer.addPass(gtaoPass)
+  composer.addPass(new OutputPass())
 }
 
 // ---------------------------------------------------------------------------
@@ -773,14 +830,19 @@ const PART_NAMES = [
   [/^back-channel$/, 'Roof back channel'],
   [/^fascia-left$/, 'Fascia (left)'],
   [/^fascia-right$/, 'Fascia (right)'],
+  [/^gutter-(left|right)$/, 'Gutter'],
+  [/^fascia-front-left$/, 'Front fascia (left)'],
+  [/^fascia-front-right$/, 'Front fascia (right)'],
+  [/^ridge-cap$/, 'Ridge cap (visual stand-in)'],
   [/^wedge-wall-\d+$/, 'Wood wedge'],
 ]
 function describe(mesh) {
   const u = mesh.userData
   const group = topGroupOf(mesh)
   let title = PART_NAMES.find(([re]) => re.test(mesh.name))?.[1] ?? mesh.name
-  if (u.roofPanel) title = `Roof panel ${u.roofPanel}`
-  else if (u.seamAfter) title = `Roof seam ${u.seamAfter}`
+  const half = u.roofSide ? ` (${u.roofSide} half)` : ''
+  if (u.roofPanel) title = `Roof panel ${u.roofPanel}${half}`
+  else if (u.seamAfter) title = `Roof seam ${u.seamAfter}${half}`
   const where = []
   const wm = /^wall-(\d+)$/.exec(group)
   if (wm) where.push(`Wall ${Number(wm[1]) + 1}`)
@@ -836,7 +898,10 @@ function onPeel(e) {
 }
 function toggleLayersPanel() {
   showLayers.value = !showLayers.value
-  if (showLayers.value) showParts.value = false
+  if (showLayers.value) {
+    showParts.value = false
+    showLook.value = false
+  }
 }
 
 /** Mesh / ground visibility from the layer toggles, or the isolated component alone. */
@@ -874,9 +939,55 @@ function toggleDims() {
 }
 function toggleParts() {
   showParts.value = !showParts.value
-  if (showParts.value) showLayers.value = false
+  if (showParts.value) {
+    showLayers.value = false
+    showLook.value = false
+  }
   if (showParts.value && isPhone.value) dimsOpen.value = false
 }
+
+// ---------------------------------------------------------------------------
+// Look (sunroom/look.js): finish colour preview + ambient occlusion. A viewer preference only —
+// not part of the plan, the estimate, the parts list or pricing. Remembered per browser.
+// ---------------------------------------------------------------------------
+const LOOK_KEY = 'sunroom3d.look'
+function loadLook() {
+  try {
+    const raw = localStorage.getItem(LOOK_KEY)
+    if (raw) return normalizeLook(JSON.parse(raw))
+  } catch {
+    // unreadable / blocked storage: defaults
+  }
+  return normalizeLook({ ...DEFAULT_LOOK, ao: !isPhone.value }) // AO is costly on phones
+}
+const look = ref(loadLook())
+const showLook = ref(false)
+const frameFinishes = FRAME_FINISHES
+const roofFinishes = ROOF_FINISHES
+const swatch = (c) => '#' + c.toString(16).padStart(6, '0')
+function setLook(patch) {
+  look.value = { ...look.value, ...patch }
+}
+function toggleLookPanel() {
+  showLook.value = !showLook.value
+  if (showLook.value) {
+    showLayers.value = false
+    showParts.value = false
+  }
+}
+watch(look, (v, old) => {
+  try {
+    localStorage.setItem(LOOK_KEY, JSON.stringify(v))
+  } catch {
+    // storage full / blocked: the choice just is not remembered
+  }
+  if (model && (v.frame !== old.frame || v.roof !== old.roof)) {
+    applyFinish(model, v)
+    clearHighlightMats() // tint clones were made from the old colours
+    applySelection()
+  }
+})
+
 function closeDims() {
   if (isPhone.value) dimsOpen.value = false
   deselectWall()
@@ -1122,6 +1233,7 @@ function rebuild() {
   }
   clearHighlightMats()
   const { group, notes } = buildSunroom(props.layout, SECTIONS_4SEASON)
+  dressModel(group, look.value) // surface maps + finish colours, before materials are cached
   model = group
   scene.add(model)
   buildDims()
@@ -1255,6 +1367,9 @@ onBeforeUnmount(() => {
   disposeIsoDims()
   isoDimMaterial.dispose()
   clearHighlightMats()
+  gtaoPass?.dispose()
+  composer?.dispose()
+  envMap?.dispose()
   pickHidden.dispose()
   pickSelected.dispose()
   pickUnbuilt.dispose()
@@ -1320,6 +1435,16 @@ defineExpose({ fit })
       </button>
       <button
         class="dv-btn"
+        :class="{ on: showLook }"
+        data-tip="Finish &amp; look"
+        aria-label="Finish and look"
+        :aria-expanded="showLook"
+        @click="toggleLookPanel"
+      >
+        <span class="material-icons" aria-hidden="true">palette</span>
+      </button>
+      <button
+        class="dv-btn"
         :class="{ on: showParts }"
         data-tip="Parts list"
         aria-label="Parts list"
@@ -1368,6 +1493,49 @@ defineExpose({ fit })
           </li>
         </ul>
       </div>
+    </div>
+
+    <div v-if="showLook" class="layers-pop look-pop" role="group" aria-label="Finish and look">
+      <div class="layers-head"><span>Finish preview</span></div>
+      <div class="look-row">
+        <span class="look-label">Frame</span>
+        <div class="swatches" role="radiogroup" aria-label="Frame colour">
+          <button
+            v-for="f in frameFinishes"
+            :key="f.key"
+            class="swatch"
+            :class="{ on: look.frame === f.key }"
+            :style="{ background: swatch(f.color) }"
+            role="radio"
+            :aria-checked="look.frame === f.key"
+            :aria-label="f.label"
+            :title="f.label"
+            @click="setLook({ frame: f.key })"
+          />
+        </div>
+      </div>
+      <div class="look-row">
+        <span class="look-label">Roof</span>
+        <div class="swatches" role="radiogroup" aria-label="Roof colour">
+          <button
+            v-for="f in roofFinishes"
+            :key="f.key"
+            class="swatch"
+            :class="{ on: look.roof === f.key }"
+            :style="{ background: swatch(f.color) }"
+            role="radio"
+            :aria-checked="look.roof === f.key"
+            :aria-label="f.label"
+            :title="f.label"
+            @click="setLook({ roof: f.key })"
+          />
+        </div>
+      </div>
+      <label class="look-ao">
+        <input type="checkbox" :checked="look.ao" @change="setLook({ ao: $event.target.checked })" />
+        Ambient occlusion
+      </label>
+      <p class="look-note">Preview only — not saved to the plan or parts list.</p>
     </div>
 
     <PartsList
@@ -1433,9 +1601,9 @@ defineExpose({ fit })
 }
 .viewer :deep(.dim3d) {
   pointer-events: auto;
-  border: 1px solid #c9d1dc;
-  background: rgba(255, 255, 255, 0.92);
-  color: #1f2328;
+  border: 1px solid var(--line-key);
+  background: var(--veil-92);
+  color: var(--ink-0);
   font: 600 12px/1 Roboto, 'Segoe UI', system-ui, sans-serif;
   padding: 4px 7px;
   border-radius: 4px;
@@ -1444,19 +1612,19 @@ defineExpose({ fit })
 }
 .viewer :deep(.dim3d:hover),
 .viewer :deep(.dim3d.active) {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 1px var(--brand);
+  border-color: var(--brand-ink);
+  box-shadow: 0 0 0 1px var(--brand-ink);
 }
 .viewer :deep(.dim3d.unbuilt) {
-  color: #b71c1c;
-  border-color: #e3a3a3;
-  background: rgba(253, 236, 236, 0.95);
+  color: var(--danger-ink-4);
+  border-color: var(--danger-border-3);
+  background: var(--danger-bg-3);
 }
 .viewer :deep(.corner3d-error) {
   pointer-events: auto;
-  border: 1px solid #e3a3a3;
-  background: rgba(253, 236, 236, 0.95);
-  color: #b71c1c;
+  border: 1px solid var(--danger-border-3);
+  background: var(--danger-bg-3);
+  color: var(--danger-ink-4);
   font: 600 11px/1.2 Roboto, 'Segoe UI', system-ui, sans-serif;
   padding: 3px 6px;
   border-radius: 4px;
@@ -1464,8 +1632,8 @@ defineExpose({ fit })
   cursor: help;
 }
 .viewer :deep(.dim3d.house) {
-  color: #5b6472;
-  background: rgba(238, 240, 243, 0.92);
+  color: var(--ink-3);
+  background: var(--veil-house);
 }
 /* selection tabs on the selected wall (same roles as the elevation's tabs). Hidden tabs take no
    pointer events, so they never block the model; a tab stays up for a moment after its panel /
@@ -1477,10 +1645,10 @@ defineExpose({ fit })
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid #9aa3ad;
+  border: 1px solid var(--line-2);
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.95);
-  color: #5b6472;
+  background: var(--veil-95);
+  color: var(--ink-3);
   cursor: pointer;
   opacity: 0;
   visibility: hidden;
@@ -1500,19 +1668,19 @@ defineExpose({ fit })
   transition-delay: 0s;
 }
 .viewer :deep(.tab3d:hover) {
-  background: #e8eef6;
-  border-color: #2c4770;
-  color: #2c4770;
+  background: var(--acc-soft);
+  border-color: var(--acc-ink);
+  color: var(--acc-ink);
 }
 .viewer :deep(.tab3d.col.on) {
-  background: #2c4770;
-  border-color: #2c4770;
+  background: var(--acc-fill);
+  border-color: var(--acc-fill);
   color: #fff;
 }
 .viewer :deep(.tab3d.row.on) {
-  background: #f7d77a;
-  border-color: #c08a00;
-  color: #5b4300;
+  background: var(--sel-fill);
+  border-color: var(--sel-line);
+  color: var(--sel-ink);
 }
 @media (hover: none) {
   .viewer :deep(.tab3d) {
@@ -1680,6 +1848,57 @@ defineExpose({ fit })
 .layer-rows li.off .layer-toggle {
   color: rgba(255, 255, 255, 0.45);
 }
+.look-pop {
+  width: 220px;
+}
+.look-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.18);
+}
+.look-label {
+  color: rgba(255, 255, 255, 0.85);
+}
+.swatches {
+  display: flex;
+  gap: 6px;
+}
+.swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.swatch:hover {
+  border-color: rgba(255, 255, 255, 0.7);
+}
+.swatch.on {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--brand);
+}
+.look-ao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.18);
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+}
+.look-ao input {
+  accent-color: var(--brand);
+}
+.look-note {
+  margin: 8px 4px 0;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
+}
 .parts-dock {
   position: absolute;
   top: 60px;
@@ -1736,17 +1955,18 @@ kbd {
 kbd {
   font: 600 10px/1 Roboto, 'Segoe UI', system-ui, sans-serif;
   padding: 2px 4px;
-  border: 1px solid #c9d1dc;
+  border: 1px solid var(--line-key);
   border-bottom-width: 2px;
   border-radius: 3px;
-  background: #f6f7f9;
-  color: #5b6472;
+  background: var(--key-bg);
+  color: var(--ink-3);
 }
 .elev-dock {
   position: absolute;
   left: 12px;
   right: 324px; /* clear the Dimensions panel (300px + gutters) */
   bottom: 68px; /* clear the 2D/3D toggle at the bottom centre (44px + gutters) */
+  max-width: 740px; /* a wall is a few hundred px wide at most; keep the dock from stretching across the screen */
   z-index: 5;
 }
 .hint {
@@ -1788,6 +2008,7 @@ kbd {
     left: 8px;
     right: 8px;
     bottom: 64px;
+    max-width: none;
   }
   .isolation {
     top: 52px;

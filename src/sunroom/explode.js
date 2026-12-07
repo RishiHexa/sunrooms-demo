@@ -83,7 +83,38 @@ export function prepareExplode(model, layout) {
   // roof ---------------------------------------------------------------------------------------
   const roof = top.get('roof')
   const h = layout.house
-  if (roof && h) {
+  if (roof && h && h.style === 'studio') {
+    // Studio roof: panels are laid along the ridge (house -> front); the halves part sideways
+    offsetOf(roof).y += E.roof
+    const ea = d3(h.ea)
+    const run = d3(h.eout)
+    let n = 0
+    for (const m of roof.children) n = Math.max(n, m.userData.roofPanel || 0)
+    const mid = (n - 1) / 2
+    for (const m of roof.children) {
+      const e = offsetOf(m)
+      const u = m.userData
+      const out = u.roofSide === 'left' ? -1 : u.roofSide === 'right' ? 1 : 0 // away from the ridge
+      if (u.roofPanel) {
+        e.addScaledVector(run, (u.roofPanel - 1 - mid) * E.roofPanel).addScaledVector(ea, out * E.roofPanel)
+        if (u.layer === 'skin-top') e.y += E.roofLayer
+        else if (u.layer === 'skin-bottom') e.y -= E.roofLayer
+      } else if (u.seamAfter) {
+        e.addScaledVector(run, (u.seamAfter - 0.5 - mid) * E.roofPanel).addScaledVector(ea, out * E.roofPanel)
+        e.y += E.roofLayer + E.seam
+      } else if (m.name.startsWith('gutter-')) {
+        e.addScaledVector(ea, out * (E.roofPanel + E.gutter))
+      } else if (m.name.startsWith('fascia-front-')) {
+        e.addScaledVector(run, mid * E.roofPanel + E.fascia).addScaledVector(ea, out * E.roofPanel)
+      } else if (m.name === 'ridge-cap') {
+        e.y += E.roofLayer + E.seam
+      } else if (m.name.startsWith('wedge-wall-')) {
+        const wall = layout.walls.find((w) => `wedge-wall-${w.index}` === m.name)
+        if (wall) e.addScaledVector(d3(wall.inward), -E.wall)
+        e.y += -E.roof + E.channel + 6
+      }
+    }
+  } else if (roof && h) {
     offsetOf(roof).y += E.roof
     const ea = d3(h.ea)
     const towardHouse = d3(h.eout).negate()

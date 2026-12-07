@@ -3,7 +3,8 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import LengthField from './LengthField.vue'
 import ConstraintToggles from './ConstraintToggles.vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
-import { MIN_WALL_LENGTH_IN, clearPanelOptions, resetRoomHeights, setRoomHeights, wallLength } from '../floorplan/geometry.js'
+import { MIN_WALL_LENGTH_IN, clearPanelOptions, resetRoomHeights, setRoofStyle, setRoomHeights, setStudioHeights, wallLength } from '../floorplan/geometry.js'
+import { applyStudioRoof, placePeakJoints } from '../sunroom/studio.js'
 import { choosePanelOption, choosePanelProduct, typeAvailability } from '../sunroom/panelOptions.js'
 import { formatInches, formatMm } from '../floorplan/units.js'
 import { panelOption, supportsTransom } from '../sunroom/layout.js'
@@ -53,6 +54,47 @@ const slopeText = computed(() => {
   const perFoot = house.value.slope * 12
   return props.unit === 'mm' ? `${formatMm(perFoot).replace(' mm', '')} mm per foot` : `${formatInches(perFoot)} per foot`
 })
+
+// ---- roof style (plan.roof; absent = lean-to) ------------------------------------------------
+const roofStyle = computed(() => plan.value.roof?.style ?? 'leanto')
+const roofNotice = shallowRef(null) // { text, plan }: shown while that plan is current
+const roofNoticeText = computed(() => (roofNotice.value && roofNotice.value.plan === plan.value ? roofNotice.value.text : ''))
+function chooseRoof(style) {
+  if (style === roofStyle.value) return
+  // Studio: also put the peak joint on the ridge (splits the front wall there)
+  const res = style === 'studio' ? applyStudioRoof(plan.value, props.layout.spec) : setRoofStyle(plan.value, style)
+  if (!res.ok) {
+    heightError.value = res.error
+    return
+  }
+  heightError.value = ''
+  commit(res.plan)
+  roofNotice.value = res.notice ? { text: res.notice, plan: res.plan } : null
+}
+const studio = computed(() => props.layout.studio ?? null)
+function applyStudio(eave, pitch) {
+  const res = setStudioHeights(plan.value, eave, pitch)
+  if (!res.ok) {
+    heightError.value = res.error
+    return
+  }
+  heightError.value = ''
+  commit(res.plan)
+}
+const setEave = (v) => applyStudio(v, plan.value.roof?.pitch ?? null)
+// LengthField works in inches: the pitch is the rise in inches per foot
+const setPitch = (v) => applyStudio(plan.value.roof?.eave ?? null, v)
+const resetStudio = () => applyStudio(null, null)
+function fixPeak() {
+  const res = placePeakJoints(plan.value, props.layout.spec)
+  if (!res.ok) {
+    heightError.value = res.error
+    return
+  }
+  heightError.value = ''
+  commit(res.plan)
+  roofNotice.value = res.notice ? { text: res.notice, plan: res.plan } : null
+}
 
 // ---- selected wall ---------------------------------------------------------------------------
 const planWall = computed(() => (props.wall >= 0 ? plan.value.walls[props.wall] : null))
@@ -131,16 +173,60 @@ function resetOptions() {
 <template>
   <aside class="dims dv-panel" @pointerdown.stop>
     <div class="scroll">
-      <!-- global heights -->
+      <!-- roof style + global heights -->
       <section>
         <div class="sec-head">
-          <span class="dv-title">Room height</span>
-          <button class="dv-act sm" :disabled="!house?.customHeights" title="Use the system default heights" @click="reset">
+          <span class="dv-title">Roof &amp; height</span>
+          <button
+            class="dv-act sm"
+            :disabled="!house?.customHeights"
+            title="Use the system default heights"
+            @click="roofStyle === 'studio' ? resetStudio() : reset()"
+          >
             <span class="material-icons" aria-hidden="true">restart_alt</span>
             Reset to default
           </button>
         </div>
-        <template v-if="house">
+        <div class="roof-style" role="group" aria-label="Roof style">
+          <button class="dv-act sm" :class="{ on: roofStyle === 'leanto' }" :aria-pressed="roofStyle === 'leanto'" title="Single slope, falling from the house to the front gutter" @click="chooseRoof('leanto')">
+            Lean-to
+          </button>
+          <button class="dv-act sm" :class="{ on: roofStyle === 'studio' }" :aria-pressed="roofStyle === 'studio'" title="Gable roof: ridge out from the house, level side walls, front wall peaked in the middle" @click="chooseRoof('studio')">
+            Studio
+          </button>
+        </div>
+        <p v-if="roofNoticeText" class="notice">{{ roofNoticeText }}</p>
+        <template v-if="house && roofStyle === 'studio'">
+          <LengthField
+            label="Eave Height"
+            :value="house.eaveHeight"
+            :unit="unit"
+            hint="Top of the top channel at the side walls (level)"
+            @change="setEave"
+          />
+          <LengthField
+            label="Pitch (rise per foot)"
+            :value="house.pitchPerFoot"
+            :unit="unit"
+            hint="Roof rise per 12&quot; toward the ridge; 3 = 3/12"
+            @change="setPitch"
+          />
+          <p v-if="heightError" class="error">{{ heightError }}</p>
+          <p class="note">
+            Ridge <span class="dv-mono">{{ unit === 'mm' ? formatMm(house.ridgeHeight) : formatInches(house.ridgeHeight) }}</span>, centred on the room width.
+            <span v-if="studio?.defaults.eave || studio?.defaults.pitch">Default {{ studio.defaults.eave && studio.defaults.pitch ? 'heights' : studio.defaults.eave ? 'eave' : 'pitch' }} from supplier drawing M40294 (assumed ST-2).</span>
+            Built with the 4-Season profiles on assumed values (ST-n); review with the supplier.
+          </p>
+          <template v-if="studio?.crossings.length">
+            <p class="error">A wall crosses the ridge and is not built: the front needs a peak joint on the ridge.</p>
+            <button class="dv-act sm" @click="fixPeak">
+              <span class="material-icons" aria-hidden="true">vertical_align_center</span>
+              Put the peak joint on the ridge
+            </button>
+          </template>
+        </template>
+        <p v-else-if="heightError && roofStyle === 'studio'" class="error">{{ heightError }}</p>
+        <template v-if="house && roofStyle === 'leanto'">
           <LengthField
             label="Front Height"
             :value="house.frontHeight"
@@ -160,7 +246,7 @@ function resetOptions() {
             Roof slope <span class="dv-mono">{{ slopeText }}</span><span v-if="plan.heights?.back == null"> · default slope (back height follows the front height and depth)</span>
           </p>
         </template>
-        <p v-else class="note">Heights are available once the plan has one house wall.</p>
+        <p v-if="!house" class="note">Heights are available once the plan has one house wall.</p>
       </section>
 
       <!-- selected wall -->
@@ -321,13 +407,21 @@ section:last-child {
   margin: 0;
 }
 .error {
-  color: #b91c1c;
+  color: var(--danger-ink);
 }
 .notice {
-  color: #15803d;
+  color: var(--ok-ink);
 }
 .warn {
-  color: #b45309; /* tw amber-700 */
+  color: var(--amber-ink); /* tw amber-700 */
+}
+.roof-style {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.roof-style .dv-act {
+  flex: 1;
 }
 .wall-tools {
   display: flex;
@@ -358,7 +452,7 @@ section:last-child {
 .prow.head {
   padding-top: 6px;
   padding-bottom: 6px;
-  background: #f9fafb;
+  background: var(--surface-2);
   font-family: var(--font-title);
   font-size: 9px;
   font-weight: 700;
@@ -391,7 +485,7 @@ section:last-child {
   color: var(--text);
 }
 .prow .pw.locked {
-  color: #9a5b13;
+  color: var(--lock-ink);
 }
 .prow .pw .lock {
   font-size: 12px;

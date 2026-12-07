@@ -98,7 +98,7 @@ function onKey(e) {
   color: var(--text-faint);
 }
 .close:hover {
-  background: #e9ecef;
+  background: var(--hover-bg);
   color: var(--text);
 }
 .value {
@@ -109,7 +109,7 @@ function onKey(e) {
   font-size: 12px;
 }
 .error {
-  color: #b42318;
+  color: var(--danger-ink-2);
   font-size: 11px;
   margin-top: 4px;
   line-height: 1.25;

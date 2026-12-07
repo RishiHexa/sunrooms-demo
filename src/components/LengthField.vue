@@ -142,7 +142,7 @@ function onBlur() {
   color: var(--text-faint);
 }
 .invalid .row {
-  border-color: #fca5a5;
+  border-color: var(--danger-border-2);
 }
 .hint,
 .error {
@@ -154,10 +154,10 @@ function onBlur() {
   color: var(--text-muted);
 }
 .error {
-  color: #b91c1c;
+  color: var(--danger-ink);
 }
 .disabled .row {
-  background: #f9fafb;
+  background: var(--surface-2);
 }
 .disabled .label,
 .disabled .value,

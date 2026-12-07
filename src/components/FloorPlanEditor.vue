@@ -686,7 +686,7 @@ function onFit() {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #fff;
+  background: var(--surface);
   user-select: none;
   touch-action: none;
 }
@@ -700,26 +700,26 @@ function onFit() {
   cursor: grabbing;
 }
 .grid-line {
-  stroke: #eef0f3;
+  stroke: var(--line-grid);
   stroke-width: 1;
 }
 .dims line {
-  stroke: #cfd3d9;
+  stroke: var(--line-6);
   stroke-width: 1;
 }
 .arcs path {
   fill: none;
-  stroke: #8a8f97;
+  stroke: var(--line-5);
   stroke-width: 1.2;
 }
 .walls {
   fill: none;
-  stroke: #111;
+  stroke: var(--line-1);
   stroke-width: 4;
   stroke-linejoin: miter;
 }
 .house-line {
-  stroke: #9aa1ab;
+  stroke: var(--line-3);
   stroke-width: 9;
   stroke-dasharray: 3 3;
 }
@@ -730,7 +730,7 @@ function onFit() {
   font-weight: 600;
   letter-spacing: 0.4px;
   text-transform: uppercase;
-  color: #8a93a0;
+  color: var(--ink-4);
   pointer-events: none !important;
   white-space: nowrap;
 }
@@ -781,8 +781,8 @@ function onFit() {
   position: absolute;
   transform: translate(-50%, -50%);
   font-size: 12px;
-  color: #333;
-  background: rgba(255, 255, 255, 0.85);
+  color: var(--ink-1);
+  background: var(--veil-85);
   border-radius: 8px;
   padding: 0 3px;
   pointer-events: none !important;
@@ -796,8 +796,8 @@ function onFit() {
   height: 18px;
   border-radius: 50%;
   border: none;
-  background: #fff;
-  color: var(--brand);
+  background: var(--surface);
+  color: var(--brand-ink);
   display: grid;
   place-items: center;
   font-size: 14px;
@@ -814,7 +814,7 @@ function onFit() {
   position: absolute;
   transform: translate(-50%, -50%);
   border: none;
-  background: #fff;
+  background: var(--surface);
   padding: 2px 5px;
   font-size: 13px;
   font-weight: 500;
@@ -825,7 +825,7 @@ function onFit() {
 }
 .dim-label:hover,
 .dim-label.active {
-  box-shadow: 0 0 0 1px var(--brand);
+  box-shadow: 0 0 0 1px var(--brand-ink);
 }
 .frac {
   font-size: 9px;
@@ -860,8 +860,8 @@ function onFit() {
   padding: 0 5px;
   border-radius: 10px;
   border: none;
-  background: #fff;
-  color: var(--brand);
+  background: var(--surface);
+  color: var(--brand-ink);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -881,7 +881,7 @@ function onFit() {
 }
 .chamfer-pop {
   position: absolute;
-  background: #fff;
+  background: var(--surface);
   border-radius: 6px;
   padding: 8px 10px;
   box-shadow: 0 0 0 1px var(--border), 0 4px 14px rgba(0, 0, 0, 0.15);
@@ -907,11 +907,11 @@ function onFit() {
   border-radius: 4px;
 }
 .chamfer-hint {
-  color: #8a93a0;
+  color: var(--ink-4);
   margin-top: 4px;
 }
 .chamfer-error {
-  color: #c62828;
+  color: var(--danger-ink-3);
   margin-top: 4px;
 }
 .chamfer-actions {
@@ -922,7 +922,7 @@ function onFit() {
 }
 .chamfer-act {
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--surface);
   color: var(--text);
   border-radius: 4px;
   padding: 3px 10px;

@@ -62,14 +62,26 @@ function step(w, delta) {
             <span class="k">Depth</span>
             <span class="v">{{ len(layout.house.depth) }}</span>
           </div>
-          <div class="stat">
-            <span class="k">Wall top</span>
-            <span class="v">{{ len(layout.house.frontHeight) }}</span>
-          </div>
-          <div class="stat">
-            <span class="k">At house</span>
-            <span class="v">{{ len(layout.house.heightAtHouse) }}</span>
-          </div>
+          <template v-if="layout.house.style === 'studio'">
+            <div class="stat">
+              <span class="k">Eave</span>
+              <span class="v">{{ len(layout.house.eaveHeight) }}</span>
+            </div>
+            <div class="stat">
+              <span class="k">Ridge</span>
+              <span class="v">{{ len(layout.house.ridgeHeight) }}</span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="stat">
+              <span class="k">Wall top</span>
+              <span class="v">{{ len(layout.house.frontHeight) }}</span>
+            </div>
+            <div class="stat">
+              <span class="k">At house</span>
+              <span class="v">{{ len(layout.house.heightAtHouse) }}</span>
+            </div>
+          </template>
         </div>
       </section>
 
@@ -185,12 +197,12 @@ function step(w, delta) {
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: #f9fafb;
+  background: var(--surface-2);
   border-right: 1px solid var(--border);
   font-size: 11px;
   color: var(--text-2);
   scrollbar-width: thin;
-  scrollbar-color: #d1d5db transparent;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 /* ---- header ---- */
@@ -204,7 +216,7 @@ function step(w, delta) {
   gap: 8px;
   height: 48px;
   padding: 0 16px;
-  background: #fff;
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 h2 {
@@ -231,7 +243,7 @@ h2 {
 
 /* ---- cards ---- */
 .card {
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
@@ -260,7 +272,7 @@ h2 {
   gap: 3px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
   min-width: 0;
 }
 .stat .k {
@@ -277,8 +289,8 @@ h2 {
 
 /* wall */
 .wall.bad {
-  border-color: #fca5a5;
-  box-shadow: inset 3px 0 0 #dc2626;
+  border-color: var(--danger-border-2);
+  box-shadow: inset 3px 0 0 var(--danger-bar);
 }
 .wall-head {
   display: flex;
@@ -308,10 +320,10 @@ h2 {
 }
 .state {
   font-size: 16px;
-  color: #16a34a;
+  color: var(--ok-bar);
 }
 .bad .state {
-  color: #dc2626;
+  color: var(--danger-bar);
 }
 .ends {
   display: flex;
@@ -331,7 +343,7 @@ h2 {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
-  color: var(--brand);
+  color: var(--brand-ink);
   white-space: nowrap;
 }
 
@@ -380,14 +392,14 @@ dd {
 
 .wall-errors {
   padding: 8px 12px;
-  background: #fef2f2;
-  border-top: 1px solid #fee2e2;
+  background: var(--danger-bg);
+  border-top: 1px solid var(--danger-border-4);
 }
 .err {
   display: flex;
   gap: 6px;
   margin: 0;
-  color: #b91c1c;
+  color: var(--danger-ink);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -420,26 +432,26 @@ dd {
   margin-top: 4px;
 }
 .alert.error {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #b91c1c;
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
 }
 .alert.note {
-  background: #fffbeb;
-  border-color: #fde68a;
-  color: #b45309;
+  background: var(--note-bg);
+  border-color: var(--note-border);
+  color: var(--amber-ink);
 }
 .alert.info {
-  background: #f0f4f8;
-  border-color: #d5dfe9;
-  color: var(--brand);
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--brand-ink);
 }
 
 /* ---- formula (CanvasPanelSection-style header) ---- */
 .formula {
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
 }
 .formula summary {
   display: flex;
@@ -500,7 +512,7 @@ code {
   width: 12px;
   font-family: var(--font-mono);
   font-weight: 500;
-  color: var(--brand);
+  color: var(--brand-ink);
 }
 .legend dd {
   text-align: left;

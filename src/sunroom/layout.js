@@ -18,11 +18,18 @@
  *   - Lean-to: top-of-channel height rises with distance toward the house wall at `roofSlope`,
  *     lowest point = `lowWallHeight`. If the plan stores explicit heights (plan.heights), the
  *     front height replaces `lowWallHeight` and slope = (back - front) / depth.
+ *   - Studio (plan.roof.style 'studio', spec.studio, ASSUMED ST-1..3): gable roof, ridge square to
+ *     the house wall and centred on the room width; height = eave + pitch/12 * (half width -
+ *     distance from the ridge), so the side walls are level and the front rises to the ridge. Each
+ *     wall stays one straight rake: a wall crossing the ridge is an error until a peak joint (a
+ *     180° straight joint) is put on the ridge.
  */
 import { interiorAngle, outwardNormal, signedArea, wallEndpoints, wallLength } from '../floorplan/geometry.js'
 
 const EPS = 1e-9
 const ANGLE_TOL_DEG = 1e-4
+// Studio roof: a corner within this distance (inches, along the house wall) of the ridge is on it
+const RIDGE_TOL = 1e-6
 
 /**
  * Corner kinds by interior angle. 90°: corner post, allowance C from PanelCalcs (documented).
@@ -208,35 +215,101 @@ export function computeLayout(plan, spec) {
     amin = Math.min(amin, along(v))
     amax = Math.max(amax, along(v))
   }
-  // Heights. Default (plan.heights null): spec lowWallHeight at the front and spec roofSlope,
-  // so the back height follows the depth. Explicit heights: both stored, the slope follows.
-  const hs = plan.heights ?? {}
-  const custom = hs.front != null || hs.back != null
-  const frontHeight = hs.front ?? spec.lowWallHeight
-  let slope = spec.roofSlope
-  if (hs.back != null) {
-    if (!(D > 0)) {
-      errors.push({ message: 'Room depth is zero: the back height cannot be applied.' })
-      return { ok: false, errors, warnings, walls: [], corners: [], house: null, spec }
-    }
-    slope = (hs.back - frontHeight) / D
-  }
-  if (!(slope > 0)) {
-    errors.push({ message: 'Back height must be greater than the front height (the roof drains to the front gutter).' })
+  // Roof style (plan.roof): absent = lean-to, the frame below, exactly as before the Studio roof.
+  // 'studio' = gable roof, ridge square to the house wall (spec.studio, assumptions ST-n).
+  const roofStyle = plan.roof?.style ?? 'leanto'
+  if (roofStyle !== 'leanto' && roofStyle !== 'studio') {
+    errors.push({ message: `Unknown roof style "${roofStyle}".` })
     return { ok: false, errors, warnings, walls: [], corners: [], house: null, spec }
   }
-  if (custom && Math.abs(slope - spec.roofSlope) > 1e-9) {
-    warnings.push({
-      message: `Roof slope ${fmtNum(slope * 12)}" per foot differs from the supplier room model (${fmtNum(spec.roofSlope * 12)}" per foot). No slope or height limits are documented yet; confirm with the supplier.`,
-    })
+  let heightAt
+  let house
+  let studio = null // Studio roof frame, or null for a lean-to
+  if (roofStyle === 'studio') {
+    const st = spec.studio
+    if (!st || (st.status !== 'assumed' && st.status !== 'confirmed')) {
+      errors.push({ message: 'Studio roof: not available for this system (no supplier data for a Studio room).' })
+      return { ok: false, errors, warnings, walls: [], corners: [], house: null, spec }
+    }
+    // Heights (ST-1): side walls level at the eave; the ridge is centred on the room width
+    // (amin..amax along the house wall, outside lines); heights rise toward it at the pitch.
+    const eave = plan.roof.eave ?? st.eaveHeight // ST-2 when not stored
+    const pitch = plan.roof.pitch ?? st.pitchPerFoot // ST-2 when not stored
+    if (!(eave > 0) || !(pitch > 0)) {
+      errors.push({ message: 'Studio roof: the eave height and pitch must be greater than 0.' })
+      return { ok: false, errors, warnings, walls: [], corners: [], house: null, spec }
+    }
+    const k = pitch / 12
+    const half = (amax - amin) / 2
+    const ridgeAlong = (amin + amax) / 2
+    heightAt = (p) => eave + k * (half - Math.abs(along(p) - ridgeAlong))
+    const defaults = { eave: plan.roof.eave == null, pitch: plan.roof.pitch == null }
+    studio = {
+      eave, pitch, slope: k, ridgeAlong, ridgeHeight: eave + k * half, defaults,
+      assumed: st.status === 'assumed',
+      // ST ids every row of this room depends on (ST-3 is added per peak joint)
+      ids: st.status === 'assumed' ? ['ST-1', ...(defaults.eave || defaults.pitch ? ['ST-2'] : [])] : [],
+      onRidge: (p) => Math.abs(along(p) - ridgeAlong) <= RIDGE_TOL,
+    }
+    house = {
+      index: hi, origin: h0, ea, eout, depth: D, amin, amax,
+      style: 'studio',
+      frontHeight: null, // no low front wall: see eaveHeight / ridgeHeight
+      eaveHeight: eave,
+      pitchPerFoot: pitch,
+      slope: k, // roof slope square to the ridge (rise per inch)
+      ridgeAlong,
+      ridgeHeight: studio.ridgeHeight,
+      heightAtHouse: studio.ridgeHeight, // highest point on the house wall: the ridge
+      customHeights: !defaults.eave || !defaults.pitch,
+    }
+    if (studio.assumed) {
+      const ids = studio.ids.join(', ')
+      warnings.push({
+        message: `Studio roof: built with the 4-Season profiles on ASSUMED values (${ids}, decided ${st.decided}); the supplier's Studio drawings are 225 / 3125-series rooms. Eave ${fmt(eave)}, pitch ${fmtNum(pitch)}" per foot, ridge ${fmt(studio.ridgeHeight)}. Review with the supplier.`,
+      })
+    }
+  } else {
+    // Heights. Default (plan.heights null): spec lowWallHeight at the front and spec roofSlope,
+    // so the back height follows the depth. Explicit heights: both stored, the slope follows.
+    const hs = plan.heights ?? {}
+    const custom = hs.front != null || hs.back != null
+    const frontHeight = hs.front ?? spec.lowWallHeight
+    let slope = spec.roofSlope
+    if (hs.back != null) {
+      if (!(D > 0)) {
+        errors.push({ message: 'Room depth is zero: the back height cannot be applied.' })
+        return { ok: false, errors, warnings, walls: [], corners: [], house: null, spec }
+      }
+      slope = (hs.back - frontHeight) / D
+    }
+    if (!(slope > 0)) {
+      errors.push({ message: 'Back height must be greater than the front height (the roof drains to the front gutter).' })
+      return { ok: false, errors, warnings, walls: [], corners: [], house: null, spec }
+    }
+    if (custom && Math.abs(slope - spec.roofSlope) > 1e-9) {
+      warnings.push({
+        message: `Roof slope ${fmtNum(slope * 12)}" per foot differs from the supplier room model (${fmtNum(spec.roofSlope * 12)}" per foot). No slope or height limits are documented yet; confirm with the supplier.`,
+      })
+    }
+    heightAt = (p) => frontHeight + slope * (D - distFromHouse(p))
+    house = {
+      index: hi, origin: h0, ea, eout, depth: D, amin, amax,
+      style: 'leanto',
+      frontHeight,
+      slope,
+      heightAtHouse: frontHeight + slope * D,
+      customHeights: custom,
+    }
   }
-  const heightAt = (p) => frontHeight + slope * (D - distFromHouse(p))
-  const house = {
-    index: hi, origin: h0, ea, eout, depth: D, amin, amax,
-    frontHeight,
-    slope,
-    heightAtHouse: frontHeight + slope * D,
-    customHeights: custom,
+  /** Studio: where wall a -> b crosses the ridge strictly between its ends, or null. */
+  const ridgeCrossing = (a, b, L) => {
+    if (!studio) return null
+    const aa = along(a) - studio.ridgeAlong
+    const ab = along(b) - studio.ridgeAlong
+    if (!((aa < -RIDGE_TOL && ab > RIDGE_TOL) || (aa > RIDGE_TOL && ab < -RIDGE_TOL))) return null
+    const f = aa / (aa - ab)
+    return { s: f * L, point: { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f } }
   }
 
   // ---- walls ------------------------------------------------------------------------------
@@ -262,7 +335,10 @@ export function computeLayout(plan, spec) {
       // corner: allowance by corner kind; an unsupported angle keeps the 90° allowance (the wall
       // is not buildable then: the corner is reported as an error below)
       const ck = cornerKind(interiorAngle(plan, vertex), spec)
-      return { kind: 'corner', vertex, otherWall: other, cornerKind: ck?.kind ?? null, allowance: ck?.allowance ?? spec.cornerAllowance, provisional: !!ck?.provisional, assumed: !!ck?.assumed, straightAssumed: !!ck?.straightAssumed }
+      const e = { kind: 'corner', vertex, otherWall: other, cornerKind: ck?.kind ?? null, allowance: ck?.allowance ?? spec.cornerAllowance, provisional: !!ck?.provisional, assumed: !!ck?.assumed, straightAssumed: !!ck?.straightAssumed }
+      // Studio: a straight joint on the ridge is the peak joint (ST-3). Lean-to ends get no key.
+      if (studio) e.peakJoint = ck?.kind === '180' && studio.onRidge(plan.vertices[vertex])
+      return e
     }
     const leftEnd = endKind(leftVertex)
     const rightEnd = endKind(rightVertex)
@@ -298,6 +374,18 @@ export function computeLayout(plan, spec) {
       bottomChannelGaps: [], // [s0, s1] spans with no bottom channel (door openings)
       error: null,
       notes: [], // per-wall warnings, prefixed with the wall name once names are known
+    }
+
+    // Studio: a wall's top is one straight rake, so a wall may only rise to the ridge at its end.
+    // A wall crossing the ridge is not built until it is split there (sunroom/studio.js).
+    const crossing = ridgeCrossing(a, b, L)
+    if (crossing) {
+      const s = forward ? crossing.s : L - crossing.s // from the outside-left end
+      wall.ridgeCrossing = { s, point: crossing.point }
+      wall.error = `This wall crosses the Studio roof ridge ${fmt(s)} from its left end (seen from outside). A wall's top can only rise to the ridge at a corner: put a peak joint on the ridge (split the wall there).`
+      errors.push({ wall: i, message: wall.error })
+      walls.push(wall)
+      continue
     }
 
     // Per-panel options (plan.walls[i].windows[k]); panels with nothing stored use the default type.
@@ -383,6 +471,7 @@ export function computeLayout(plan, spec) {
     const wa = walls.find((w) => w.rightEnd.vertex === v)
     const ck = cornerKind(ang, spec)
     const corner = { vertex: v, point: plan.vertices[v], angle: ang, wallLeft: wa?.index, wallRight: wb?.index, supported: !!ck, kind: ck?.kind ?? null, provisional: !!ck?.provisional, assumed: !!ck?.assumed, straightAssumed: !!ck?.straightAssumed }
+    if (studio) corner.peakJoint = ck?.kind === '180' && studio.onRidge(plan.vertices[v]) // ST-3
     if (!ck) {
       const message =
         Math.abs(ang - 270) <= ANGLE_TOL_DEG
@@ -451,13 +540,36 @@ export function computeLayout(plan, spec) {
     if (c.straightAssumed) warnings.push({ vertex: c.vertex, message })
   }
 
+  // Studio peak joints (ST-3): the straight joint on the ridge stands in for the drawings' peak member.
+  const peakJoints = []
+  if (studio) {
+    for (const c of corners) {
+      if (!c.peakJoint) continue
+      const names = [c.wallLeft, c.wallRight].map((k) => walls.find((w) => w.index === k)?.name).filter(Boolean)
+      const message = studio.assumed
+        ? `Studio peak between the ${names.join(' and ')} walls: built as a straight panel joint on the ASSUMED value ST-3 (decided ${spec.studio.decided}); the supplier drawings show a narrow peak member (4 1/2" / 3 1/2") with no part number. Review with the supplier.`
+        : `Studio peak between the ${names.join(' and ')} walls: straight panel joint.`
+      peakJoints.push({ vertex: c.vertex, walls: [c.wallLeft, c.wallRight], message })
+      if (studio.assumed) warnings.push({ vertex: c.vertex, message })
+    }
+  }
+
   // A wall can only be built if both of its ends are buildable.
   const badVertex = new Set(errors.filter((e) => e.vertex != null).map((e) => e.vertex))
   for (const w of walls) {
     w.buildable = !w.error && !badVertex.has(w.leftEnd.vertex) && !badVertex.has(w.rightEnd.vertex)
   }
 
-  return { ok: errors.length === 0, errors, warnings, provisional, assumed, straightJoints, walls, corners, house, spec, area, planRef: plan }
+  const out = { ok: errors.length === 0, errors, warnings, provisional, assumed, straightJoints, walls, corners, house, spec, area, planRef: plan }
+  // Studio summary (absent on a lean-to, so lean-to layouts keep their shape)
+  if (studio) {
+    out.studio = {
+      eave: studio.eave, pitch: studio.pitch, slope: studio.slope, ridgeAlong: studio.ridgeAlong, ridgeHeight: studio.ridgeHeight,
+      defaults: studio.defaults, assumed: studio.assumed, ids: studio.ids, peakJoints,
+      crossings: walls.filter((w) => w.ridgeCrossing).map((w) => ({ wall: w.index, ...w.ridgeCrossing })),
+    }
+  }
+  return out
 }
 
 function fmt(inches) {
