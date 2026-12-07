@@ -9,6 +9,8 @@
 import sections from './data/sections4.json'
 
 const L = sections.modelLayout
+// PanelCalcs-4Season.dxf P (between panels); named so the straight joint below derives from it
+const PANEL_JOINT = 1.5
 
 export const SPEC_4SEASON = Object.freeze({
   id: '4season-gf50',
@@ -22,18 +24,86 @@ export const SPEC_4SEASON = Object.freeze({
   // ASSUMPTION (needs supplier confirmation): a wall with corners at both ends deducts C twice.
   cornerAllowance: 5.514, // C
   wallAllowance: 1.5, // W
-  panelJoint: 1.5, // P
+  panelJoint: PANEL_JOINT, // P
   // 45 degree corner (interior angle 135°, AS35877 skin; supplier delivery 2026-11-28).
-  // PROVISIONAL: the supplier gave no allowance for it. Measured from the two "45 Degree corner"
-  // assemblies in 4SeasonParts-All.dxf (scripts/extract-sections4.mjs, sections4.json corner45),
-  // corrected by the same drawing's 90° offset from C = 5.514. Walls ending at one are flagged
-  // not for production and the cut list is blocked until status is 'confirmed' with a supplier
-  // value (then record the source here and bump CUTLIST_RULES_VERSION).
+  // The supplier gave no allowance for it. Measured from the two "45 Degree corner" assemblies in
+  // 4SeasonParts-All.dxf (scripts/extract-sections4.mjs, sections4.json corner45), corrected by
+  // the same drawing's 90° offset from C = 5.514. The measurement record stays 'provisional'.
+  //
+  // status (what the configurator does with walls ending at a 45° corner):
+  //   'provisional'  laid out and drawn, flagged NOT FOR PRODUCTION, cut list export BLOCKED
+  //   'assumed'      laid out, drawn and exportable; every affected row carries its assumption
+  //                  id (A45-n below) so the sheet can be reviewed against the supplier's answer
+  //   'confirmed'    supplier value: record the source here, drop the assumptions it settles
+  // Any other value is treated as 'provisional'. Changing status: bump CUTLIST_RULES_VERSION.
+  //
+  // DECISION 2026-12-07 (project decision, cut list rules v4): proceed on the best-judgement
+  // values below and review them with the supplier afterwards. To restore the production block,
+  // set status back to 'provisional'.
   corner45: Object.freeze({
     interiorAngle: 135,
-    allowance: sections.corner45.allowance,
-    status: sections.corner45.status, // 'provisional'
+    allowance: sections.corner45.allowance, // 2.825886 (A45-1)
+    measuredStatus: sections.corner45.status, // 'provisional': the extraction record
+    status: 'assumed',
+    decided: '2026-12-07',
     source: sections.corner45.source,
+    // Open supplier questions (Extracted/john-sunrooms-28-Nov/MANIFEST.md) and the value assumed
+    // for each. Ids are stable: they are printed on the cut list rows that depend on them.
+    assumptions: Object.freeze([
+      Object.freeze({
+        id: 'A45-1',
+        topic: 'Corner allowance',
+        text: 'The 45° corner allowance is 2.825886", measured from the supplier assembly drawing 4SeasonParts-All.dxf (2026-11-28); the same drawing reproduces the documented 90° allowance 5.514" within 0.006". Panel widths on walls ending at a 45° corner depend on it.',
+      }),
+      Object.freeze({
+        id: 'A45-2',
+        topic: 'Inside clip part',
+        text: 'The 45° inside clip is the piece drawn in 4SeasonParts-All.dxf; it has no die number there, so it is listed as "Clip45", a placeholder, not a die number.',
+      }),
+      Object.freeze({
+        id: 'A45-3',
+        topic: 'Channel finish at a 45° corner',
+        text: 'Bottom and top channels are mitred through the 45° corner on the bisector (67.5° saw angle), as at 90° corners.',
+      }),
+      Object.freeze({
+        id: 'A45-4',
+        topic: 'Skin and clip length',
+        text: 'The AS35877 skin and the inside clip run from the bottom seat line to the lower top seat line of the two walls, cut square, the rule used for the 90° corner post.',
+      }),
+    ]),
+  }),
+
+  // Straight joint (interior angle 180°: two walls in line, e.g. after splitting a wall).
+  // The supplier files have no part or allowance for it. DECISION 2026-12-07 (user): build it as
+  // a straight panel joint, i.e. exactly what joins two panels inside one wall run: no post, the
+  // documented panel joint P between the two openings either side of it. Values derived from that
+  // decision are listed below with stable ids (printed on the cut list rows that depend on them).
+  //   status 'assumed'    built and exportable, rows flagged with their S180-n ids
+  //          'confirmed'  supplier confirmed: record the source, drop the assumptions it settles
+  //          any other    180° corners are refused as before this decision (walls not built)
+  // Changing status or values: bump CUTLIST_RULES_VERSION.
+  straightJoint: Object.freeze({
+    interiorAngle: 180,
+    allowance: PANEL_JOINT / 2, // P / 2 each side (S180-1)
+    status: 'assumed',
+    decided: '2026-12-07',
+    assumptions: Object.freeze([
+      Object.freeze({
+        id: 'S180-1',
+        topic: 'Joint position',
+        text: 'The panel joint is centred on the plan corner: each wall deducts half the panel joint P (0.75") at that end, so the two openings either side are P (1.5") apart, as between two panels of one wall. Panel widths on both walls depend on it.',
+      }),
+      Object.freeze({
+        id: 'S180-2',
+        topic: 'Panel hand at the joint',
+        text: 'The wall before the joint ends with a female (T03) vertical, which takes the male (T02) of the next wall\'s first panel, as inside one wall; that panel is M-F, not the M-M used at a corner post or wall channel. No corner post or other part is added.',
+      }),
+      Object.freeze({
+        id: 'S180-3',
+        topic: 'Channels at the joint',
+        text: 'Bottom and top channels are separate pieces for each wall, cut square (plumb on a raked top channel) and butted at the plan corner; they are not run through as one piece.',
+      }),
+    ]),
   }),
 
   // --- Panel size limits (supplier email, 4 season) -----------------------------------
@@ -86,6 +156,10 @@ export const SPEC_4SEASON = Object.freeze({
   // MODEL: low wall top-of-top-channel height and lean-to slope (84" front, 96" at 144").
   lowWallHeight: 84.0,
   roofSlope: L.tan, // rise per inch of run (1" per foot)
+  // MODEL: slope the roof edge sections (back channel, gutter, fascia) were captured at
+  // (scripts/extract-sections4.mjs). Visual only: build3d.js uses it to keep those members on
+  // the panel ends when the entered heights give another slope.
+  roofSectionSlope: L.tan,
   // MODEL: vertical members sit this far above the channel underside / below the channel top.
   seatBottom: L.z0,
   seatTop: 84.0 - L.z1_front,

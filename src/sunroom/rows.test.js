@@ -6,8 +6,8 @@
 import { describe, expect, it } from 'vitest'
 import { computeLayout, panelOption } from './layout.js'
 import { SPEC_4SEASON as S } from './spec4season.js'
-import { mergeRows, panelAt, panelRows, rowAt, setRowType, splitRow } from './rows.js'
-import { NO_SELECTION, click, doubleClick, level, reconcile, up } from './drill.js'
+import { mergeRows, panelAt, panelRows, rowAt, rowBands, setRowType, splitRow } from './rows.js'
+import { NO_SELECTION, click, doubleClick, isCellSelected, level, makeSelection, reconcile, rolesOf, selectColumn, selectRow, selectedPanels, up } from './drill.js'
 import { setPanelOption } from '../floorplan/geometry.js'
 
 function room(w, d, opts = {}) {
@@ -130,52 +130,175 @@ describe('row edits map onto documented panels only', () => {
 
 describe('drill-down selection', () => {
   const hit = (panel, role = null, wall = 2) => ({ wall, panel, role })
+  const W = (wall = 2) => makeSelection(wall)
+  const P = (...panels) => makeSelection(2, panels)
+  const R = (...cells) => makeSelection(2, [], cells.map(([panel, role]) => ({ panel, role })))
   it('click selects the wall; double-clicks drill wall -> panel -> row', () => {
     let s = click(NO_SELECTION, hit(1, 'main'))
-    expect(s).toEqual({ wall: 2, panel: -1, rows: [] })
+    expect(s).toEqual(W())
     // a double-click is click, click, dblclick
     s = click(s, hit(1, 'main'))
     s = click(s, hit(1, 'main'))
     s = doubleClick(s, hit(1, 'main'))
-    expect(s).toEqual({ wall: 2, panel: 1, rows: [] })
+    expect(s).toEqual(P(1))
     expect(level(s)).toBe('panel')
     s = click(s, hit(1, 'main'))
     s = click(s, hit(1, 'main'))
     s = doubleClick(s, hit(1, 'main'))
-    expect(s).toEqual({ wall: 2, panel: 1, rows: ['main'] })
+    expect(s).toEqual(R([1, 'main']))
     expect(level(s)).toBe('row')
   })
   it('row level: click picks another row, Ctrl+click toggles (multi-select)', () => {
-    let s = { wall: 2, panel: 1, rows: ['main'] }
+    let s = R([1, 'main'])
     s = click(s, hit(1, 'transom'), true)
-    expect(s.rows).toEqual(['main', 'transom'])
+    expect(rolesOf(s, 1)).toEqual(['main', 'transom'])
     s = click(s, hit(1, 'main'), true)
-    expect(s.rows).toEqual(['transom'])
+    expect(rolesOf(s, 1)).toEqual(['transom'])
     s = click(s, hit(1, 'knee'))
-    expect(s.rows).toEqual(['knee'])
+    expect(rolesOf(s, 1)).toEqual(['knee'])
+    // the last row toggled off leaves its panel selected
+    expect(click(R([1, 'knee']), hit(1, 'knee'), true)).toEqual(P(1))
   })
-  it('click on another panel returns to the wall level; another wall or empty space changes / clears', () => {
-    expect(click({ wall: 2, panel: 1, rows: ['main'] }, hit(0, 'main'))).toEqual({ wall: 2, panel: -1, rows: [] })
-    expect(click({ wall: 2, panel: 1, rows: [] }, hit(0, 'main', 3))).toEqual({ wall: 3, panel: -1, rows: [] })
-    expect(click({ wall: 2, panel: 1, rows: [] }, null)).toBe(NO_SELECTION)
+  it('click on a panel outside the selection returns to the wall level; another wall or empty space changes / clears', () => {
+    expect(click(R([1, 'main']), hit(0, 'main'))).toEqual(W())
+    expect(click(P(1), hit(0, 'main', 3))).toEqual(W(3))
+    expect(click(P(1), null)).toBe(NO_SELECTION)
+    expect(click(P(1), hit(-1))).toEqual(W()) // corner post / not on a panel
   })
   it('double-click on a different panel selects that panel', () => {
-    expect(doubleClick({ wall: 2, panel: 1, rows: ['main'] }, hit(3, 'main'))).toEqual({ wall: 2, panel: 3, rows: [] })
+    expect(doubleClick(R([1, 'main']), hit(3, 'main'))).toEqual(P(3))
   })
   it('up: row -> panel -> wall -> none', () => {
-    let s = { wall: 2, panel: 1, rows: ['main'] }
+    let s = R([1, 'main'])
     s = up(s)
-    expect(level(s)).toBe('panel')
+    expect(s).toEqual(P(1))
     s = up(s)
     expect(level(s)).toBe('wall')
     expect(up(s)).toBe(NO_SELECTION)
+    // rows on several panels go up to those panels
+    expect(up(R([3, 'knee'], [0, 'knee']))).toEqual(P(0, 3))
   })
   it('reconcile drops rows / panels the layout no longer has', () => {
     const lay = computeLayout(room(216, 144, { panels: { 2: 4 } }), S)
-    expect(reconcile({ wall: 2, panel: 1, rows: ['main', 'transom'] }, lay)).toEqual({ wall: 2, panel: 1, rows: ['main'] })
-    expect(reconcile({ wall: 2, panel: 9, rows: [] }, lay)).toEqual({ wall: 2, panel: -1, rows: [] })
-    expect(reconcile({ wall: 0, panel: 0, rows: [] }, lay)).toEqual({ wall: 0, panel: -1, rows: [] }) // house wall
-    const same = { wall: 2, panel: 1, rows: ['knee'] }
+    expect(reconcile(R([1, 'main'], [1, 'transom']), lay)).toEqual(R([1, 'main']))
+    expect(reconcile(P(9), lay)).toEqual(W())
+    expect(reconcile(makeSelection(0, [0]), lay)).toEqual(W(0)) // house wall
+    const same = R([1, 'knee'])
     expect(reconcile(same, lay)).toBe(same)
+    // several panels / rows: only the missing ones go
+    expect(reconcile(P(1, 3, 9), lay)).toEqual(P(1, 3))
+    expect(reconcile(R([0, 'knee'], [9, 'knee'], [2, 'transom']), lay)).toEqual(R([0, 'knee']))
+    // every row gone: back to their panels that still exist
+    expect(reconcile(R([2, 'transom'], [9, 'knee']), lay)).toEqual(P(2))
+    const many = P(0, 1, 2, 3)
+    expect(reconcile(many, lay)).toBe(many)
+  })
+})
+
+describe('multi-select: Ctrl + click', () => {
+  const hit = (panel, role = null) => ({ wall: 2, panel, role })
+  const P = (...panels) => makeSelection(2, panels)
+  const R = (...cells) => makeSelection(2, [], cells.map(([panel, role]) => ({ panel, role })))
+  it('wall level: Ctrl + click on a panel frame starts a panel selection, on a row a row selection', () => {
+    expect(click(makeSelection(2), hit(2, null), true)).toEqual(P(2))
+    expect(click(makeSelection(2), hit(2, 'knee'), true)).toEqual(R([2, 'knee']))
+    expect(click(makeSelection(2), hit(-1), true)).toEqual(makeSelection(2))
+  })
+  it('panel level: Ctrl + click anywhere on a panel adds / removes it (kept ascending)', () => {
+    let s = P(2)
+    s = click(s, hit(0, 'main'), true)
+    s = click(s, hit(3, null), true)
+    expect(s).toEqual(P(0, 2, 3))
+    expect(selectedPanels(s)).toEqual([0, 2, 3])
+    s = click(s, hit(2, 'knee'), true)
+    expect(s).toEqual(P(0, 3))
+    expect(level(click(click(s, hit(0), true), hit(3), true))).toBe('wall') // last one off
+  })
+  it('panel level: a plain click narrows several panels to the clicked one; double-click then drills into it', () => {
+    let s = P(0, 2, 3)
+    s = click(s, hit(2, 'main'))
+    expect(s).toEqual(P(2))
+    s = click(s, hit(2, 'main'))
+    s = doubleClick(s, hit(2, 'main'))
+    expect(s).toEqual(R([2, 'main']))
+    expect(click(P(0, 2), hit(1, 'main'))).toEqual(makeSelection(2)) // outside the selection
+  })
+  it('row level: Ctrl + click adds rows of other panels too; frames are ignored', () => {
+    let s = R([1, 'main'])
+    s = click(s, hit(3, 'main'), true)
+    s = click(s, hit(0, 'knee'), true)
+    expect(s).toEqual(R([0, 'knee'], [1, 'main'], [3, 'main']))
+    expect(selectedPanels(s)).toEqual([0, 1, 3])
+    expect(isCellSelected(s, 3, 'main')).toBe(true)
+    expect(isCellSelected(s, 3, 'knee')).toBe(false)
+    expect(click(s, hit(2, null), true)).toBe(s)
+    // plain click on a selected panel's row keeps just that row
+    expect(click(s, hit(3, 'knee'))).toEqual(R([3, 'knee']))
+    // double-click on a row of a selected panel selects it
+    expect(doubleClick(s, hit(0, 'main'))).toEqual(R([0, 'main']))
+  })
+  it('makeSelection never mixes panels and rows and drops duplicates', () => {
+    expect(makeSelection(2, [3, 1, 3], [])).toEqual({ wall: 2, panels: [1, 3], cells: [] })
+    expect(makeSelection(2, [1], [{ panel: 3, role: 'main' }, { panel: 0, role: 'knee' }, { panel: 3, role: 'main' }])).toEqual({
+      wall: 2,
+      panels: [],
+      cells: [
+        { panel: 0, role: 'knee' },
+        { panel: 3, role: 'main' },
+      ],
+    })
+  })
+})
+
+describe('multi-select: panel and row tabs', () => {
+  const P = (...panels) => makeSelection(2, panels)
+  const R = (...cells) => makeSelection(2, [], cells.map(([panel, role]) => ({ panel, role })))
+  it('panel tab selects that panel; Ctrl adds / removes it', () => {
+    expect(selectColumn(makeSelection(2), 1)).toEqual(P(1))
+    expect(selectColumn(R([0, 'main']), 1)).toEqual(P(1))
+    expect(selectColumn(P(0), 1, true)).toEqual(P(0, 1))
+    expect(selectColumn(P(0, 1), 1, true)).toEqual(P(0))
+    expect(selectColumn(P(1), 1, true)).toEqual(makeSelection(2))
+    expect(selectColumn(R([0, 'main']), 1, true)).toEqual(P(1)) // Ctrl on a row selection starts a panel selection
+    expect(selectColumn(NO_SELECTION, 1)).toBe(NO_SELECTION)
+  })
+  it('row bands come from the panel rows: door / solid lites are not bands', () => {
+    const plan = room(216, 144, {
+      panels: { 2: 4 },
+      windows: { 2: [null, { type: 'fixed', transom: true }, { type: 'door' }, { type: 'solid' }] },
+    })
+    const w = wallOf(computeLayout(plan, S), 2)
+    const bands = rowBands(w, S)
+    expect(bands.map((b) => b.role)).toEqual(['knee', 'main', 'transom']) // level front wall: the door has no header
+    const by = Object.fromEntries(bands.map((b) => [b.role, b.cells.map((c) => c.panel)]))
+    expect(by.knee).toEqual([0, 1])
+    expect(by.main).toEqual([0, 1])
+    expect(by.transom).toEqual([1])
+    // every band cell is a real row of that panel
+    for (const b of bands) for (const c of b.cells) expect(roles(w, c.panel)).toContain(c.role)
+  })
+  it('a door on a raked wall gives an "above door header" band of its own', () => {
+    const plan = room(216, 144, { panels: { 1: 3 }, windows: { 1: [{ type: 'door' }] } })
+    const w = wallOf(computeLayout(plan, S), 1)
+    expect(rowBands(w, S).map((b) => [b.role, b.cells.map((c) => c.panel)])).toEqual([
+      ['knee', [1, 2]],
+      ['main', [1, 2]],
+      ['header', [0]],
+    ])
+  })
+  it('row tab selects the row on every panel; Ctrl adds the band, or removes it when all of it is selected', () => {
+    const knee = [0, 1, 3].map((panel) => ({ panel, role: 'knee' }))
+    const main = [0, 1, 3].map((panel) => ({ panel, role: 'main' }))
+    expect(selectRow(makeSelection(2), knee)).toEqual(R([0, 'knee'], [1, 'knee'], [3, 'knee']))
+    let s = selectRow(P(0), knee)
+    expect(level(s)).toBe('row')
+    s = selectRow(s, main, true)
+    expect(s.cells).toHaveLength(6)
+    s = selectRow(s, knee, true)
+    expect(s).toEqual(R([0, 'main'], [1, 'main'], [3, 'main']))
+    expect(selectRow(s, main, true)).toEqual(makeSelection(2))
+    // partly selected band + Ctrl: completes it
+    expect(selectRow(R([1, 'knee']), knee, true)).toEqual(R([0, 'knee'], [1, 'knee'], [3, 'knee']))
+    expect(selectRow(makeSelection(2), [])).toEqual(makeSelection(2))
   })
 })

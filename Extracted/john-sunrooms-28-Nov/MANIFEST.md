@@ -41,6 +41,40 @@ What the email said: "DXF files for the glass stops and the 45 degree 4 season c
   - It warns "NOT FOR PRODUCTION" and **blocks the export**.
   - To lift the block: record the supplier's value and set `status: 'confirmed'` in `spec4season.js`.
 
+## Decision 2026-12-07: 45° corners built on assumed values (cut list rules v4)
+
+John had not answered item 2 below, so the project decided to go ahead on best-judgement values and check them with him afterwards. In `spec4season.js`, `corner45.status` is now `'assumed'`. The measurement record in `sections4.json` stays `'provisional'`.
+
+| Id | Topic | Value assumed |
+|---|---|---|
+| A45-1 | Corner allowance | 2.825886", measured from `4SeasonParts-All.dxf` |
+| A45-2 | Inside clip part | The drawn clip, listed as `Clip45` (a placeholder, not a die number) |
+| A45-3 | Channel finish | Mitre on the bisector, 67.5° saw angle, as at 90° corners |
+| A45-4 | Skin and clip length | Bottom seat line to the lower top seat line, cut square, as for the 90° post |
+
+- **What changed:** 45° rooms now export. Every row that depends on an assumption shows its ids in the Assumption column:
+  - corner skin: A45-1, A45-4;
+  - inside clip: A45-1, A45-2, A45-4;
+  - every member on a wall that ends at a 45° corner: A45-1;
+  - channels cut by the 45° mitre: also A45-3.
+- **In the export:** the Notes sheet lists the four assumptions in full.
+- **What did not change:** pieces, lengths and angles are the same as v3. Rooms with only 90° corners give byte-identical output.
+- **To review:** check each A45 id against John's answer. If he confirms everything, set `status: 'confirmed'`, record his source, and bump `CUTLIST_RULES_VERSION`. If any value differs, set `status: 'provisional'` to bring back the production block until the value is fixed.
+
+## Decision 2026-12-07: straight (180°) joints built as a panel joint (cut list rules v5)
+
+Two walls in line (for example after splitting a wall) used to be refused, and both walls were left out. The user decided to build them as a straight panel joint, the same joint as between two panels of one wall. None of the supplier files cover it. In `spec4season.js`, `straightJoint.status` is `'assumed'`.
+
+| Id | Topic | Value assumed |
+|---|---|---|
+| S180-1 | Joint position | Joint centred on the plan corner: each wall deducts P/2 (0.75"), so the openings either side are P (1.5") apart |
+| S180-2 | Panel hand | The wall before the joint ends on a female (T03), which takes the next wall's first male (T02); no post or other part |
+| S180-3 | Channels | Separate bottom and top channels per wall, cut square (plumb on the rake) and butted at the joint |
+
+- **Rows flagged:** every member on a wall with a straight joint shows S180-1. The female and male verticals that meet at the joint also show S180-2, and channels cut at the joint also show S180-3. The Notes sheet lists all three in full.
+- **What did not change:** rooms without a 180° joint give the same layout and cut-list rows as v4 (checked in `straightJoint.test.js`).
+- **To review:** if John confirms, set `status: 'confirmed'` and bump `CUTLIST_RULES_VERSION`. Any other status refuses 180° joints again, as before v5.
+
 ## Open items with the supplier
 
 1. **Assumed:** do slider and casement main openings get frame glass stops? gs4.py has no sashes. These rows are marked "assumed" in the cut list and the export.
@@ -49,3 +83,4 @@ What the email said: "DXF files for the glass stops and the 45 degree 4 season c
    - the die or part number of the inside clip;
    - how the bottom and top channels finish at a 45° corner. We assumed a mitre on the bisector (67.5° saw angle), as at 90° corners;
    - whether the skin and clip run full height, cut flat at the lower top seat line, like the 90° post.
+3. **Straight (180°) joint between two walls in line:** is it built as an ordinary panel joint (P = 1.5" between the openings, centred on the line where the walls meet, female to male, no post)? Do the bottom and top channels run through as one piece, or are they butted? Built on S180-1..3 until he answers.

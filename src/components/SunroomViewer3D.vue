@@ -9,15 +9,29 @@ import { buildCutListWorkbook } from '../sunroom/cutlistExport.js'
 import PartsList from './PartsList.vue'
 import { applyExplode, prepareExplode, wallExplodeOffset } from '../sunroom/explode.js'
 import { SECTIONS_4SEASON } from '../sunroom/spec4season.js'
-import { outwardNormal, wallEndpoints, wallLength } from '../floorplan/geometry.js'
+import { interiorAngle, outwardNormal, wallEndpoints, wallLength } from '../floorplan/geometry.js'
 import { formatAngle, formatInches, formatMm } from '../floorplan/units.js'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
 import DimensionsPanel from './DimensionsPanel.vue'
 import WallElevation from './WallElevation.vue'
-import { panelAt, panelRows, rowAt, MAIN_ROLES } from '../sunroom/rows.js'
+import { panelAt, panelRows, rowAt, rowBands, MAIN_ROLES } from '../sunroom/rows.js'
+import { panelTopAt } from '../sunroom/layout.js'
 import { SLIDER_MOTION, easeSlide } from '../sunroom/slider.js'
-import { click as drillClick, doubleClick as drillDoubleClick, level as drillLevel, reconcile, up as drillUp } from '../sunroom/drill.js'
+import {
+  NO_SELECTION,
+  click as drillClick,
+  doubleClick as drillDoubleClick,
+  isCellSelected,
+  level as drillLevel,
+  makeSelection,
+  reconcile,
+  rolesOf,
+  selectColumn,
+  selectRow,
+  selectedPanels,
+  up as drillUp,
+} from '../sunroom/drill.js'
 import { useIsPhone } from '../useMedia.js'
 import { ALL_LAYERS_ON, LAYERS, PEEL_MAX, layerOf, peel, peelLevel, solo } from '../sunroom/layers.js'
 
@@ -31,13 +45,13 @@ const { plan, unit } = useFloorPlan()
 // The wall editor's open wall is the 3D selection (edited in the Dimensions panel).
 const { editor, open: selectWall, close: deselectWall, setLength, orientation, lock, house } = useWallEditor()
 
-// Drill-down selection wall -> panel -> row(s) (UI only, sunroom/drill.js). The wall part is the
-// wall editor's open wall; panel / rows are kept per wall, so changing the wall resets them.
-const drill = ref({ wall: -1, panel: -1, rows: [] })
+// Drill-down selection wall -> panel(s) -> row(s) (UI only, sunroom/drill.js). The wall part is the
+// wall editor's open wall; panels / rows are kept per wall, so changing the wall resets them.
+const drill = ref(NO_SELECTION)
 const selection = computed(() => {
   const wall = editor.open ? editor.wall : -1
   const d = drill.value
-  return reconcile(d.wall === wall && wall >= 0 ? d : { wall, panel: -1, rows: [] }, props.layout)
+  return reconcile(d.wall === wall && wall >= 0 ? d : makeSelection(wall), props.layout)
 })
 const showElevation = computed(() => selection.value.wall >= 0 && !plan.value.walls[selection.value.wall]?.house)
 function applyDrill(next) {
@@ -46,7 +60,7 @@ function applyDrill(next) {
     if (next.wall >= 0) selectWall(next.wall)
     else deselectWall()
   }
-  drill.value = { wall: next.wall, panel: next.panel, rows: [...next.rows] }
+  drill.value = makeSelection(next.wall, next.panels, next.cells)
 }
 
 const root = ref(null)
@@ -154,6 +168,22 @@ function disposeDims() {
   dims = null
 }
 
+/**
+ * Why plan wall i is not drawn in 3D, from the layout's own errors (display only): the wall's
+ * error, or the error at an end vertex (an unsupported corner angle drops both walls meeting
+ * there). null when the wall is built, or is the house wall.
+ */
+function unbuiltReason(i) {
+  const lay = props.layout
+  if (plan.value.walls[i]?.house) return null
+  const lw = lay.walls.find((q) => q.index === i)
+  if (!lw) return lay.errors.find((e) => e.wall == null && e.vertex == null)?.message ?? 'This wall is not built.'
+  if (lw.buildable) return null
+  if (lw.error) return lw.error
+  const ends = [lw.leftEnd.vertex, lw.rightEnd.vertex]
+  return lay.errors.find((e) => e.vertex != null && ends.includes(e.vertex))?.message ?? 'This wall is not built.'
+}
+
 function buildDims() {
   disposeDims()
   dims = new THREE.Group()
@@ -161,6 +191,17 @@ function buildDims() {
   const p = plan.value
   const pts = []
   const at = (q, y = DIM_HEIGHT_IN) => new THREE.Vector3(q.x, y, q.y)
+  // a chip at every corner the layout refuses, so a wall missing from the model says why
+  for (const e of props.layout.errors) {
+    if (e.vertex == null || !p.vertices[e.vertex]) continue
+    const chip = document.createElement('div')
+    chip.className = 'corner3d-error'
+    chip.textContent = `⚠ ${formatAngle(interiorAngle(p, e.vertex))} corner: walls not built`
+    chip.title = e.message
+    const label = new CSS2DObject(chip)
+    label.position.copy(at(p.vertices[e.vertex], props.layout.spec.lowWallHeight + 12))
+    dims.add(label)
+  }
   p.walls.forEach((w, i) => {
     const [a, b] = wallEndpoints(p, i)
     const n = outwardNormal(p, i)
@@ -173,10 +214,11 @@ function buildDims() {
     pts.push(at(a), at(ext(a2)), at(b), at(ext(b2))) // extension lines
 
     const el = document.createElement('button')
-    el.className = 'dim3d' + (w.house ? ' house' : '') + (editor.open && editor.wall === i ? ' active' : '')
+    const reason = unbuiltReason(i)
+    el.className = 'dim3d' + (w.house ? ' house' : '') + (reason ? ' unbuilt' : '') + (editor.open && editor.wall === i ? ' active' : '')
     const len = wallLength(p, i)
     el.textContent = unit.value === 'mm' ? formatMm(len) : formatInches(len)
-    el.title = w.house ? 'House wall — select to edit width' : 'Select wall to edit width'
+    el.title = w.house ? 'House wall — select to edit width' : reason ? `Not built: ${reason}` : 'Select wall to edit width'
     el.addEventListener('pointerdown', (e) => e.stopPropagation())
     el.addEventListener('click', () => selectWall(i))
     const label = new CSS2DObject(el)
@@ -194,8 +236,20 @@ function buildDims() {
 // front instead of a wall behind it, and walls that are not built (errors) stay selectable.
 // ---------------------------------------------------------------------------
 const pickHidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide })
+// The selected wall's tint lies in the same plane as the members' exterior faces (channels,
+// posts, receivers), which made it flicker (z-fighting). Polygon offset pulls it toward the camera
+// in the depth test only, so it wins consistently at any distance; the surface itself (and so
+// picking) does not move.
 const pickSelected = new THREE.MeshBasicMaterial({
   color: 0x2c4770, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide,
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+})
+// A wall the layout does not build (unsupported corner, no panel count fits, ...) has no members,
+// so it would simply be missing from the model. Its pick surface is shown as a red ghost instead,
+// so the gap reads as "not built" rather than as a rendering failure. Display only.
+const pickUnbuilt = new THREE.MeshBasicMaterial({
+  color: 0xc62828, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide,
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
 })
 const highlightMats = new Map() // base material -> highlighted clone (per build)
 const hoverMats = new Map() // base material -> hover clone (per build)
@@ -237,6 +291,7 @@ function buildPicks() {
     ], 3))
     const m = new THREE.Mesh(geo, pickHidden)
     m.userData.wallIndex = i
+    m.userData.unbuilt = !!unbuiltReason(i)
     m.renderOrder = 10
     picks.add(m)
   })
@@ -285,6 +340,23 @@ function drillOf(mat) {
   return drillMats.get(mat)
 }
 
+const previewMats = new Map() // base material -> preview clone (what a click / tab would select)
+function previewOf(mat) {
+  if (!previewMats.has(mat)) {
+    const h = mat.clone()
+    if (h.emissive) {
+      h.emissive.set(0x2f80ed)
+      h.emissiveIntensity = 0.35
+    }
+    if (h.transparent) {
+      h.color.set(0x9cc3f0)
+      h.opacity = Math.max(h.opacity, 0.45)
+    }
+    previewMats.set(mat, h)
+  }
+  return previewMats.get(mat)
+}
+
 function clearHighlightMats() {
   for (const m of highlightMats.values()) m.dispose()
   highlightMats.clear()
@@ -292,22 +364,34 @@ function clearHighlightMats() {
   hoverMats.clear()
   for (const m of drillMats.values()) m.dispose()
   drillMats.clear()
+  for (const m of previewMats.values()) m.dispose()
+  previewMats.clear()
 }
 
 /**
- * Mesh-name test for the drilled panel / rows of the selected wall (names from build3d.js:
+ * Mesh-name test for the drilled panels / rows of the selected wall (names from build3d.js:
  * p<n>-..., lite j glass p<n>-glass-<j+1>[a|b], the main lite's sash / door leaf / solid infill).
+ * Several panels, or rows on several panels, can be selected (sunroom/drill.js).
  */
 function drillMatcher() {
-  const s = selection.value
-  if (s.panel < 0) return null
-  const n = s.panel + 1
-  const prefix = `p${n}-`
-  if (!s.rows.length) return (name) => name.startsWith(prefix)
+  return selectionMatcher(selection.value)
+}
+/** Mesh-name test for any selection-shaped object (the selection itself, or a hover preview). */
+function selectionMatcher(s) {
+  const ks = selectedPanels(s)
+  if (!ks.length) return null
   const lw = props.layout.walls.find((w) => w.index === s.wall)
-  const p = lw?.panels[s.panel]
+  const tests = ks.map((k) => panelMatcher(lw, k, rolesOf(s, k))).filter(Boolean)
+  return tests.length ? (name) => tests.some((t) => t(name)) : null
+}
+/** Mesh-name test for panel k (0-based): the whole panel, or only the given rows of it. */
+function panelMatcher(lw, k, roles) {
+  const n = k + 1
+  const prefix = `p${n}-`
+  if (!roles.length) return (name) => name.startsWith(prefix)
+  const p = lw?.panels[k]
   if (!p) return null
-  const rows = panelRows(lw, p, props.layout.spec).rows.filter((r) => s.rows.includes(r.role))
+  const rows = panelRows(lw, p, props.layout.spec).rows.filter((r) => roles.includes(r.role))
   const glass = new Set(rows.map((r) => r.index + 1))
   const main = rows.some((r) => MAIN_ROLES.includes(r.role))
   const mainRe = new RegExp(`^p${n}-(sash|door-leaf|solid-infill|door-handle|sash-handle)`)
@@ -325,6 +409,7 @@ function applySelection() {
   const sel = editor.open ? editor.wall : -1
   const houseSelected = sel >= 0 && !!plan.value.walls[sel]?.house
   const drilled = drillMatcher()
+  const previewed = previewMatcher()
   model.traverse((o) => {
     if (!o.isMesh) return
     if (o.userData.baseMaterial === undefined) o.userData.baseMaterial = o.material
@@ -336,9 +421,10 @@ function applySelection() {
     const hovered = hoverKey !== null && !o.userData.context && componentKey(o) === hoverKey
     const base = o.userData.baseMaterial
     const drill = on && wallGroup && drilled && drilled(o.name)
-    o.material = hovered ? hoverOf(base) : drill ? drillOf(base) : on ? highlightOf(base) : base
+    const prev = wallGroup && previewed && wallGroup.name === `wall-${previewed.wall}` && previewed.test(o.name)
+    o.material = hovered ? hoverOf(base) : drill ? drillOf(base) : prev ? previewOf(base) : on ? highlightOf(base) : base
   })
-  for (const m of picks.children) m.material = m.userData.wallIndex === sel ? pickSelected : pickHidden
+  for (const m of picks.children) m.material = m.userData.wallIndex === sel ? pickSelected : m.userData.unbuilt ? pickUnbuilt : pickHidden
 }
 
 function pickAt(e) {
@@ -427,6 +513,7 @@ function updateHover() {
   if (!renderer || !lastPointer) return
   const mesh = shiftDown ? pickComponent(lastPointer) : null
   setHover(mesh ? componentKey(mesh) : null)
+  setHoverCell(shiftDown || isolated.value ? null : hoverCellAt(lastPointer))
   const over = shiftDown ? !!mesh : !isolated.value && pickAt(lastPointer) >= 0
   renderer.domElement.style.cursor = over ? 'pointer' : ''
 }
@@ -435,6 +522,7 @@ function onPointerMove(e) {
   if (e.buttons) {
     // orbit / pan drag: no hover feedback
     setHover(null)
+    setHoverCell(null)
     return
   }
   lastPointer = { clientX: e.clientX, clientY: e.clientY }
@@ -448,6 +536,159 @@ function onPointerMove(e) {
 function onPointerLeave() {
   lastPointer = null
   setHover(null)
+  setHoverCell(null)
+}
+
+// ---------------------------------------------------------------------------
+// Multi-select in 3D, as in the elevation (sunroom/drill.js; visual only). Every wall with a
+// panel layout has hover tabs: one above each panel (selects it) and one left of the wall per
+// row band (selects that row on every panel). They appear while their panel / row is hovered,
+// on any wall: a tab on a wall that is not selected selects that wall and the panel / row in
+// one click. Ctrl + click adds / removes on the selected wall. On the selected wall the panel /
+// row under the pointer is also previewed (what a click would select: the row at row level,
+// otherwise the panel). Tab positions come from the layout openings and rails, like the elevation.
+// ---------------------------------------------------------------------------
+let hoverCell = null // { wall, panel, role } under the pointer (any wall with panels)
+let tabPreview = null // selection-shaped: what the hovered tab would select
+let tabs = null // THREE.Group: one child group of CSS2D tab buttons per wall
+let tabsFor = null // the layout the tabs were built for
+let tabEls = [] // { el, wall, kind: 'col' | 'row', k, band }
+const tabOffset = new THREE.Vector3()
+const TAB_OUT_IN = 3 // in front of the wall's exterior line, inches
+const TAB_COL_UP_IN = 7 // panel tabs: above the panel top
+const TAB_ROW_S_IN = -9 // row tabs: left of the wall's start (seen from outside)
+const TAB_ROW_GAP_IN = 9 // row tabs: least height between two tabs
+
+function hoverCellAt(e) {
+  const h = drillHitAt(e)
+  return h && h.wall >= 0 && h.panel >= 0 ? { wall: h.wall, panel: h.panel, role: h.role } : null
+}
+function setHoverCell(cell) {
+  if (cell?.wall === hoverCell?.wall && cell?.panel === hoverCell?.panel && cell?.role === hoverCell?.role) return
+  hoverCell = cell
+  updateTabs()
+  applySelection()
+}
+function setTabPreview(sel) {
+  tabPreview = sel
+  applySelection()
+}
+/**
+ * Preview: { wall, test } — the hovered tab's selection (any wall), else, on the selected wall,
+ * what a click on the hovered cell would act on. null = nothing previewed.
+ */
+function previewMatcher() {
+  if (isolated.value) return null
+  if (tabPreview) return { wall: tabPreview.wall, test: selectionMatcher(tabPreview) }
+  const s = selection.value
+  if (s.wall < 0 || !hoverCell || hoverCell.wall !== s.wall) return null
+  const cell = { panel: hoverCell.panel, role: hoverCell.role }
+  const sel = drillLevel(s) === 'row' && cell.role ? makeSelection(s.wall, [], [cell]) : makeSelection(s.wall, [cell.panel])
+  return { wall: s.wall, test: selectionMatcher(sel) }
+}
+
+function disposeTabs() {
+  if (tabs) {
+    scene.remove(tabs)
+    tabs.traverse((o) => o.isCSS2DObject && o.element.remove())
+  }
+  tabs = null
+  tabsFor = null
+  tabEls = []
+  tabPreview = null
+}
+function tabButton(kind, label) {
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = `tab3d ${kind}`
+  el.title = label
+  el.setAttribute('aria-label', label)
+  el.innerHTML = '<span class="material-icons" aria-hidden="true">drag_indicator</span>'
+  el.addEventListener('pointerdown', (e) => e.stopPropagation())
+  el.addEventListener('dblclick', (e) => e.stopPropagation())
+  el.addEventListener('pointerleave', () => setTabPreview(null))
+  return el
+}
+const tabAdditive = (e) => e.ctrlKey || e.metaKey || e.shiftKey
+/** Selection a tab click starts from: the current one on the selected wall (Ctrl adds to it), else that wall alone. */
+function tabBase(wall, e) {
+  const s = selection.value
+  return s.wall === wall ? { base: s, additive: tabAdditive(e) } : { base: makeSelection(wall), additive: false }
+}
+/** Build the tabs of every wall with panels (only when the layout changed); otherwise refresh their state. */
+function syncTabs() {
+  if (tabsFor === props.layout) return updateTabs()
+  disposeTabs()
+  if (hoverCell) setHoverCell(null) // it belonged to the previous layout
+  const spec = props.layout.spec
+  tabs = new THREE.Group()
+  tabs.name = 'selection-tabs'
+  for (const lw of props.layout.walls) {
+    if (plan.value.walls[lw.index]?.house || !lw.panels.length) continue
+    const wi = lw.index
+    const g = new THREE.Group()
+    g.userData.wallIndex = wi
+    tabs.add(g)
+    // wall-local (s, height) -> world, just outside the exterior line (layout.wallPoint with d < 0)
+    const at = (sv, z) =>
+      new THREE.Vector3(lw.origin.x + lw.right.x * sv - lw.inward.x * TAB_OUT_IN, z, lw.origin.y + lw.right.y * sv - lw.inward.y * TAB_OUT_IN)
+    const add = (el, pos, info) => {
+      const o = new CSS2DObject(el)
+      o.position.copy(pos)
+      g.add(o)
+      tabEls.push({ el, wall: wi, ...info })
+    }
+    lw.panels.forEach((p, k) => {
+      const el = tabButton('col', `${lw.name} wall · select panel ${k + 1} · Ctrl + click to add or remove it`)
+      el.addEventListener('click', (e) => {
+        const { base, additive } = tabBase(wi, e)
+        applyDrill(selectColumn(base, k, additive))
+      })
+      el.addEventListener('pointerenter', () => setTabPreview(makeSelection(wi, [k])))
+      const top = Math.max(panelTopAt(lw, p.s0, spec), panelTopAt(lw, p.s1, spec))
+      add(el, at((p.s0 + p.s1) / 2, top + TAB_COL_UP_IN), { kind: 'col', k })
+    })
+    // row bands at their row on the leftmost panel that has them, kept apart
+    const bands = rowBands(lw, spec)
+      .map((b) => {
+        const row = panelRows(lw, lw.panels[b.cells[0].panel], spec).rows.find((r) => r.role === b.role)
+        return { ...b, z: (row.z0 + (row.top0 + row.top1) / 2) / 2 }
+      })
+      .sort((a, b) => a.z - b.z)
+    for (let j = 1; j < bands.length; j++) bands[j].z = Math.max(bands[j].z, bands[j - 1].z + TAB_ROW_GAP_IN)
+    for (const b of bands) {
+      const el = tabButton('row', `${lw.name} wall · select every ${b.label.toLowerCase()} row (${b.cells.length}) · Ctrl + click to add or remove them`)
+      el.addEventListener('click', (e) => {
+        const { base, additive } = tabBase(wi, e)
+        applyDrill(selectRow(base, b.cells, additive))
+      })
+      el.addEventListener('pointerenter', () => setTabPreview(makeSelection(wi, [], b.cells)))
+      add(el, at(TAB_ROW_S_IN, b.z), { kind: 'row', band: b })
+    }
+  }
+  scene.add(tabs)
+  tabsFor = props.layout
+  updateTabs()
+  updateOverlays()
+}
+/** Tab states: shown while their panel / row is hovered, highlighted while all of it is selected. */
+function updateTabs() {
+  if (!tabs) return
+  const s = selection.value
+  const lv = drillLevel(s)
+  const h = hoverCell
+  for (const t of tabEls) {
+    const mine = s.wall === t.wall
+    const on =
+      mine &&
+      (t.kind === 'col'
+        ? lv === 'panel' && s.panels.includes(t.k)
+        : lv === 'row' && t.band.cells.every((c) => isCellSelected(s, c.panel, c.role)))
+    const over = !!h && h.wall === t.wall
+    const show = over && (t.kind === 'col' ? h.panel === t.k : h.role === t.band.role)
+    t.el.classList.toggle('on', on)
+    t.el.classList.toggle('show', show)
+  }
 }
 function onKeyDown(e) {
   if (e.key === 'Escape' && props.active) {
@@ -608,7 +849,10 @@ function applyVisibility() {
     if (o.isMesh) o.visible = iso ? isolatedMeshes.includes(o) : !!vis[layerOf(topGroupOf(o), o.name)]
   })
 }
-watch(layers, applyVisibility)
+watch(layers, () => {
+  applyVisibility()
+  updateOverlays()
+})
 
 // ---------------------------------------------------------------------------
 // Parts list (sunroom/cutlist.js). The cut list is numeric (layout + die sections); the viewer
@@ -733,6 +977,11 @@ function buildIsoDims() {
 function updateOverlays() {
   if (dims) dims.visible = !isolated.value && explodeT === 0
   if (picks) picks.visible = !isolated.value
+  // selection tabs: with the walls, travelling with their wall in the exploded view
+  if (tabs) {
+    tabs.visible = !isolated.value && !!layers.value.walls
+    if (model) for (const g of tabs.children) g.position.copy(wallExplodeOffset(model, g.userData.wallIndex, explodeT, tabOffset))
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -876,6 +1125,7 @@ function rebuild() {
   model = group
   scene.add(model)
   buildDims()
+  syncTabs() // the layout changed: tabs follow the new openings / rails
   buildPicks()
   applySelection()
   applyVisibility()
@@ -978,6 +1228,7 @@ watch(unit, () => {
 watch([unit, () => editor.open, () => editor.wall, selection], () => {
   if (renderer && model) {
     buildDims()
+    syncTabs()
     applySelection()
     updateOverlays()
   }
@@ -1000,11 +1251,13 @@ onBeforeUnmount(() => {
   window.removeEventListener('blur', onBlur)
   disposeDims()
   disposePicks()
+  disposeTabs()
   disposeIsoDims()
   isoDimMaterial.dispose()
   clearHighlightMats()
   pickHidden.dispose()
   pickSelected.dispose()
+  pickUnbuilt.dispose()
   labelRenderer?.domElement.remove()
   if (model) disposeGroup(model)
   controls?.dispose()
@@ -1159,7 +1412,7 @@ defineExpose({ fit })
       @select="applyDrill"
       @slide="setSlide"
     />
-    <div v-else-if="!isolated && !showParts && !isPhone" class="hint">Click a wall to select it · double-click to drill into panels and rows · <kbd>Shift</kbd> + click a part to isolate it</div>
+    <div v-else-if="!isolated && !showParts && !isPhone" class="hint">Click a wall to select it · double-click to drill into panels and rows · <kbd>Ctrl</kbd> + click to select several · <kbd>Shift</kbd> + click a part to isolate it</div>
   </div>
 </template>
 
@@ -1194,9 +1447,78 @@ defineExpose({ fit })
   border-color: var(--brand);
   box-shadow: 0 0 0 1px var(--brand);
 }
+.viewer :deep(.dim3d.unbuilt) {
+  color: #b71c1c;
+  border-color: #e3a3a3;
+  background: rgba(253, 236, 236, 0.95);
+}
+.viewer :deep(.corner3d-error) {
+  pointer-events: auto;
+  border: 1px solid #e3a3a3;
+  background: rgba(253, 236, 236, 0.95);
+  color: #b71c1c;
+  font: 600 11px/1.2 Roboto, 'Segoe UI', system-ui, sans-serif;
+  padding: 3px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+  cursor: help;
+}
 .viewer :deep(.dim3d.house) {
   color: #5b6472;
   background: rgba(238, 240, 243, 0.92);
+}
+/* selection tabs on the selected wall (same roles as the elevation's tabs). Hidden tabs take no
+   pointer events, so they never block the model; a tab stays up for a moment after its panel /
+   row is left so the pointer can reach it, and stays while hovered. */
+.viewer :deep(.tab3d) {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #9aa3ad;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #5b6472;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s, visibility 0s linear 0.6s;
+}
+.viewer :deep(.tab3d .material-icons) {
+  font-size: 16px;
+}
+.viewer :deep(.tab3d.col .material-icons) {
+  transform: rotate(90deg);
+}
+.viewer :deep(.tab3d.show),
+.viewer :deep(.tab3d.on),
+.viewer :deep(.tab3d:hover) {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.viewer :deep(.tab3d:hover) {
+  background: #e8eef6;
+  border-color: #2c4770;
+  color: #2c4770;
+}
+.viewer :deep(.tab3d.col.on) {
+  background: #2c4770;
+  border-color: #2c4770;
+  color: #fff;
+}
+.viewer :deep(.tab3d.row.on) {
+  background: #f7d77a;
+  border-color: #c08a00;
+  color: #5b4300;
+}
+@media (hover: none) {
+  .viewer :deep(.tab3d) {
+    opacity: 0.7;
+    visibility: visible;
+  }
 }
 .panel {
   position: absolute;

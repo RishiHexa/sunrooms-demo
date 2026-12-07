@@ -69,6 +69,25 @@ export function panelRows(wall, panel, spec) {
   return { rows, rails }
 }
 
+/**
+ * Roles that run across a wall as horizontal bands (the elevation's row tabs), bottom -> top.
+ * Door and solid lites are full height, so they are not a band: select them with their panel.
+ */
+export const BAND_ROLES = Object.freeze(['knee', 'main', 'transom', 'header'])
+
+/**
+ * Row bands of a laid-out wall: each band role present, with the panels that have that row.
+ * Selection only; built from panelRows, like everything else here.
+ * @returns {{ role, label, cells: { panel, role }[] }[]} in BAND_ROLES order
+ */
+export function rowBands(wall, spec) {
+  const byRole = new Map(BAND_ROLES.map((r) => [r, []]))
+  wall.panels.forEach((p, k) => {
+    for (const row of panelRows(wall, p, spec).rows) byRole.get(row.role)?.push({ panel: k, role: row.role })
+  })
+  return BAND_ROLES.filter((r) => byRole.get(r).length).map((r) => ({ role: r, label: ROW_LABELS[r], cells: byRole.get(r) }))
+}
+
 /** Panel index at wall-local s (joints split halfway between the openings), or -1. */
 export function panelAt(wall, s, joint) {
   return wall.panels.findIndex((p) => s >= p.s0 - joint / 2 && s <= p.s1 + joint / 2)

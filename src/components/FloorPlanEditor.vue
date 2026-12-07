@@ -4,6 +4,8 @@ import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
 import {
   bounds,
+  canChamferCorner,
+  chamferCorner,
   interiorAngle,
   moveVertex,
   outwardNormal,
@@ -15,14 +17,19 @@ import {
   wallEndpoints,
   wallLength,
 } from '../floorplan/geometry.js'
-import { formatAngle, formatInches, formatMm, toFractionParts } from '../floorplan/units.js'
+import { editValue, formatAngle, formatInches, formatMm, parseLength, toFractionParts } from '../floorplan/units.js'
 import DimensionEditor from './DimensionEditor.vue'
 import ConstraintToggles from './ConstraintToggles.vue'
 import { useSunroom } from '../sunroom/useSunroom.js'
+import { wallLabel, wallNumbers } from '../sunroom/wallNumbers.js'
 
 const { plan, unit, canUndo, canRedo, commit, preview, commitFrom, undo, redo } = useFloorPlan()
 const { layout } = useSunroom()
-const wallNames = computed(() => new Map(layout.value.walls.map((w) => [w.index, w.name])))
+// "Wall 2 (Front)": same numbering as the build summary (display only; see wallNumbers.js)
+const wallNames = computed(() => {
+  const nums = wallNumbers(layout.value.walls)
+  return new Map(layout.value.walls.map((w) => [w.index, wallLabel(nums.get(w.index), w.name)]))
+})
 
 // ---------------------------------------------------------------------------
 // View transform (screen px = inches * scale + offset). Visual only.
@@ -102,6 +109,11 @@ const walls = computed(() => {
     const labelText = unit.value === 'mm' ? formatMm(lengthIn) : formatInches(lengthIn)
     const labelHalfW = labelText.length * 3.6 + 4
     const toggleOffset = DIM_OFFSET_PX + Math.abs(n.x) * labelHalfW + Math.abs(n.y) * 9 + TOGGLE_GAP_PX
+    // Wall name inside the room, pushed clear of the wall by its half-size along the normal
+    // (11px uppercase with letter-spacing: ~7.6px per character).
+    const name = wall.house ? 'House' : wallNames.value.get(i) ?? ''
+    const nameHalfW = name.length * 3.8
+    const nameOffset = 10 + Math.abs(n.x) * nameHalfW + Math.abs(n.y) * 7
     return {
       index: i,
       wall,
@@ -119,8 +131,10 @@ const walls = computed(() => {
       togglesLayout: horizontalish ? 'row' : 'column',
       fraction: fractionLabel(lengthIn),
       mm: formatMm(lengthIn),
-      name: wall.house ? 'House' : wallNames.value.get(i) ?? '',
-      nameAt: off(mid, -24),
+      name,
+      nameAt: off(mid, -Math.max(24, nameOffset)),
+      // only when the wall is long enough to hold the name along it
+      nameFits: Math.hypot(b.x - a.x, b.y - a.y) > Math.max(70, Math.abs(n.y) * nameHalfW * 2 + 20),
     }
   })
 })
@@ -156,6 +170,29 @@ const angles = computed(() => {
       text: formatAngle(deg),
     }
   })
+})
+
+// "45° corner" buttons: one outside each square corner between two sunroom walls, on the
+// outward bisector, clear of the angle label.
+const CHAMFER_BTN_PX = 26
+const chamferButtons = computed(() => {
+  const p = plan.value
+  const sv = screenVertices.value
+  const n = sv.length
+  const out = []
+  for (let i = 0; i < n; i++) {
+    if (!canChamferCorner(p, i)) continue
+    const cur = sv[i]
+    const u = (q) => {
+      const l = Math.hypot(q.x - cur.x, q.y - cur.y) || 1
+      return { x: (q.x - cur.x) / l, y: (q.y - cur.y) / l }
+    }
+    const a = u(sv[(i - 1 + n) % n])
+    const b = u(sv[(i + 1) % n])
+    const bl = Math.hypot(a.x + b.x, a.y + b.y) || 1
+    out.push({ index: i, at: { x: cur.x - ((a.x + b.x) / bl) * CHAMFER_BTN_PX, y: cur.y - ((a.y + b.y) / bl) * CHAMFER_BTN_PX } })
+  }
+  return out
 })
 
 // Background grid (visual only), step chosen so cells stay readable.
@@ -201,6 +238,7 @@ function onVertexDown(i, e) {
   e.preventDefault()
   e.stopPropagation()
   closeEditor()
+  closeChamfer()
   const start = localPoint(e)
   const v = plan.value.vertices[i]
   const sv = toScreen(v)
@@ -232,6 +270,7 @@ function onBackgroundDown(e) {
   if (e.button !== 0 && e.button !== 1) return
   if (pointer?.kind === 'vertex') return // finish the vertex drag first
   closeEditor()
+  closeChamfer()
   const start = localPoint(e)
   if (e.pointerType === 'touch') {
     touches.set(e.pointerId, start)
@@ -326,8 +365,57 @@ function onWheel(e) {
 // ---------------------------------------------------------------------------
 function onSplit(i) {
   closeEditor()
+  closeChamfer()
   apply(splitWall(plan.value, i))
 }
+
+// ---------------------------------------------------------------------------
+// 45° corner: replace a square corner by a corner wall (geometry.js chamferCorner)
+// ---------------------------------------------------------------------------
+// Pre-filled set-back: 18", the set-back on the supplier's studio floor drawing (M40467). A
+// drawing aid only; the user types the value they want.
+const CHAMFER_PREFILL_IN = 18
+const chamfer = reactive({ vertex: null, at: null, text: '', error: '' })
+const chamferInput = ref(null)
+
+function openChamfer(btn) {
+  closeEditor()
+  chamfer.vertex = btn.index
+  chamfer.at = btn.at
+  chamfer.text = editValue(CHAMFER_PREFILL_IN, unit.value)
+  chamfer.error = ''
+  nextTick(() => {
+    chamferInput.value?.focus()
+    chamferInput.value?.select()
+  })
+}
+function closeChamfer() {
+  chamfer.vertex = null
+  chamfer.error = ''
+}
+function submitChamfer() {
+  const setback = parseLength(chamfer.text, unit.value)
+  if (!Number.isFinite(setback)) {
+    chamfer.error = unit.value === 'mm' ? 'Enter a number in mm.' : 'Enter inches, e.g. 18 or 18 1/2.'
+    return
+  }
+  const res = chamferCorner(plan.value, chamfer.vertex, setback)
+  if (!res.ok) {
+    chamfer.error = res.error
+    return
+  }
+  commit(res.plan)
+  closeChamfer()
+}
+const chamferStyle = computed(() => {
+  const W = 190
+  const H = 120
+  const x = chamfer.at?.x ?? 0
+  const y = chamfer.at?.y ?? 0
+  const left = Math.min(Math.max(x - W / 2, 8), Math.max(size.w - W - 8, 8))
+  const top = Math.min(Math.max(y + 16, 8), Math.max(size.h - H - 8, 8))
+  return { left: left + 'px', top: top + 'px', width: W + 'px' }
+})
 
 function onToggleOrientation(i, o) {
   apply(toggleOrientation(plan.value, i, o))
@@ -367,6 +455,7 @@ function onKeyDown(e) {
     redo()
   } else if (e.key === 'Escape') {
     closeEditor()
+    closeChamfer()
   }
 }
 
@@ -463,7 +552,7 @@ function onFit() {
 
       <template v-for="w in walls" :key="'w' + w.index">
         <div
-          v-if="w.name && w.screenLength > 70"
+          v-if="w.name && w.nameFits"
           class="wall-name"
           :class="{ house: w.wall.house }"
           :style="{ left: w.nameAt.x + 'px', top: w.nameAt.y + 'px' }"
@@ -509,6 +598,42 @@ function onFit() {
           @lock="onToggleLock(w.index)"
         />
       </template>
+
+      <button
+        v-for="c in chamferButtons"
+        :key="'c' + c.index"
+        class="chamfer-btn"
+        :class="{ active: chamfer.vertex === c.index }"
+        title="Make a 45° corner"
+        aria-label="Make a 45° corner"
+        :style="{ left: c.at.x + 'px', top: c.at.y + 'px' }"
+        @pointerdown.stop
+        @click="openChamfer(c)"
+      >
+        45°
+      </button>
+
+      <div v-if="chamfer.vertex != null" class="chamfer-pop" :style="chamferStyle" @pointerdown.stop>
+        <label class="chamfer-label" for="chamfer-setback">Set-back along each wall</label>
+        <div class="chamfer-row">
+          <input
+            id="chamfer-setback"
+            ref="chamferInput"
+            v-model="chamfer.text"
+            class="chamfer-input"
+            inputmode="decimal"
+            @keydown.enter.prevent="submitChamfer"
+            @keydown.esc.prevent="closeChamfer"
+          />
+          <span class="chamfer-unit">{{ unit === 'mm' ? 'mm' : 'in.' }}</span>
+        </div>
+        <div v-if="chamfer.error" class="chamfer-error">{{ chamfer.error }}</div>
+        <div v-else class="chamfer-hint">Corner wall = set-back × 1.414</div>
+        <div class="chamfer-actions">
+          <button class="chamfer-act" @click="closeChamfer">Cancel</button>
+          <button class="chamfer-act primary" @click="submitChamfer">Apply</button>
+        </div>
+      </div>
 
       <DimensionEditor
         v-if="editorWall"
@@ -725,6 +850,92 @@ function onFit() {
   top: 12px;
   left: 12px;
   gap: 8px;
+}
+
+.chamfer-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 20px;
+  min-width: 30px;
+  padding: 0 5px;
+  border-radius: 10px;
+  border: none;
+  background: #fff;
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+.chamfer-btn:hover,
+.chamfer-btn.active {
+  background: var(--brand);
+  color: #fff;
+}
+@media (pointer: coarse) {
+  .chamfer-btn {
+    height: 28px;
+    min-width: 40px;
+    font-size: 13px;
+  }
+}
+.chamfer-pop {
+  position: absolute;
+  background: #fff;
+  border-radius: 6px;
+  padding: 8px 10px;
+  box-shadow: 0 0 0 1px var(--border), 0 4px 14px rgba(0, 0, 0, 0.15);
+  font-size: 12px;
+  z-index: 5;
+}
+.chamfer-label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.chamfer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chamfer-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.chamfer-hint {
+  color: #8a93a0;
+  margin-top: 4px;
+}
+.chamfer-error {
+  color: #c62828;
+  margin-top: 4px;
+}
+.chamfer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+.chamfer-act {
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text);
+  border-radius: 4px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chamfer-act.primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.chamfer-act.primary:hover {
+  background: var(--brand-hover);
 }
 
 .message {

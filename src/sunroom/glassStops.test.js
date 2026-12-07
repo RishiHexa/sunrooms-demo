@@ -207,8 +207,8 @@ describe('glass stops — output', () => {
   const lay = computeLayout(supplierRoom({ windows: { 2: [{ type: 'slider' }, null, null, null] } }), S) // 4 x 50.1": slider alone fits
   const cl = computeCutList(lay, SECTIONS_4SEASON)
 
-  it('rules version 3; every stop has a unique mark and 3D mesh key', () => {
-    expect(cl.rulesVersion).toBe(3)
+  it('rules version 5; every stop has a unique mark and 3D mesh key', () => {
+    expect(cl.rulesVersion).toBe(5)
     const gs = cl.rows.filter((r) => r.part === 'ACE-339')
     expect(new Set(gs.map((r) => r.mark)).size).toBe(gs.length)
     expect(new Set(cl.rows.map((r) => r.meshKey)).size).toBe(cl.rows.length)
@@ -227,7 +227,7 @@ describe('glass stops — output', () => {
     const text = new TextDecoder().decode(bytes) // stored (uncompressed) entries, inline strings
     const esc = (v) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     expect(text).toContain('>Assumption<')
-    expect(text).toContain('>v3<')
+    expect(text).toContain('>v5<')
     expect(text).toContain('FRONT-P1-GS-M-B')
     expect(text.includes(esc(ASSUMED_SASH_STOPS)) || text.includes(ASSUMED_SASH_STOPS)).toBe(true)
     const gs = computeGlassStops(lay, SECTIONS_4SEASON)

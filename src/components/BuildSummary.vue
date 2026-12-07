@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { formatInches, formatMm } from '../floorplan/units.js'
+import { orderedWalls } from '../sunroom/wallNumbers.js'
 
 const props = defineProps({
   layout: { type: Object, required: true },
@@ -12,15 +13,11 @@ const emit = defineEmits(['count'])
 const len = (v) => (props.unit === 'mm' ? formatMm(v) : formatInches(v))
 /** Exact value for constants and computed sizes (no 1/16" rounding). */
 const exact = (v) => (props.unit === 'mm' ? formatMm(v) : `${parseFloat(v.toFixed(4))}"`)
-const endLabel = (e) => (e.kind === 'house' ? 'House' : 'Corner')
+const endLabel = (e) => (e.kind === 'house' ? 'House' : e.cornerKind === '180' ? 'Straight joint' : 'Corner')
 
 const generalErrors = computed(() => props.layout.errors.filter((e) => e.wall == null && e.vertex == null))
-const walls = computed(() =>
-  [...props.layout.walls].sort((a, b) => order(a.name) - order(b.name) || a.name.localeCompare(b.name)),
-)
-function order(name) {
-  return ['Left', 'Front left', 'Front', 'Front right', 'Right', 'Back'].findIndex((n) => name.startsWith(n))
-}
+// Walls 1..N in the order you walk past them outside the room (display only; see wallNumbers.js).
+const walls = computed(() => orderedWalls(props.layout.walls))
 
 /** "Fixed ×2 · Door" — panel types of a wall, in order of first appearance. */
 function typesText(w) {
@@ -84,14 +81,14 @@ function step(w, delta) {
       </div>
 
       <!-- one card per wall -->
-      <section v-for="w in walls" :key="w.index" class="wall card" :class="{ bad: !w.buildable }">
+      <section v-for="(w, i) in walls" :key="w.index" class="wall card" :class="{ bad: !w.buildable }">
         <header class="wall-head">
           <div class="wall-title">
             <span class="name">
               <span class="state material-icons" :title="w.buildable ? 'Buildable' : 'Not buildable'" aria-hidden="true">{{
                 w.buildable ? 'check_circle' : 'error'
               }}</span>
-              {{ w.name }}
+              Wall {{ i + 1 }}<span v-if="w.name" class="side">({{ w.name }})</span>
             </span>
             <span class="ends">
               {{ endLabel(w.leftEnd) }}
@@ -303,6 +300,11 @@ h2 {
   font-size: 13px;
   font-weight: 700;
   color: var(--text);
+}
+.name .side {
+  margin-left: -2px;
+  font-weight: 500;
+  color: var(--text-faint);
 }
 .state {
   font-size: 16px;

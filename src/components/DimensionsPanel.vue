@@ -4,9 +4,10 @@ import LengthField from './LengthField.vue'
 import ConstraintToggles from './ConstraintToggles.vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { MIN_WALL_LENGTH_IN, clearPanelOptions, resetRoomHeights, setRoomHeights, wallLength } from '../floorplan/geometry.js'
-import { choosePanelOption, typeAvailability } from '../sunroom/panelOptions.js'
+import { choosePanelOption, choosePanelProduct, typeAvailability } from '../sunroom/panelOptions.js'
 import { formatInches, formatMm } from '../floorplan/units.js'
 import { panelOption, supportsTransom } from '../sunroom/layout.js'
+import { wallLabel, wallNumbers } from '../sunroom/wallNumbers.js'
 
 /**
  * Dimensions panel (3D view): global front / back heights, and the width of the selected wall.
@@ -60,7 +61,9 @@ const width = computed(() => (planWall.value ? wallLength(plan.value, props.wall
 const wallName = computed(() => {
   if (!planWall.value) return ''
   if (planWall.value.house) return 'House wall'
-  return layoutWall.value?.name ? `${layoutWall.value.name} wall` : `Wall ${props.wall + 1}`
+  // same numbering as the build summary and floor plan (display only)
+  const n = wallNumbers(props.layout.walls).get(props.wall)
+  return n ? wallLabel(n, layoutWall.value?.name) : 'Wall'
 })
 /** Shortest wall that fits one panel: allowances at both ends + the panel minimum (supplier limits). */
 const shortest = computed(() => {
@@ -90,7 +93,7 @@ const panelRows = computed(() => {
   return Array.from({ length: w.count }, (_, k) => {
     const o = panelOption(planWall.value, k, spec.value)
     const p = w.panels[k]
-    return { k, type: o.type, transom: o.transom, width: p ? p.width : null, errors: p?.errors ?? [] }
+    return { k, type: o.type, transom: o.transom, width: p ? p.width : null, locked: !!p?.locked, errors: p?.errors ?? [] }
   })
 })
 const wallWarnings = computed(() => props.layout.warnings.filter((x) => x.wall === props.wall).map((x) => x.message))
@@ -107,8 +110,10 @@ function setOption(k, patch) {
   const next = { type: cur.type, transom: cur.transom, ...patch }
   if (!supportsTransom(next.type)) next.transom = false
   // choosePanelOption: an automatic count moves to the nearest buildable count; a type with no
-  // buildable count on this wall is refused (sunroom/panelOptions.js)
-  const res = choosePanelOption(plan.value, props.wall, k, next, spec.value)
+  // buildable count on this wall is refused (sunroom/panelOptions.js). Choosing a type (a product)
+  // also locks the panel's width at its new width (choosePanelProduct); the transom toggle does not.
+  const choose = 'type' in patch ? choosePanelProduct : choosePanelOption
+  const res = choose(plan.value, props.wall, k, next, spec.value)
   if (!res.ok) {
     optionError.value = res.error
     return
@@ -227,7 +232,9 @@ function resetOptions() {
                   @change="setOption(r.k, { transom: $event.target.checked })"
                 />
               </label>
-              <span class="pw">{{ r.width != null ? exact(r.width) : '–' }}</span>
+              <span class="pw" :class="{ locked: r.locked }" :title="r.locked ? 'Width locked: other panels take up wall changes' : ''">
+                <span v-if="r.locked" class="material-icons lock" aria-label="Locked width">lock</span>{{ r.width != null ? exact(r.width) : '–' }}
+              </span>
               <p v-for="(e, i) in r.errors" :key="i" class="error full">{{ e }}</p>
             </div>
           </div>
@@ -382,6 +389,14 @@ section:last-child {
   text-align: right;
   font-family: var(--font-mono);
   color: var(--text);
+}
+.prow .pw.locked {
+  color: #9a5b13;
+}
+.prow .pw .lock {
+  font-size: 12px;
+  vertical-align: -2px;
+  margin-right: 2px;
 }
 .prow.head .pw {
   font-family: var(--font-title);

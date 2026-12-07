@@ -27,13 +27,28 @@ const ANGLE_TOL_DEG = 1e-4
 /**
  * Corner kinds by interior angle. 90°: corner post, allowance C from PanelCalcs (documented).
  * 135° ("45 degree corner", AS35877 skin): allowance measured from the supplier's assembly
- * drawing (spec.corner45, PROVISIONAL) — walls ending at one are laid out but are not for
- * production (layout.provisional; the cut list is blocked). Any other angle: unsupported (null).
+ * drawing (spec.corner45). By spec.corner45.status:
+ *   'confirmed'  supplier value, nothing flagged
+ *   'assumed'    built and exportable, flagged (layout.assumed; cut list rows carry A45-n ids)
+ *   otherwise    PROVISIONAL: laid out but not for production (layout.provisional; the cut list
+ *                is blocked)
+ * 180° (two walls in line): a straight panel joint (spec.straightJoint), when its status is
+ *   'assumed' (built, flagged: layout.straightJoints, cut list rows carry S180-n ids) or
+ *   'confirmed'; with any other status it is unsupported, as before that decision. No post; the
+ *   `assumed` flag below stays the 45° corner's, the straight joint has its own (`straight`).
+ * Any other angle: unsupported (null).
  */
 export function cornerKind(angleDeg, spec) {
   if (Math.abs(angleDeg - 90) <= ANGLE_TOL_DEG) return { kind: '90', allowance: spec.cornerAllowance, provisional: false }
+  const sj = spec.straightJoint
+  if (sj && (sj.status === 'assumed' || sj.status === 'confirmed') && Math.abs(angleDeg - sj.interiorAngle) <= ANGLE_TOL_DEG) {
+    return { kind: '180', allowance: sj.allowance, provisional: false, assumed: false, straightAssumed: sj.status === 'assumed' }
+  }
   const c45 = spec.corner45
-  if (c45 && Math.abs(angleDeg - c45.interiorAngle) <= ANGLE_TOL_DEG) return { kind: '45', allowance: c45.allowance, provisional: c45.status !== 'confirmed' }
+  if (c45 && Math.abs(angleDeg - c45.interiorAngle) <= ANGLE_TOL_DEG) {
+    const assumed = c45.status === 'assumed'
+    return { kind: '45', allowance: c45.allowance, provisional: c45.status !== 'confirmed' && !assumed, assumed }
+  }
   return null
 }
 
@@ -247,7 +262,7 @@ export function computeLayout(plan, spec) {
       // corner: allowance by corner kind; an unsupported angle keeps the 90° allowance (the wall
       // is not buildable then: the corner is reported as an error below)
       const ck = cornerKind(interiorAngle(plan, vertex), spec)
-      return { kind: 'corner', vertex, otherWall: other, cornerKind: ck?.kind ?? null, allowance: ck?.allowance ?? spec.cornerAllowance, provisional: !!ck?.provisional }
+      return { kind: 'corner', vertex, otherWall: other, cornerKind: ck?.kind ?? null, allowance: ck?.allowance ?? spec.cornerAllowance, provisional: !!ck?.provisional, assumed: !!ck?.assumed, straightAssumed: !!ck?.straightAssumed }
     }
     const leftEnd = endKind(leftVertex)
     const rightEnd = endKind(rightVertex)
@@ -367,12 +382,12 @@ export function computeLayout(plan, spec) {
     const wb = walls.find((w) => w.leftEnd.vertex === v)
     const wa = walls.find((w) => w.rightEnd.vertex === v)
     const ck = cornerKind(ang, spec)
-    const corner = { vertex: v, point: plan.vertices[v], angle: ang, wallLeft: wa?.index, wallRight: wb?.index, supported: !!ck, kind: ck?.kind ?? null, provisional: !!ck?.provisional }
+    const corner = { vertex: v, point: plan.vertices[v], angle: ang, wallLeft: wa?.index, wallRight: wb?.index, supported: !!ck, kind: ck?.kind ?? null, provisional: !!ck?.provisional, assumed: !!ck?.assumed, straightAssumed: !!ck?.straightAssumed }
     if (!ck) {
       const message =
         Math.abs(ang - 270) <= ANGLE_TOL_DEG
           ? 'Inside corner (270°): the 4-Season profile set has no inside corner post or panel allowance for it yet (supplier drawings mark it "? INSIDE OUTSIDE CORNER POST"). The two walls meeting here are not built.'
-          : `Corner at ${fmtAngle(ang)}: only 90° corners and 45° corners (135°) are available for this system. The two walls meeting here are not built.`
+          : `Corner at ${fmtAngle(ang)}: only 90° corners, 45° corners (135°)${spec.straightJoint && ['assumed', 'confirmed'].includes(spec.straightJoint.status) ? ' and straight joints (180°)' : ''} are available for this system. The two walls meeting here are not built.`
       errors.push({ vertex: v, message })
     }
     corners.push(corner)
@@ -412,6 +427,29 @@ export function computeLayout(plan, spec) {
     provisional.push({ vertex: c.vertex, walls: [c.wallLeft, c.wallRight], message })
     warnings.push({ vertex: c.vertex, message })
   }
+  // Assumed corners (spec.corner45.status 'assumed'): built and exportable, flagged for review.
+  const assumed = []
+  for (const c of corners) {
+    if (!c.assumed) continue
+    const names = [c.wallLeft, c.wallRight].map((k) => walls.find((w) => w.index === k)?.name).filter(Boolean)
+    const ids = spec.corner45.assumptions.map((a) => a.id).join(', ')
+    const message = `45° corner between the ${names.join(' and ')} walls: built on ASSUMED values (${ids}, decided ${spec.corner45.decided}); the corner allowance ${fmtNum(spec.corner45.allowance)}" is measured from the supplier's assembly drawing, not given by the supplier. Review with the supplier.`
+    assumed.push({ vertex: c.vertex, walls: [c.wallLeft, c.wallRight], message })
+    warnings.push({ vertex: c.vertex, message })
+  }
+
+  // Straight joints (180°, spec.straightJoint): built as a panel joint; flagged while assumed.
+  const straightJoints = []
+  for (const c of corners) {
+    if (c.kind !== '180') continue
+    const names = [c.wallLeft, c.wallRight].map((k) => walls.find((w) => w.index === k)?.name).filter(Boolean)
+    const sj = spec.straightJoint
+    const message = c.straightAssumed
+      ? `Straight joint between the ${names.join(' and ')} walls: built as a panel joint on ASSUMED values (${sj.assumptions.map((a) => a.id).join(', ')}, decided ${sj.decided}); the supplier files have no part or allowance for a 180° joint. Review with the supplier.`
+      : `Straight joint between the ${names.join(' and ')} walls: built as a panel joint.`
+    straightJoints.push({ vertex: c.vertex, walls: [c.wallLeft, c.wallRight], message })
+    if (c.straightAssumed) warnings.push({ vertex: c.vertex, message })
+  }
 
   // A wall can only be built if both of its ends are buildable.
   const badVertex = new Set(errors.filter((e) => e.vertex != null).map((e) => e.vertex))
@@ -419,7 +457,7 @@ export function computeLayout(plan, spec) {
     w.buildable = !w.error && !badVertex.has(w.leftEnd.vertex) && !badVertex.has(w.rightEnd.vertex)
   }
 
-  return { ok: errors.length === 0, errors, warnings, provisional, walls, corners, house, spec, area, planRef: plan }
+  return { ok: errors.length === 0, errors, warnings, provisional, assumed, straightJoints, walls, corners, house, spec, area, planRef: plan }
 }
 
 function fmt(inches) {
@@ -471,7 +509,9 @@ function panelMembers(wall, o0, o1, k, opt, N, spec, errors, size = { width: nul
     transom: opt.transom,
     door,
     left: 'T02',
-    right: k === N - 1 ? 'T02' : 'T03', // last panel of a run is M-M
+    // last panel of a run is M-M; at a straight joint the run carries on into the next wall, so
+    // that panel stays M-F and its female takes the next wall's first male (S180-2)
+    right: k === N - 1 && wall.rightEnd.cornerKind !== '180' ? 'T02' : 'T03',
     bottomReceiver: !door, // M-F-1Door / M-F-2DoorTrap: include_bottom=False
     rails,
     locked: size.width != null && !door,

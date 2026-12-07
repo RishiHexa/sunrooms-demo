@@ -41,8 +41,17 @@ import { ASSUMED_SASH_STOPS, computeGlassStops, GLASS_STOP_PART } from './glassS
  *   3  2026-12-03  + 45° corners (AS35877 skin, inside clip): PROVISIONAL, the list is blocked
  *                  for export while any corner is provisional; rooms with only 90° corners
  *                  give the same rows as v2
+ *   4  2026-12-07  45° corners on ASSUMED values (spec corner45.status 'assumed', decision
+ *                  2026-12-07): exportable; every row that depends on an assumption names its id
+ *                  (A45-n) in Assumption, the full text is in the notes. Lengths and angles are
+ *                  the same as v3; rooms with only 90° corners give the same rows as v3.
+ *                  status 'provisional' still blocks the export exactly as in v3.
+ *   5  2026-12-07  + straight joints (180°, spec straightJoint, decision 2026-12-07): two walls in
+ *                  line joined as a panel joint, no post; channels cut square at the joint; rows
+ *                  on those walls name S180-n in Assumption. Rooms without a 180° joint give the
+ *                  same rows as v4 (before v5 such rooms were refused, nothing was listed).
  */
-export const CUTLIST_RULES_VERSION = 3
+export const CUTLIST_RULES_VERSION = 5
 
 /** Part id of the 45° corner's inside clip: the supplier drawing gives it no die number. */
 export const CLIP45_PART = 'Clip45'
@@ -237,6 +246,24 @@ export function computeCutList(layout, sections) {
     )
   }
   for (const pv of provisional) notes.push(`NOT FOR PRODUCTION. ${pv.message}`)
+  // Assumed 45° corners: the register (spec.corner45.assumptions) in full, once per sheet.
+  const c45 = spec.corner45
+  const anyAssumed = layout.corners.some((c) => c.assumed)
+  if (anyAssumed) {
+    for (const a of c45.assumptions) notes.push(`ASSUMED ${a.id} (${a.topic}; decided ${c45.decided}, review with the supplier): ${a.text}`)
+  }
+  /** Assumption cell text for the given A45 ids. */
+  const assumed45 = (ids) =>
+    `Assumed ${ids.map((id) => `${id} (${c45.assumptions.find((a) => a.id === id)?.topic ?? 'see notes'})`).join(', ')}: 45° corner values not given by the supplier; see notes.`
+  const joinAssumptions = (...xs) => xs.filter(Boolean).join(' ') || null
+  // Assumed straight joints (180°): the register (spec.straightJoint.assumptions), once per sheet.
+  const sj = spec.straightJoint
+  if (layout.corners.some((c) => c.kind === '180' && c.straightAssumed)) {
+    for (const a of sj.assumptions) notes.push(`ASSUMED ${a.id} (${a.topic}; decided ${sj.decided}, review with the supplier): ${a.text}`)
+  }
+  /** Assumption cell text for the given S180 ids. */
+  const assumed180 = (ids) =>
+    `Assumed ${ids.map((id) => `${id} (${sj.assumptions.find((a) => a.id === id)?.topic ?? 'see notes'})`).join(', ')}: straight (180°) joint values not given by the supplier; see notes.`
 
   /** End plane of a wall at a corner (mitre through the outside corner) or the house line. */
   function endPlane(wall, which) {
@@ -245,6 +272,8 @@ export function computeCutList(layout, sections) {
       const h = layout.house
       return { point: flat(h.origin), normal: flat({ x: -h.eout.x, y: -h.eout.y }) }
     }
+    // straight joint (180°): square cut through the plan corner (S180-3)
+    if (end.cornerKind === '180') return { point: flat(plan.vertices[end.vertex]), normal: flat(wall.right) }
     const n = plan.vertices.length
     const Vx = plan.vertices[end.vertex]
     const P = plan.vertices[(end.vertex - 1 + n) % n]
@@ -274,13 +303,36 @@ export function computeCutList(layout, sections) {
     const W = wall.name.toUpperCase()
     const EXT = 8 // start the axis outside the wall, the end planes do the cutting
 
+    // Walls ending at an assumed 45° corner: every opening width depends on the allowance
+    // (A45-1); a member cut by the corner's mitre plane also depends on the channel finish (A45-3).
+    const assumedLeft = wall.leftEnd.kind === 'corner' && wall.leftEnd.assumed
+    const assumedRight = wall.rightEnd.kind === 'corner' && wall.rightEnd.assumed
+    // Walls ending at an assumed straight joint: every opening width depends on S180-1; a member
+    // cut at the joint on S180-3; the vertical that meets the next wall's panel on S180-2.
+    const straightLeft = wall.leftEnd.cornerKind === '180' && wall.leftEnd.straightAssumed
+    const straightRight = wall.rightEnd.cornerKind === '180' && wall.rightEnd.straightAssumed
+    const jointVerticals = new Set([
+      ...(straightLeft && wall.panels.length ? [`wall-${wall.index}/p${wall.panels[0].number}-left-male`] : []),
+      ...(straightRight && wall.panels.length ? [`wall-${wall.index}/p${wall.panels[wall.panels.length - 1].number}-right-female`] : []),
+    ])
     const push = (row, member) => {
       const cut = memberCut(member)
+      let extra = {}
+      if (assumedLeft || assumedRight) {
+        const atCorner = (assumedLeft && member.start === leftCut) || (assumedRight && member.end === rightCut)
+        extra = { assumption: joinAssumptions(row.assumption, assumed45(atCorner ? ['A45-1', 'A45-3'] : ['A45-1'])) }
+      }
+      if (straightLeft || straightRight) {
+        const atJoint = (straightLeft && member.start === leftCut) || (straightRight && member.end === rightCut)
+        const ids = ['S180-1', ...(jointVerticals.has(row.meshKey) ? ['S180-2'] : []), ...(atJoint ? ['S180-3'] : [])]
+        extra = { assumption: joinAssumptions(extra.assumption ?? row.assumption, assumed180(ids)) }
+      }
       rows.push({
         wall: wall.index,
         wallName: wall.name,
         qty: 1,
         ...row,
+        ...extra,
         position: member.vertical ? 'Vertical' : raked && member.followsRake ? 'Raked' : 'Horizontal',
         runningLength: cut.runningLength,
         shortPoint: cut.shortPoint,
@@ -398,7 +450,7 @@ export function computeCutList(layout, sections) {
 
   // corners: post + inside corner, cut flat at the lower of the two walls' top seat lines
   for (const c of layout.corners) {
-    if (!c.supported) continue
+    if (!c.supported || c.kind === '180') continue // a straight joint has no post (S180-2)
     const wb = layout.walls.find((w) => w.index === c.wallRight)
     const wa = layout.walls.find((w) => w.index === c.wallLeft)
     if (!wb?.buildable || !wa?.buildable) continue
@@ -415,8 +467,10 @@ export function computeCutList(layout, sections) {
             ['CornerPost', 'Corner post', 'corner-post', sections.cornerPost.loops, 'CP'],
             ['InsideCorner', 'Inside corner', 'inside-corner', sections.insideCorner.loops, 'IC'],
           ]
-    const assumption = c.provisional ? provisional.find((pv) => pv.vertex === c.vertex)?.message ?? 'Provisional corner.' : undefined
+    const provisionalNote = c.provisional ? provisional.find((pv) => pv.vertex === c.vertex)?.message ?? 'Provisional corner.' : undefined
     for (const [part, partName, mesh, loops, code] of pieces) {
+      // assumed 45° corner: skin A45-1 + A45-4; the clip also A45-2 (no die number)
+      const assumption = provisionalNote ?? (c.assumed ? assumed45(part === CLIP45_PART ? ['A45-1', 'A45-2', 'A45-4'] : ['A45-1', 'A45-4']) : undefined)
       const cut = memberCut({
         origin: flat(c.point, Z0), t: UP, ex: flat(wb.right), ey: flat(wb.inward), loops, mirrorU: false,
         depthAxis: flat(wb.inward), hAxis: flat(wb.right), vertical: true, start: null, end: null, length: top - Z0,

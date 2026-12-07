@@ -1,26 +1,38 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
-import { choosePanelOption, choosePanelSize, typeAvailability } from '../sunroom/panelOptions.js'
+import {
+  choosePanelOption,
+  choosePanelOptions,
+  choosePanelProduct,
+  choosePanelProducts,
+  choosePanelSize,
+  choosePanelSizes,
+  typeAvailability,
+  typeAvailabilityMany,
+} from '../sunroom/panelOptions.js'
 import LengthField from './LengthField.vue'
 import { formatMm } from '../floorplan/units.js'
 import { panelOption, panelTopAt } from '../sunroom/layout.js'
-import { MAIN_ROLES, ROW_LABELS, mainRoleOf, mergeRows, panelRows, setRowType, splitRow } from '../sunroom/rows.js'
-import { click, doubleClick, level, up } from '../sunroom/drill.js'
+import { MAIN_ROLES, ROW_LABELS, mainRoleOf, mergeRows, panelRows, rowBands, setRowType, splitRow } from '../sunroom/rows.js'
+import { click, doubleClick, isCellSelected, level, makeSelection, rolesOf, selectColumn, selectRow, selectedPanels } from '../sunroom/drill.js'
 
 /**
  * 2D elevation of the selected wall, seen from outside (left -> right), with drill-down
- * selection: click = wall, double-click = panel, double-click again = row; Ctrl + click adds
- * rows of the selected panel for merging.
+ * selection: click = wall, double-click = panel, double-click again = row. Ctrl + click selects
+ * several panels (panel level) or several rows, also across panels (row level). Hover tabs, as in
+ * a spreadsheet: the tab above a panel selects that panel; the tab left of the wall selects that
+ * row (knee / main / transom / above door header) on every panel that has it.
  *
  * Drawing only consumes layout values (openings, rails, heights); nothing is measured from the
- * drawing. Edits go through choosePanelOption (sunroom/panelOptions.js), the same path and stored
- * option the Dimensions panel uses.
+ * drawing. Edits go through choosePanelOption / choosePanelSize (sunroom/panelOptions.js), the
+ * same path and stored option the Dimensions panel uses; with several panels selected, through
+ * their all-or-nothing wrappers choosePanelOptions / choosePanelSizes.
  */
 const props = defineProps({
   layout: { type: Object, required: true },
   unit: { type: String, default: 'in' },
-  selection: { type: Object, required: true }, // { wall, panel, rows }
+  selection: { type: Object, required: true }, // { wall, panels, cells } (sunroom/drill.js)
   slidable: { type: Array, default: () => [] }, // `${wall}:${panel}` of sliders the 3D view can open
   slideGoals: { type: Object, default: () => ({}) }, // key -> open
 })
@@ -45,7 +57,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => ro?.disconnect())
 
-const M = { l: 18, r: 18, t: 22, b: 30 }
+// l / t leave room for the row tabs (left of the wall) and the panel tabs (above the panel numbers)
+const M = { l: 34, r: 18, t: 40, b: 30 }
 const view = computed(() => {
   const w = wall.value
   if (!w) return null
@@ -78,6 +91,7 @@ const panels = computed(() => {
       p,
       x0,
       x1,
+      cx: (x0 + x1) / 2,
       frame,
       rows: rows.map((r) => {
         const yb = v.Y(r.z0)
@@ -101,21 +115,52 @@ const panels = computed(() => {
   })
 })
 
+// ---- selection tabs (drawing positions only) ---------------------------------------------------
+const TAB_GAP = 26 // px between row-tab centres
+const colTabY = computed(() => (view.value && wall.value ? view.value.Y(Math.max(wall.value.topLeft, wall.value.topRight)) - 27 : 0))
+const rowTabX = computed(() => (view.value ? view.value.X(0) - 16 : 0))
+/** Row bands of the wall, each placed at its row on the leftmost panel that has it, pushed apart so tabs never overlap. */
+const rowTabs = computed(() => {
+  const w = wall.value
+  if (!w) return []
+  const list = rowBands(w, spec.value)
+    .map((b) => ({ ...b, y: panels.value[b.cells[0].panel]?.rows.find((r) => r.role === b.role)?.cy ?? 0 }))
+    .sort((a, b) => b.y - a.y) // bottom of the screen first
+  for (let j = 1; j < list.length; j++) list[j].y = Math.min(list[j].y, list[j - 1].y - TAB_GAP)
+  return list
+})
+const DOTS_H = [-4, 0, 4].flatMap((x) => [-2, 2].map((y) => [x, y]))
+const DOTS_V = DOTS_H.map(([x, y]) => [y, x])
+
+const hoverPanel = ref(-1)
+const hoverRole = ref(null)
+const preview = ref(null) // { col: k } | { role } while the pointer is on a tab
+const previewCell = (k, role) => !!preview.value && (preview.value.col === k || preview.value.role === role)
+
 // ---- selection -------------------------------------------------------------------------------
 const additive = (e) => e.ctrlKey || e.metaKey || e.shiftKey
 const hit = (k, role = null) => ({ wall: props.selection.wall, panel: k, role })
 const onClick = (e, k, role) => emit('select', click(props.selection, hit(k, role), additive(e)))
 const onDbl = (k, role) => emit('select', doubleClick(props.selection, hit(k, role)))
+const onColTab = (e, k) => emit('select', selectColumn(props.selection, k, additive(e)))
+const onRowTab = (e, band) => emit('select', selectRow(props.selection, band.cells, additive(e)))
 // background (around the wall) = back to the wall level, the wall stays selected
-const onBackground = () => emit('select', { wall: props.selection.wall, panel: -1, rows: [] })
-const isSel = (k, role) => props.selection.panel === k && props.selection.rows.includes(role)
+const onBackground = () => emit('select', makeSelection(props.selection.wall))
+const isSel = (k, role) => isCellSelected(props.selection, k, role)
+const selKs = computed(() => selectedPanels(props.selection))
+const colOn = (k) => lvl.value === 'panel' && props.selection.panels.includes(k)
+const rowOn = (band) => lvl.value === 'row' && band.cells.every((c) => isSel(c.panel, c.role))
 
-// ---- the selected panel / rows ------------------------------------------------------------------
-const selPanel = computed(() => (props.selection.panel >= 0 ? panels.value[props.selection.panel] ?? null : null))
+// ---- the selected panel(s) / rows ---------------------------------------------------------------
+const selPanels = computed(() => selKs.value.map((k) => panels.value[k]).filter(Boolean))
+const multi = computed(() => selPanels.value.length > 1)
+/** The one selected panel; null when none or several are selected. */
+const selPanel = computed(() => (selPanels.value.length === 1 ? selPanels.value[0] : null))
 const option = computed(() => (selPanel.value ? panelOption(planWall.value, selPanel.value.k, spec.value) : null))
-const selRows = computed(() => (selPanel.value ? selPanel.value.rows.filter((r) => props.selection.rows.includes(r.role)) : []))
+const selRoles = computed(() => (selPanel.value ? rolesOf(props.selection, selPanel.value.k) : []))
+const selRows = computed(() => (selPanel.value ? selPanel.value.rows.filter((r) => selRoles.value.includes(r.role)) : []))
 const singleRow = computed(() => (selRows.value.length === 1 ? selRows.value[0] : null))
-const mergeCheck = computed(() => (selRows.value.length >= 2 ? mergeRows(option.value, selPanel.value.rows, props.selection.rows) : null))
+const mergeCheck = computed(() => (selRows.value.length >= 2 ? mergeRows(option.value, selPanel.value.rows, selRoles.value) : null))
 const splitCheck = computed(() => (singleRow.value ? splitRow(option.value, singleRow.value.role) : null))
 
 const actionError = ref('')
@@ -125,19 +170,26 @@ const notice = shallowRef(null) // { text, plan } — shallow, so .plan stays th
 const noticeText = computed(() =>
   notice.value && notice.value.plan === plan.value && notice.value.wall === props.selection.wall ? notice.value.text : '',
 )
+/** Show the type picker: at panel level, or on a main row (the panel type is the main lite's fill). */
+const typePicker = computed(() => lvl.value === 'panel' || (!!singleRow.value && MAIN_ROLES.includes(singleRow.value.role)))
 // types that cannot be chosen for the selected panel (no buildable count, second door)
 const availability = computed(() =>
-  selPanel.value && singleRow.value && MAIN_ROLES.includes(singleRow.value.role)
+  selPanel.value && typePicker.value
     ? typeAvailability(plan.value, props.selection.wall, selPanel.value.k, spec.value)
     : {},
 )
 
-function apply(res, nextRows) {
+const rowSel = (k, roles) => makeSelection(props.selection.wall, [], roles.map((role) => ({ panel: k, role })))
+/**
+ * @param nextRows rows of the panel to select afterwards; null = keep the panel selected (panel level)
+ * @param choose choosePanelOption (merge / split) or choosePanelProduct (a type is chosen: the width locks)
+ */
+function apply(res, nextRows, choose = choosePanelOption) {
   if (!res.ok) {
     actionError.value = res.error
     return
   }
-  const out = choosePanelOption(plan.value, props.selection.wall, selPanel.value.k, res.option, spec.value)
+  const out = choose(plan.value, props.selection.wall, selPanel.value.k, res.option, spec.value)
   if (!out.ok) {
     actionError.value = out.error
     return
@@ -145,26 +197,186 @@ function apply(res, nextRows) {
   actionError.value = ''
   commit(out.plan)
   notice.value = out.notice ? { text: out.notice, plan: out.plan, wall: props.selection.wall } : null
-  emit('select', { wall: props.selection.wall, panel: props.selection.panel, rows: nextRows })
+  const k = selPanel.value.k
+  emit('select', nextRows ? rowSel(k, nextRows) : makeSelection(props.selection.wall, [k]))
 }
 const doMerge = () => apply(mergeCheck.value, ['main'])
 const doSplit = () => apply(splitCheck.value, ['main'])
+/**
+ * Same edit as on the main row (setRowType: transom kept where the new type supports it). At panel
+ * level the panel stays selected. Choosing a product locks the panel's width (choosePanelProduct).
+ */
 function doType(type) {
-  apply(setRowType(option.value, singleRow.value.role, type), [mainRoleOf(type)])
+  if (lvl.value === 'panel') apply(setRowType(option.value, mainRoleOf(option.value.type), type), null, choosePanelProduct)
+  else apply(setRowType(option.value, singleRow.value.role, type), [mainRoleOf(type)], choosePanelProduct)
 }
 
+// ---- several panels: rows grouped by panel, all-or-nothing edits ------------------------------
+/** [{ pp, option, rows }] per selected panel (rows = its selected rows, bottom -> top). */
+const groups = computed(() =>
+  selPanels.value.map((pp) => ({
+    pp,
+    option: panelOption(planWall.value, pp.k, spec.value),
+    rows: pp.rows.filter((r) => isSel(pp.k, r.role)),
+  })),
+)
+const pList = (ks) => ks.map((k) => `P${k + 1}`).join(', ')
+/** "Main: P1, P2 · Knee: P3" */
+const cellSummary = computed(() => {
+  const byRole = new Map()
+  for (const c of props.selection.cells) byRole.set(c.role, [...(byRole.get(c.role) ?? []), c.panel])
+  return [...byRole].map(([role, ks]) => `${ROW_LABELS[role] ?? role}: ${pList(ks)}`).join(' · ')
+})
+/** "Fixed ×2 · Slider ×1" */
+const typeSummary = computed(() => {
+  const n = new Map()
+  for (const g of groups.value) {
+    const key = typeLabel(g.option.type) + (g.option.transom ? ' + transom' : '')
+    n.set(key, (n.get(key) ?? 0) + 1)
+  }
+  return [...n].map(([t, c]) => `${t} ×${c}`).join(' · ')
+})
+/** Every selected row is a main lite (one per panel): the panel type can be set for all of them. */
+const multiMain = computed(() => multi.value && lvl.value === 'row' && groups.value.every((g) => g.rows.length === 1 && MAIN_ROLES.includes(g.rows[0].role)))
+/** Several panels with a type picker: panel level, or their main rows. */
+const multiTypes = computed(() => multiMain.value || (multi.value && lvl.value === 'panel'))
+const multiAvailability = computed(() =>
+  multiTypes.value ? typeAvailabilityMany(plan.value, props.selection.wall, selKs.value, spec.value) : {},
+)
+const multiType = computed(() => {
+  const ts = new Set(groups.value.map((g) => g.option.type))
+  return ts.size === 1 ? [...ts][0] : null
+})
+/** Merge on several panels: two or more rows on every one of them, each a documented merge. */
+const multiMerge = computed(() => {
+  if (!multi.value || lvl.value !== 'row' || !groups.value.some((g) => g.rows.length >= 2)) return null
+  if (groups.value.some((g) => g.rows.length < 2)) return { ok: false, error: 'To merge rows on several panels, select two or more rows on each of them.' }
+  const edits = []
+  for (const g of groups.value) {
+    const r = mergeRows(g.option, g.pp.rows, g.rows.map((x) => x.role))
+    if (!r.ok) return { ok: false, error: `Panel ${g.pp.k + 1}: ${r.error}` }
+    edits.push({ k: g.pp.k, option: r.option })
+  }
+  return { ok: true, edits }
+})
+/** Split (add transom) on several main rows; panels that already have a transom are left as they are. */
+const multiSplit = computed(() => {
+  if (!multi.value || lvl.value !== 'row' || !groups.value.every((g) => g.rows.length === 1 && g.rows[0].role === 'main')) return null
+  const edits = []
+  const skipped = []
+  for (const g of groups.value) {
+    if (g.option.transom) {
+      skipped.push(g.pp.k)
+      continue
+    }
+    const r = splitRow(g.option, 'main')
+    if (!r.ok) return { ok: false, error: `Panel ${g.pp.k + 1}: ${r.error}` }
+    edits.push({ k: g.pp.k, option: r.option })
+  }
+  return edits.length ? { ok: true, edits, skipped } : null
+})
+
+/**
+ * @param nextCells rows to select afterwards; null = keep the panels selected (panel level)
+ * @param choose choosePanelOptions (merge / split) or choosePanelProducts (types chosen: widths lock)
+ */
+function applyMany(res, nextCells, choose = choosePanelOptions) {
+  if (!res.ok) {
+    actionError.value = res.error
+    return
+  }
+  const out = choose(plan.value, props.selection.wall, res.edits, spec.value)
+  if (!out.ok) {
+    actionError.value = out.error
+    return
+  }
+  actionError.value = ''
+  notice.value = out.notice && out.plan !== plan.value ? { text: out.notice, plan: out.plan, wall: props.selection.wall } : null
+  if (out.plan !== plan.value) commit(out.plan)
+  emit('select', nextCells ? makeSelection(props.selection.wall, [], nextCells) : makeSelection(props.selection.wall, selKs.value))
+}
+/** Each panel gets the same edit as on its main row (setRowType); their widths lock (choosePanelProducts). */
+function doTypeMany(type) {
+  const edits = groups.value.map((g) => ({ k: g.pp.k, option: setRowType(g.option, mainRoleOf(g.option.type), type).option }))
+  const next = lvl.value === 'panel' ? null : groups.value.map((g) => ({ panel: g.pp.k, role: mainRoleOf(type) }))
+  applyMany({ ok: true, edits }, next, choosePanelProducts)
+}
+const doMergeMany = () => applyMany(multiMerge.value, groups.value.map((g) => ({ panel: g.pp.k, role: 'main' })))
+const doSplitMany = () => applyMany(multiSplit.value, groups.value.map((g) => ({ panel: g.pp.k, role: 'main' })))
+
 const crumbs = computed(() => {
-  const out = [{ label: wall.value ? `${wall.value.name} wall` : 'Wall', to: { wall: props.selection.wall, panel: -1, rows: [] } }]
-  if (selPanel.value) out.push({ label: `Panel ${selPanel.value.k + 1}`, to: { wall: props.selection.wall, panel: selPanel.value.k, rows: [] } })
-  if (selRows.value.length) out.push({ label: selRows.value.length === 1 ? `${selRows.value[0].label} row` : `${selRows.value.length} rows`, to: null })
+  const w = props.selection.wall
+  const out = [{ label: wall.value ? `${wall.value.name} wall` : 'Wall', to: makeSelection(w) }]
+  if (selPanel.value) out.push({ label: `Panel ${selPanel.value.k + 1}`, to: makeSelection(w, [selPanel.value.k]) })
+  else if (multi.value) out.push({ label: `${selPanels.value.length} panels`, to: makeSelection(w, selKs.value) })
+  const n = props.selection.cells.length
+  if (n) out.push({ label: n === 1 ? `${ROW_LABELS[props.selection.cells[0].role]} row` : `${n} rows`, to: null })
   return out
 })
 
 // ---- panel sizes (width lock, rail heights) ---------------------------------------------------
-// Stored as per-panel overrides (plan.walls[i].sizes) through choosePanelSize, which refuses a
+// Stored as per-panel overrides (plan.walls[i].sizes) through choosePanelSize(s), which refuse a
 // change that would break the wall. Not supplier standards: the layout flags every override.
 function setSize(patch) {
-  const out = choosePanelSize(plan.value, props.selection.wall, selPanel.value.k, patch, spec.value)
+  const out = choosePanelSizes(plan.value, props.selection.wall, selKs.value, patch, spec.value)
+  if (!out.ok) {
+    actionError.value = out.error
+    return
+  }
+  actionError.value = ''
+  notice.value = null
+  if (out.plan !== plan.value) commit(out.plan)
+}
+const sp = computed(() => selPanel.value?.p ?? null)
+/** Layout panels of the selection (one or several). */
+const sps = computed(() => selPanels.value.map((pp) => pp.p))
+/** Lock at the current width: for an unlocked panel that is the shared size X itself. */
+const lockNow = () => setSize({ width: wall.value.panelSize ?? sp.value.width })
+/** The value every selected panel shares, or null when they differ (shown as an empty field). */
+function common(field) {
+  const vs = sps.value.map((p) => p[field])
+  return vs.length && vs.every((v) => v != null && Math.abs(v - vs[0]) < 1e-9) ? vs[0] : null
+}
+const anyDoor = computed(() => sps.value.some((p) => p.door))
+const anyLocked = computed(() => sps.value.some((p) => p.locked))
+const railCustom = (name) => sps.value.some((p) => !!p.rails.find((r) => r.name === name)?.custom)
+const RAILS_OF_ROLE = { knee: ['knee'], main: ['knee', 'transom'], transom: ['transom'] }
+/**
+ * Rails editable here: all rails at panel level; at row level the ones bounding the selected row
+ * (one row per panel; several rows of one panel is merge mode, no sizes). Only rails every
+ * selected panel has.
+ */
+const editRails = computed(() => {
+  const ps = sps.value
+  if (!ps.length) return []
+  let names = ['knee', 'transom']
+  if (lvl.value === 'row') {
+    if (groups.value.some((g) => g.rows.length !== 1)) return []
+    for (const g of groups.value) names = names.filter((n) => (RAILS_OF_ROLE[g.rows[0].role] ?? []).includes(n))
+  }
+  const has = { knee: (p) => p.kneeTop != null, transom: (p) => p.transomClear != null }
+  return names.filter((n) => ps.every(has[n]))
+})
+const mixedHint = (std) => `Mixed · type a value to set all ${sps.value.length} · standard ${std}`
+
+// slider open / close (visual, animated by the 3D view)
+const slideKey = computed(() => (selPanel.value ? `${props.selection.wall}:${selPanel.value.k}` : ''))
+const isSlider = computed(() => selPanel.value?.p.type === 'slider')
+const canSlide = computed(() => isSlider.value && props.slidable.includes(slideKey.value))
+const isOpen = computed(() => !!props.slideGoals[slideKey.value])
+
+// ---- width lock badge (hover) -----------------------------------------------------------------
+/** Badge width: the lock icon plus the width text (estimated from its length, 10px tabular digits). */
+const badgeW = (pp) => exact(pp.p.width).length * 5.8 + 22
+function lockTitle(pp) {
+  if (pp.p.door) return `Door: fixed ${exact(spec.value.doorWidth)} (supplier size)`
+  if (pp.p.locked) return `Width locked at ${exact(pp.p.width)}: other panels take up wall changes · click to unlock`
+  return `Width shared with the other unlocked panels · click to lock at ${exact(pp.p.width)}`
+}
+/** Lock panel k at its current width, or unlock it (choosePanelSize: refused if it would break the wall). */
+function toggleWidthLock(pp) {
+  if (pp.p.door) return
+  const out = choosePanelSize(plan.value, props.selection.wall, pp.k, { width: pp.p.locked ? null : pp.p.width }, spec.value)
   if (!out.ok) {
     actionError.value = out.error
     return
@@ -173,28 +385,6 @@ function setSize(patch) {
   notice.value = null
   commit(out.plan)
 }
-const sp = computed(() => selPanel.value?.p ?? null)
-/** Lock at the current width: for an unlocked panel that is the shared size X itself. */
-const lockNow = () => setSize({ width: wall.value.panelSize ?? sp.value.width })
-const railCustom = (name) => !!sp.value?.rails.find((r) => r.name === name)?.custom
-/** Rails editable here: all of the panel's rails at panel level; the ones bounding the row at row level. */
-const editRails = computed(() => {
-  const p = sp.value
-  if (!p) return []
-  const has = { knee: p.kneeTop != null, transom: p.transomClear != null }
-  let names = ['knee', 'transom']
-  if (lvl.value === 'row') {
-    const role = singleRow.value?.role
-    names = role === 'knee' ? ['knee'] : role === 'main' ? ['knee', 'transom'] : role === 'transom' ? ['transom'] : []
-  }
-  return names.filter((n) => has[n])
-})
-
-// slider open / close (visual, animated by the 3D view)
-const slideKey = computed(() => (selPanel.value ? `${props.selection.wall}:${selPanel.value.k}` : ''))
-const isSlider = computed(() => selPanel.value?.p.type === 'slider')
-const canSlide = computed(() => isSlider.value && props.slidable.includes(slideKey.value))
-const isOpen = computed(() => !!props.slideGoals[slideKey.value])
 
 const collapsed = ref(false)
 </script>
@@ -225,7 +415,9 @@ const collapsed = ref(false)
             v-for="pp in panels"
             :key="pp.k"
             class="panel"
-            :class="{ on: selection.panel === pp.k, dim: selection.panel >= 0 && selection.panel !== pp.k, bad: pp.bad }"
+            :class="{ on: selKs.includes(pp.k), dim: selKs.length > 0 && !selKs.includes(pp.k), bad: pp.bad, preview: preview?.col === pp.k }"
+            @pointerenter="hoverPanel = pp.k"
+            @pointerleave="hoverPanel === pp.k && (hoverPanel = -1)"
           >
             <!-- frame area (receivers, rails, verticals): selects the panel, no row -->
             <polygon :points="pp.frame" class="frame" @click="onClick($event, pp.k, null)" @dblclick="onDbl(pp.k, null)" />
@@ -234,9 +426,11 @@ const collapsed = ref(false)
               :key="r.role"
               :points="r.poly"
               class="row"
-              :class="[r.fill, { sel: isSel(pp.k, r.role) }]"
+              :class="[r.fill, { sel: isSel(pp.k, r.role), preview: previewCell(pp.k, r.role) }]"
               @click="onClick($event, pp.k, r.role)"
               @dblclick="onDbl(pp.k, r.role)"
+              @pointerenter="hoverRole = r.role"
+              @pointerleave="hoverRole === r.role && (hoverRole = null)"
             />
             <!-- operation marks (visual only) -->
             <template v-for="r in pp.rows" :key="'m' + r.role">
@@ -253,9 +447,61 @@ const collapsed = ref(false)
               {{ r.text }}
             </text>
             <text class="pnum" :x="pp.x0 + 3" :y="view.Y(Math.max(wall.topLeft, wall.topRight)) - 6">P{{ pp.k + 1 }}</text>
-            <text class="pwidth" :class="{ locked: pp.p.locked }" :x="(pp.x0 + pp.x1) / 2" :y="view.Y(0) + 16">
-              {{ pp.p.locked ? '🔒 ' : '' }}{{ exact(pp.p.width) }}
-            </text>
+            <!-- width badge: the lock shows on locked panels, and on any panel while it is hovered; click locks / unlocks -->
+            <g
+              class="wbadge"
+              :class="{ locked: pp.p.locked, door: pp.p.door, show: hoverPanel === pp.k }"
+              :role="pp.p.door ? null : 'button'"
+              :aria-label="pp.p.door ? null : pp.p.locked ? `Unlock panel ${pp.k + 1} width` : `Lock panel ${pp.k + 1} width`"
+              @click.stop="toggleWidthLock(pp)"
+              @dblclick.stop
+            >
+              <title>{{ lockTitle(pp) }}</title>
+              <rect class="wb-hit" :x="pp.x0" :y="view.Y(0)" :width="pp.x1 - pp.x0" height="24" />
+              <rect class="wb-pill" :x="pp.cx - badgeW(pp) / 2" :y="view.Y(0) + 5" :width="badgeW(pp)" height="16" rx="5" />
+              <g class="wb-icon" :transform="`translate(${pp.cx - badgeW(pp) / 2 + 9}, ${view.Y(0) + 13})`">
+                <path class="wb-shackle" :d="pp.p.locked || pp.p.door ? 'M-2.2,-1 V-3 a2.2,2.2 0 0 1 4.4,0 V-1' : 'M-2.2,-1 V-3 a2.2,2.2 0 0 1 4.4,0 V-2.2'" />
+                <rect class="wb-body" x="-3.6" y="-1" width="7.2" height="5.4" rx="1" />
+              </g>
+              <text class="pwidth" :class="{ locked: pp.p.locked }" :x="pp.cx + 6" :y="view.Y(0) + 16.5">{{ exact(pp.p.width) }}</text>
+            </g>
+          </g>
+
+          <!-- panel tabs: shown while the panel is hovered; click selects the panel, Ctrl + click adds / removes it -->
+          <g
+            v-for="pp in panels"
+            :key="'ct' + pp.k"
+            class="tab col-tab"
+            :class="{ show: hoverPanel === pp.k, on: colOn(pp.k) }"
+            role="button"
+            :aria-label="`Select panel ${pp.k + 1}`"
+            @click.stop="onColTab($event, pp.k)"
+            @dblclick.stop
+            @pointerenter="preview = { col: pp.k }"
+            @pointerleave="preview = null"
+          >
+            <title>Select panel {{ pp.k + 1 }} · Ctrl + click to add or remove it</title>
+            <rect class="tab-hit" :x="pp.cx - Math.min(16, (pp.x1 - pp.x0) / 2)" :y="colTabY - 10" :width="Math.min(32, pp.x1 - pp.x0)" height="20" />
+            <rect class="tab-pill" :x="pp.cx - 12" :y="colTabY - 6" width="24" height="12" rx="4" />
+            <circle v-for="(d, j) in DOTS_H" :key="j" class="tab-dot" :cx="pp.cx + d[0]" :cy="colTabY + d[1]" r="1.1" />
+          </g>
+          <!-- row tabs: shown while a row of that band is hovered; click selects the row on every panel that has it -->
+          <g
+            v-for="b in rowTabs"
+            :key="'rt' + b.role"
+            class="tab row-tab"
+            :class="{ show: hoverRole === b.role, on: rowOn(b) }"
+            role="button"
+            :aria-label="`Select every ${b.label.toLowerCase()} row`"
+            @click.stop="onRowTab($event, b)"
+            @dblclick.stop
+            @pointerenter="preview = { role: b.role }"
+            @pointerleave="preview = null"
+          >
+            <title>Select every {{ b.label.toLowerCase() }} row ({{ b.cells.length }}) · Ctrl + click to add or remove them</title>
+            <rect class="tab-hit" :x="rowTabX - 10" :y="b.y - 16" width="20" height="32" />
+            <rect class="tab-pill" :x="rowTabX - 6" :y="b.y - 12" width="12" height="24" rx="4" />
+            <circle v-for="(d, j) in DOTS_V" :key="j" class="tab-dot" :cx="rowTabX + d[0]" :cy="b.y + d[1]" r="1.1" />
           </g>
         </svg>
         <p v-if="wall && !wall.panels.length" class="empty">{{ wall.error || 'This wall has no panel layout yet.' }}</p>
@@ -266,13 +512,47 @@ const collapsed = ref(false)
         <p v-if="lvl === 'wall' && !wall?.panels.length" class="hint">Fix this wall's width, panel count or panel types first; panels and rows need a valid layout.</p>
         <template v-else-if="lvl === 'wall'">
           <p class="lead">{{ wall?.count ?? 0 }} panel{{ wall?.count === 1 ? '' : 's' }}<span v-if="wall?.panelSize"> × {{ exact(wall.panelSize) }}</span></p>
-          <p class="hint">Double-click a panel to select it.</p>
+          <p class="hint">Double-click a panel to select it. Ctrl + click to select several.</p>
+          <p class="hint">Hover a panel or row for its tab (above the panel / left of the wall): it selects the whole panel or that row on every panel.</p>
+          <p class="hint">Choosing a panel type locks that panel's width. Hover a panel to see its lock under it; click the lock to lock or unlock.</p>
         </template>
 
+        <!-- one panel -->
         <template v-else-if="lvl === 'panel' && selPanel">
           <p class="lead">Panel {{ selPanel.k + 1 }} · {{ typeLabel(selPanel.p.type) }}<span v-if="selPanel.p.transom"> + transom</span></p>
           <p class="sub">Opening {{ exact(selPanel.p.width) }} · {{ selPanel.rows.length }} row{{ selPanel.rows.length > 1 ? 's' : '' }}</p>
-          <p class="hint">Double-click a row to select it. Ctrl + click to select several rows.</p>
+          <div class="types dv-choice">
+            <button
+              v-for="t in spec.panelTypes"
+              :key="t.id"
+              :class="{ on: option.type === t.id }"
+              :disabled="availability[t.id] && !availability[t.id].ok"
+              :title="availability[t.id]?.reason ?? ''"
+              @click="doType(t.id)"
+            >
+              {{ t.label }}
+            </button>
+          </div>
+          <p class="hint">Double-click a row to select it. Ctrl + click other panels to add them.</p>
+        </template>
+
+        <!-- several panels -->
+        <template v-else-if="lvl === 'panel' && multi">
+          <p class="lead">{{ selPanels.length }} panels · {{ pList(selKs) }}</p>
+          <div class="types dv-choice">
+            <button
+              v-for="t in spec.panelTypes"
+              :key="t.id"
+              :class="{ on: multiType === t.id }"
+              :disabled="multiAvailability[t.id] && !multiAvailability[t.id].ok"
+              :title="multiAvailability[t.id]?.reason ?? ''"
+              @click="doTypeMany(t.id)"
+            >
+              {{ t.label }}
+            </button>
+          </div>
+          <p class="sub">{{ multiType ? '' : 'Mixed types: ' }}{{ typeSummary }}</p>
+          <p class="hint">Type and size changes apply to every selected panel, or to none if one of them cannot take it.</p>
         </template>
 
         <template v-else-if="lvl === 'row' && selPanel">
@@ -294,7 +574,7 @@ const collapsed = ref(false)
             </template>
             <p v-else class="sub">The fill of this row is not defined in the 4-Season supplier files; only the main row has a type.</p>
             <button v-if="splitCheck?.ok" class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplit">Split: add transom</button>
-            <p class="hint">Ctrl + click another row to merge.</p>
+            <p class="hint">Ctrl + click another row to merge, or rows of other panels to select several.</p>
           </template>
           <template v-else>
             <p class="lead">{{ selRows.length }} rows · Panel {{ selPanel.k + 1 }}</p>
@@ -304,7 +584,41 @@ const collapsed = ref(false)
           </template>
         </template>
 
-        <!-- sizes of the selected panel / row (per-panel overrides, flagged as non-standard) -->
+        <!-- rows on several panels -->
+        <template v-else-if="lvl === 'row' && multi">
+          <p class="lead">{{ selection.cells.length }} rows · {{ selPanels.length }} panels</p>
+          <p class="sub">{{ cellSummary }}</p>
+          <template v-if="multiMain">
+            <div class="types dv-choice">
+              <button
+                v-for="t in spec.panelTypes"
+                :key="t.id"
+                :class="{ on: multiType === t.id }"
+                :disabled="multiAvailability[t.id] && !multiAvailability[t.id].ok"
+                :title="multiAvailability[t.id]?.reason ?? ''"
+                @click="doTypeMany(t.id)"
+              >
+                {{ t.label }}
+              </button>
+            </div>
+            <p v-if="!multiType" class="sub">Mixed types: {{ typeSummary }}</p>
+          </template>
+          <p v-else-if="groups.every((g) => g.rows.length === 1)" class="sub">Only main rows have a type. Select main rows only to change the panel type.</p>
+          <p v-if="multiSplit && !multiSplit.ok" class="why">{{ multiSplit.error }}</p>
+          <template v-else-if="multiSplit">
+            <button class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplitMany">
+              Split: add transom to {{ multiSplit.edits.length }} panel{{ multiSplit.edits.length > 1 ? 's' : '' }}
+            </button>
+            <p v-if="multiSplit.skipped.length" class="sub">{{ pList(multiSplit.skipped) }} already {{ multiSplit.skipped.length > 1 ? 'have' : 'has' }} a transom.</p>
+          </template>
+          <template v-if="multiMerge">
+            <button class="act dv-act" :disabled="!multiMerge.ok" @click="doMergeMany">Merge rows on {{ selPanels.length }} panels</button>
+            <p v-if="!multiMerge.ok" class="why">{{ multiMerge.error }}</p>
+          </template>
+          <p class="sub">Each change applies to every selected panel, or to none if one of them cannot take it.</p>
+        </template>
+
+        <!-- sizes of the selected panel(s) / row(s) (per-panel overrides, flagged as non-standard) -->
         <div v-if="sp && (lvl === 'panel' || singleRow)" class="sizes">
           <template v-if="lvl === 'panel'">
             <LengthField
@@ -344,6 +658,50 @@ const collapsed = ref(false)
             </div>
           </template>
         </div>
+        <div v-else-if="multi && (lvl === 'panel' || editRails.length)" class="sizes">
+          <template v-if="lvl === 'panel'">
+            <LengthField
+              label="Width"
+              :value="common('width')"
+              :unit="unit"
+              :disabled="anyDoor"
+              :hint="
+                anyDoor
+                  ? `A door is selected: its width is fixed ${exact(spec.doorWidth)} (supplier). Select windows only to set a width.`
+                  : common('width') == null
+                    ? `Mixed · type a width to lock all ${selPanels.length}`
+                    : `Type a width to lock all ${selPanels.length} · unlocked panels share the rest`
+              "
+              @change="(v) => setSize({ width: v })"
+            />
+            <div v-if="!anyDoor && anyLocked" class="size-tools">
+              <button class="mini dv-act sm" @click="setSize({ width: null })">Unlock all</button>
+              <span class="tag">Non-standard</span>
+            </div>
+          </template>
+          <template v-for="name in editRails" :key="name">
+            <LengthField
+              v-if="name === 'knee'"
+              label="Knee rail height"
+              :value="common('kneeTop')"
+              :unit="unit"
+              :hint="common('kneeTop') == null ? mixedHint(exact(spec.kneeRailTopAbovePanelBottom)) : `Top of rail above panel bottom · standard ${exact(spec.kneeRailTopAbovePanelBottom)}`"
+              @change="(v) => setSize({ kneeTop: v })"
+            />
+            <LengthField
+              v-else
+              label="Transom below top"
+              :value="common('transomClear')"
+              :unit="unit"
+              :hint="common('transomClear') == null ? mixedHint(exact(spec.transomClearFin)) : `Fin to fin under the top receiver · standard ${exact(spec.transomClearFin)}`"
+              @change="(v) => setSize({ transomClear: v })"
+            />
+            <div v-if="railCustom(name)" class="size-tools">
+              <button class="mini dv-act sm" @click="setSize(name === 'knee' ? { kneeTop: null } : { transomClear: null })">Reset all to standard</button>
+              <span class="tag">Non-standard</span>
+            </div>
+          </template>
+        </div>
 
         <template v-if="isSlider && lvl !== 'wall'">
           <button v-if="canSlide" class="act dv-act" :class="{ on: isOpen }" @click="emit('slide', slideKey, !isOpen)">
@@ -352,7 +710,9 @@ const collapsed = ref(false)
           <p v-else class="sub">Not animated: the main opening is raked, and a sliding sash needs a level-topped opening. Add a transom to give it a level top.</p>
           <p class="sub">Motion follows the supplier's 225 slider macro (interior sash slides, stops 1/8" short); not confirmed for 4-Season.</p>
         </template>
-        <p v-for="(e, i) in selPanel?.p.errors ?? []" :key="'e' + i" class="error">{{ e }}</p>
+        <template v-for="pp in selPanels" :key="'err' + pp.k">
+          <p v-for="(e, i) in pp.p.errors" :key="'e' + i" class="error">{{ multi ? `P${pp.k + 1}: ` : '' }}{{ e }}</p>
+        </template>
         <p v-if="actionError" class="error">{{ actionError }}</p>
         <p v-if="noticeText" class="notice">{{ noticeText }}</p>
         <p class="foot">Esc goes up a level. Glass, sashes and door leaf are visual only.</p>
@@ -514,10 +874,70 @@ const collapsed = ref(false)
   stroke: #b42318;
   stroke-width: 2;
 }
+/* what a hovered tab would select */
+.row.preview {
+  fill: #c9def3;
+}
+.panel.preview .frame {
+  stroke: #2c4770;
+  stroke-width: 1.5;
+}
 .row.sel {
   fill: #f7d77a;
   stroke: #c08a00;
   stroke-width: 2;
+}
+/* selection tabs (spreadsheet-style handles): hidden until their panel / row is hovered */
+.tab {
+  cursor: pointer;
+}
+.tab-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+.tab-pill {
+  fill: #fff;
+  stroke: #9aa3ad;
+  stroke-width: 1;
+}
+.tab-dot {
+  fill: #5b6472;
+  pointer-events: none;
+}
+.tab-pill,
+.tab-dot {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.tab.show .tab-pill,
+.tab.show .tab-dot,
+.tab.on .tab-pill,
+.tab.on .tab-dot,
+.tab:hover .tab-pill,
+.tab:hover .tab-dot {
+  opacity: 1;
+}
+.tab:hover .tab-pill {
+  fill: #e8eef6;
+  stroke: #2c4770;
+}
+.col-tab.on .tab-pill {
+  fill: #2c4770;
+  stroke: #2c4770;
+}
+.col-tab.on .tab-dot {
+  fill: #fff;
+}
+.row-tab.on .tab-pill {
+  fill: #f7d77a;
+  stroke: #c08a00;
+}
+/* touch screens have no hover: keep the tabs visible */
+@media (hover: none) {
+  .tab-pill,
+  .tab-dot {
+    opacity: 0.7;
+  }
 }
 .rail {
   fill: #8c96a3;
@@ -594,6 +1014,62 @@ const collapsed = ref(false)
 .pwidth.locked {
   fill: #9a5b13;
   font-weight: 600;
+}
+/* width badge under each panel: lock shown on locked panels; the pill and lock appear on hover */
+.wbadge {
+  cursor: pointer;
+}
+.wbadge.door {
+  cursor: default;
+}
+.wb-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+.wb-pill {
+  fill: #fff;
+  stroke: #9aa3ad;
+  stroke-width: 1;
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: none;
+}
+.wb-icon {
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: none;
+}
+.wb-body {
+  fill: #5b6472;
+}
+.wb-shackle {
+  fill: none;
+  stroke: #5b6472;
+  stroke-width: 1.3;
+}
+.wbadge.locked .wb-icon,
+.wbadge.show .wb-icon,
+.wbadge.show .wb-pill {
+  opacity: 1;
+}
+.wbadge.locked .wb-body {
+  fill: #9a5b13;
+}
+.wbadge.locked .wb-shackle {
+  stroke: #9a5b13;
+}
+.wbadge.locked.show .wb-pill {
+  fill: #fef3c7;
+  stroke: #d9a441;
+}
+.wbadge:not(.door):hover .wb-pill {
+  stroke: #2c4770;
+}
+/* touch screens have no hover: keep the lock visible */
+@media (hover: none) {
+  .wb-icon {
+    opacity: 0.7;
+  }
 }
 .sizes {
   margin: 8px 0 4px;

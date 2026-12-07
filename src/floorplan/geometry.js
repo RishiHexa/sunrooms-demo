@@ -409,15 +409,62 @@ export function splitWall(plan, i) {
   return finish(next, 'Split failed.')
 }
 
+/**
+ * Whether vertex i can be turned into a 45° corner by chamferCorner: a square (90°) corner
+ * between two sunroom walls (a corner on the house wall must stay square).
+ */
+export function canChamferCorner(plan, i) {
+  const n = plan.vertices.length
+  if (!(Number.isInteger(i) && i >= 0 && i < n)) return false
+  if (plan.walls[mod(i - 1, n)].house || plan.walls[i].house) return false
+  return Math.abs(interiorAngle(plan, i) - 90) <= 1e-6
+}
+
+/**
+ * Replace the square corner at vertex i by a 45° corner wall (two 135° corners), in one step.
+ * `setback` (inches) is how far back along each of the two walls the new corners sit, so the new
+ * wall is setback * sqrt(2) long (the supplier's studio floor M40467: 18" set-backs, 25 7/16"
+ * corner walls). The two walls keep their other end, orientation, lock flag and stored panel
+ * data; they get `setback` shorter. The new corner wall is length-locked so later edits move it
+ * without turning it (the 135° corners stay exact). Geometry only: the layout decides whether
+ * the walls can be built.
+ */
+export function chamferCorner(plan, i, setback) {
+  const n = plan.vertices.length
+  if (!(Number.isInteger(i) && i >= 0 && i < n)) return { ok: false, error: 'Unknown corner.' }
+  if (plan.walls[mod(i - 1, n)].house || plan.walls[i].house) return { ok: false, error: 'A corner on the house wall must stay square (90°).' }
+  if (Math.abs(interiorAngle(plan, i) - 90) > 1e-6) return { ok: false, error: 'Only a square (90°) corner can be made into a 45° corner.' }
+  if (!Number.isFinite(setback) || setback <= 0) return { ok: false, error: 'Enter a set-back greater than 0.' }
+  const cur = plan.vertices[i]
+  const prev = plan.vertices[mod(i - 1, n)]
+  const nxt = plan.vertices[mod(i + 1, n)]
+  const lPrev = Math.hypot(prev.x - cur.x, prev.y - cur.y)
+  const lNext = Math.hypot(nxt.x - cur.x, nxt.y - cur.y)
+  const maxSetback = Math.min(lPrev, lNext) - MIN_WALL_LENGTH_IN
+  if (setback > maxSetback + EPS) {
+    return { ok: false, error: `The set-back must leave at least ${MIN_WALL_LENGTH_IN}" of each wall: at most ${Math.round(maxSetback * 1000) / 1000}" here.` }
+  }
+  const toward = (p, l) => ({ x: cur.x + ((p.x - cur.x) / l) * setback, y: cur.y + ((p.y - cur.y) / l) * setback })
+  const a = toward(prev, lPrev)
+  const b = toward(nxt, lNext)
+  const next = clonePlan(plan)
+  next.vertices.splice(i, 1, a, b)
+  // wall i-1 (prev -> a) keeps its index; the corner wall a -> b takes index i; old wall i moves to i + 1
+  next.walls.splice(i, 0, { ...freshWall(), locked: true })
+  if (next.vertices.length !== n + 1 || next.walls.length !== n + 1) return { ok: false, error: '45° corner failed.' }
+  return finish(next, '45° corner failed.')
+}
+
 /** Corners within this many degrees of a snap angle are snapped onto it exactly while dragging. */
 export const RIGHT_ANGLE_SNAP_DEG = 1.5
 
 /**
- * Corner angles the plan editor snaps to: 90 (square, also 270) and 45 (the 135° corner of a
- * 45° chamfer, also 45° / 225° / 315°). Snapping is a drawing aid only: the layout decides which
- * corner angles can be built (90°, and 135° provisionally).
+ * Corner angles the plan editor snaps to: 90 (square, also 270), 45 (the 135° corner of a
+ * 45° chamfer, also 45° / 225° / 315°) and 180 (two walls in line: a straight joint). Snapping is
+ * a drawing aid only: the layout decides which corner angles can be built (90°, and 135° / 180°
+ * on the statuses set in spec4season corner45 / straightJoint).
  */
-export const SNAP_ANGLES_DEG = Object.freeze([90, 45])
+export const SNAP_ANGLES_DEG = Object.freeze([90, 45, 180])
 
 /** Square snap only (the original behaviour). */
 export function snapToRightAngles(plan, i, target, tolDeg = RIGHT_ANGLE_SNAP_DEG) {
@@ -428,7 +475,8 @@ export function snapToRightAngles(plan, i, target, tolDeg = RIGHT_ANGLE_SNAP_DEG
  * Adjust a drag target for vertex i so that corners near a snap angle land on it exactly.
  * Considers the corner at the dragged vertex and the corners at both neighbours (whose other
  * walls stay fixed). Returns a new target; the caller still runs moveVertex.
- * angles: subset of [90, 45]; 45 snaps two walls to 45° / 135° from each other.
+ * angles: subset of [90, 45, 180]; 45 snaps two walls to 45° / 135° from each other, 180 puts
+ * them in line.
  */
 export function snapCornerAngles(plan, i, target, { tolDeg = RIGHT_ANGLE_SNAP_DEG, angles = SNAP_ANGLES_DEG } = {}) {
   const v = plan.vertices
@@ -443,11 +491,12 @@ export function snapCornerAngles(plan, i, target, { tolDeg = RIGHT_ANGLE_SNAP_DE
   const len2 = (p) => Math.hypot(p.x, p.y)
   const snap90 = angles.includes(90)
   const snap45 = angles.includes(45)
+  const snap180 = angles.includes(180)
   const perp = (d) => ({ x: -d.y, y: d.x })
   const rot45 = (d) => ({ x: (d.x - d.y) * Math.SQRT1_2, y: (d.x + d.y) * Math.SQRT1_2 })
   const rotM45 = (d) => ({ x: (d.x + d.y) * Math.SQRT1_2, y: (d.y - d.x) * Math.SQRT1_2 })
   // directions of the lines that make a snap angle with direction d
-  const snapDirs = (d) => [...(snap90 ? [perp(d)] : []), ...(snap45 ? [rot45(d), rotM45(d)] : [])]
+  const snapDirs = (d) => [...(snap90 ? [perp(d)] : []), ...(snap45 ? [rot45(d), rotM45(d)] : []), ...(snap180 ? [d] : [])]
   // w runs along line direction D (either way) within the tolerance
   const nearLine = (D, w) => {
     const lD = len2(D)
@@ -533,9 +582,29 @@ export function snapCornerAngles(plan, i, target, { tolDeg = RIGHT_ANGLE_SNAP_DE
         const l = len2(off)
         if (l > EPS) out = { x: c.x + (off.x / l) * r, y: c.y + (off.y / l) * r }
       }
+    } else if (snap180 && inLine(out)) {
+      // straight (180°): the dragged vertex on the line AB, between A and B
+      const AB = { p: A, d: sub2(B, A) }
+      const L = lines[0]
+      const den = L ? L.d.x * AB.d.y - L.d.y * AB.d.x : 0
+      if (!L) out = project(out, AB)
+      else if (Math.abs(den) > EPS * len2(L.d) * len2(AB.d)) {
+        const t = ((AB.p.x - L.p.x) * AB.d.y - (AB.p.y - L.p.y) * AB.d.x) / den
+        out = { x: L.p.x + L.d.x * t, y: L.p.y + L.d.y * t }
+      }
     }
   }
   return out
+
+  /** P sees A and B in opposite directions, within the snap tolerance (a straight joint). */
+  function inLine(P) {
+    const pa = sub2(A, P)
+    const pb = sub2(B, P)
+    const la = len2(pa)
+    const lb = len2(pb)
+    if (la < EPS || lb < EPS) return false
+    return (pa.x * pb.x + pa.y * pb.y) / (la * lb) < 0 && Math.abs((pa.x * pb.y - pa.y * pb.x) / (la * lb)) < sinTol
+  }
 
   /** Circle of the points that see A and B at the snap angle nearest P's angle, or null. */
   function vertexCircle(P) {

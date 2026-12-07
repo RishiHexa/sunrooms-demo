@@ -37,7 +37,7 @@ export function choosePanelOption(plan, i, k, option, spec) {
   const N = res.plan.walls[i].panels
   const counts = w2.countRange?.counts ?? []
   if (counts.includes(N)) return { ok: true, plan: res.plan, notice: null }
-  if (!counts.length) return { ok: false, error: noFitMessage(res.plan, w2, spec) }
+  if (!counts.length) return { ok: false, error: lockConflict(res.plan, i, k, option, spec) ?? noFitMessage(res.plan, w2, spec) }
 
   if (plan.walls[i].panels == null) {
     // automatic count: move to the nearest valid count that keeps every stored option
@@ -65,7 +65,19 @@ export function choosePanelOption(plan, i, k, option, spec) {
   return { ok: true, plan: res.plan, notice: null } // stored count kept: layout reports "Use N panels"
 }
 
-/** "Casement section doesn't fit the Left wall: 1 panel = 47.986" (max 36"), 2 panels = 23.243" (min 24")." */
+/**
+ * Message only (the refusal itself is unchanged): panel k has a locked width outside the chosen
+ * type's documented limits, which is why no count fits. null when that is not the cause.
+ */
+function lockConflict(plan, i, k, option, spec) {
+  const v = plan.walls[i]?.sizes?.[k]?.width
+  const lim = spec.panelLimits[option?.type]
+  if (v == null || !lim || option.type === 'door') return null
+  if (v >= lim.min - 1e-9 && v <= lim.max + 1e-9) return null
+  return `Panel ${k + 1} is locked at ${inch(v)}; a ${lim.label.toLowerCase()} must be ${lim.min}"–${lim.max}". Unlock the panel's width first, or set a width in that range.`
+}
+
+/** "Casement section doesn't fit the Left wall:1 panel = 47.986" (max 36"), 2 panels = 23.243" (min 24")." */
 function noFitMessage(plan, w, spec) {
   const N = plan.walls[w.index].panels ?? 1
   const opts = Array.from({ length: Math.max(N, plan.walls[w.index].windows?.length ?? 0) }, (_, k) => panelOption(plan.walls[w.index], k, spec))
@@ -114,6 +126,152 @@ export function choosePanelSize(plan, i, k, patch, spec) {
   const added = mine(computeLayout(res.plan, spec)).filter((m) => !before.has(m))
   if (added.length) return { ok: false, error: added[0] }
   return { ok: true, plan: res.plan }
+}
+
+// ---- several panels at once (multi-selection in the wall elevation) ---------------------------
+// Additive wrappers: every panel still goes through choosePanelOption / choosePanelSize, one after
+// the other on the plan the previous one produced, and nothing is returned for storing unless all
+// of them succeed. A list of one panel is exactly the single-panel function.
+
+const sameOption = (a, b) => a.type === b.type && !!a.transom === !!b.transom
+
+/**
+ * Set the options of several panels of wall i in one change.
+ * Panels that already have the option are skipped (nothing is re-stored for them). The panel
+ * count must stay as it is: an automatic count change would add or remove panels that are not
+ * in the selection, so such a change is refused (set the count first, or edit one panel).
+ * @param edits [{ k, option }]
+ * @returns {{ ok: true, plan, notice: string|null } | { ok: false, error: string }}
+ *   plan is the same object as the input when nothing needed to change.
+ */
+export function choosePanelOptions(plan, i, edits, spec) {
+  if (edits.length === 1) return choosePanelOption(plan, i, edits[0].k, edits[0].option, spec)
+  const lw = wallOf(computeLayout(plan, spec), i)
+  if (!lw) return { ok: false, error: 'The house wall has no panels.' }
+  const before = plan.walls[i].panels ?? lw.count
+  let cur = plan
+  for (const { k, option } of edits) {
+    if (option && sameOption(panelOption(cur.walls[i], k, spec), option)) continue
+    const r = choosePanelOption(cur, i, k, option, spec)
+    if (!r.ok) return { ok: false, error: `Panel ${k + 1}: ${r.error}` }
+    cur = r.plan
+  }
+  if (cur === plan) return { ok: true, plan, notice: null }
+  const after = cur.walls[i].panels ?? wallOf(computeLayout(cur, spec), i)?.count
+  if (after !== before) {
+    return {
+      ok: false,
+      error:
+        `This would change the wall's panel count from ${before} to ${after}, adding or removing panels that are not selected. ` +
+        'A change to several panels keeps the count: set the panel count first, or change one panel at a time.',
+    }
+  }
+  return { ok: true, plan: cur, notice: null }
+}
+
+/**
+ * Apply one size patch (setPanelSize fields) to several panels of wall i in one change. Each step
+ * goes through choosePanelSize, so a step that gives the wall a new error refuses the whole
+ * change. Panels whose stored values already equal the patch are skipped.
+ * @returns {{ ok: true, plan } | { ok: false, error: string }}  plan unchanged (same object) when nothing changed
+ */
+export function choosePanelSizes(plan, i, ks, patch, spec) {
+  if (ks.length === 1) return choosePanelSize(plan, i, ks[0], patch, spec)
+  let cur = plan
+  for (const k of ks) {
+    const stored = cur.walls[i]?.sizes?.[k] ?? {}
+    if (Object.entries(patch).every(([f, v]) => (stored[f] ?? null) === v)) continue
+    const r = choosePanelSize(cur, i, k, patch, spec)
+    if (!r.ok) return { ok: false, error: `Panel ${k + 1}: ${r.error}` }
+    cur = r.plan
+  }
+  return { ok: true, plan: cur }
+}
+
+// ---- choosing a product locks its width ------------------------------------------------------
+// When the user picks a product (window type) for a panel, that panel keeps its width from then
+// on: later changes (wall length, other panels' widths or types, a door) resize the other
+// panels, not this one. Additive wrappers over choosePanelOption(s) + choosePanelSize; the type
+// change itself, its refusals and its count rule are exactly those functions'.
+//   - The lock is the shared panel size the layout uses AFTER the type change (wall.panelSize,
+//     the exact sizing value, unrounded; the same value "Lock at this width" stores), so choosing
+//     a product never changes any width by itself.
+//   - Doors are not locked: a door is always the fixed supplier width (spec.doorWidth).
+//   - A panel that already has a stored width keeps it (never overwritten).
+//   - If the lock cannot be stored (the wall has no valid layout after the change, or locking
+//     would add an error), the type change is kept without the lock and a notice says why.
+
+/**
+ * Lock the widths of panels ks of wall i in `plan` at their current layout widths.
+ * @returns {{ plan, locked: number[], skipped: string[] }}
+ */
+function lockChosen(plan, i, ks, spec) {
+  const lw = wallOf(computeLayout(plan, spec), i)
+  let cur = plan
+  const locked = []
+  const skipped = []
+  for (const k of ks) {
+    if (panelOption(cur.walls[i], k, spec).type === 'door') continue
+    if (cur.walls[i]?.sizes?.[k]?.width != null) continue
+    // an unlocked, non-door panel of a valid layout is exactly the shared size X (layout.js sizeRun)
+    if (!lw?.panels?.[k] || lw.panelSize == null) {
+      skipped.push(`panel ${k + 1}: width not locked, the wall has no valid layout${lw?.error ? ` (${lw.error})` : ''}`)
+      continue
+    }
+    const r = choosePanelSize(cur, i, k, { width: lw.panelSize }, spec)
+    if (!r.ok) {
+      skipped.push(`panel ${k + 1}: width not locked (${r.error})`)
+      continue
+    }
+    cur = r.plan
+    locked.push(k)
+  }
+  return { plan: cur, locked, skipped }
+}
+
+const joinNotices = (...xs) => xs.filter(Boolean).join(' ') || null
+const skippedNotice = (s) => (s.length ? `${s.join('; ')}.` : null)
+
+/**
+ * choosePanelOption, then lock panel k's width at its new layout width (see above).
+ * @returns {{ ok: true, plan, notice: string|null } | { ok: false, error: string }}
+ */
+export function choosePanelProduct(plan, i, k, option, spec) {
+  const res = choosePanelOption(plan, i, k, option, spec)
+  if (!res.ok || option === null) return res
+  const out = lockChosen(res.plan, i, [k], spec)
+  return { ok: true, plan: out.plan, notice: joinNotices(res.notice, skippedNotice(out.skipped)) }
+}
+
+/**
+ * choosePanelOptions (all-or-nothing, count kept), then lock the width of every edited panel.
+ * @param edits [{ k, option }]
+ * @returns {{ ok: true, plan, notice: string|null } | { ok: false, error: string }}
+ */
+export function choosePanelProducts(plan, i, edits, spec) {
+  if (edits.length === 1) return choosePanelProduct(plan, i, edits[0].k, edits[0].option, spec)
+  const res = choosePanelOptions(plan, i, edits, spec)
+  if (!res.ok) return res
+  const out = lockChosen(res.plan, i, edits.filter((e) => e.option !== null).map((e) => e.k), spec)
+  return { ok: true, plan: out.plan, notice: joinNotices(res.notice, skippedNotice(out.skipped)) }
+}
+
+/**
+ * typeAvailability for several panels: can every panel in ks take the type (transom kept where
+ * the type supports it), as one choosePanelOptions change? { [typeId]: { ok, reason } }
+ */
+export function typeAvailabilityMany(plan, i, ks, spec) {
+  if (ks.length === 1) return typeAvailability(plan, i, ks[0], spec)
+  const out = {}
+  for (const t of spec.panelTypes) {
+    const edits = ks.map((k) => {
+      const cur = panelOption(plan.walls[i], k, spec)
+      return { k, option: { type: t.id, transom: supportsTransom(t.id) ? cur.transom : false } }
+    })
+    const r = choosePanelOptions(plan, i, edits, spec)
+    out[t.id] = { ok: r.ok, reason: r.ok ? '' : r.error }
+  }
+  return out
 }
 
 /**

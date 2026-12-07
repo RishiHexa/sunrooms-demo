@@ -241,6 +241,9 @@ export function buildSunroom(layout, sections) {
       const n = { x: -h.eout.x, y: -h.eout.y }
       return { point: v3(h.origin, 0), normal: dir3(n) }
     }
+    // straight joint (180°): square cut through the plan corner (S180-3); the bisector below
+    // would be undefined there
+    if (end.cornerKind === '180') return { point: v3(plan.vertices[end.vertex], 0), normal: dir3(wall.right) }
     // mitre: vertical plane through the corner along the interior bisector
     const V = plan.vertices[end.vertex]
     const n = plan.vertices.length
@@ -392,7 +395,7 @@ export function buildSunroom(layout, sections) {
 
   // corners ------------------------------------------------------------------------------------
   for (const c of layout.corners) {
-    if (!c.supported) continue
+    if (!c.supported || c.kind === '180') continue // a straight joint has no post (S180-2)
     const wb = layout.walls.find((w) => w.index === c.wallRight)
     const wa = layout.walls.find((w) => w.index === c.wallLeft)
     if (!wb?.buildable || !wa?.buildable) continue
@@ -401,8 +404,9 @@ export function buildSunroom(layout, sections) {
     const cg = new THREE.Group()
     cg.name = `corner-${c.vertex}`
     if (c.kind === '45') {
-      // 45° corner (provisional): AS35877 skin + inside clip, same frame as the 90° post
-      const ud = { provisional: c.provisional }
+      // 45° corner (provisional or assumed, spec corner45.status): AS35877 skin + inside clip,
+      // same frame as the 90° post
+      const ud = { provisional: c.provisional, assumed: c.assumed }
       cg.add(mesh(prism(section('cornerSkin45', sections.cornerSkin45.loops), frame), mats.aluminum, 'corner-skin-45', { part: 'AS35877', ...ud }))
       cg.add(mesh(prism(section('cornerClip45', sections.cornerClip45.loops), frame), mats.aluminum, 'corner-clip-45', { part: 'Clip45', ...ud }))
     } else {
@@ -548,22 +552,46 @@ function buildRoof(layout, sections, mats, mesh, notes) {
   const t2w = towardHouse.clone().multiplyScalar(COS).addScaledVector(UP, SIN) // up the slope
   const n2w = towardHouse.clone().multiplyScalar(-SIN).addScaledVector(UP, COS) // roof normal
   const housePlane = { point: v3(h.origin, 0), normal: dir3({ x: -h.eout.x, y: -h.eout.y }) }
+  const yLo = -spec.roofOverhangFront // panel low end (underside corner), lean-to Y
+  const sTop = D - sections.roofPanelTopFromHouse // panel top end (underside corner), lean-to Y
+  const lip = spec.roofLip
 
-  // back channel at the house
+  // Edge members (back channel, gutter, fascia) are supplier sections captured on the room model
+  // at spec.roofSectionSlope, where they fit the panel ends. At another slope (entered room
+  // heights) each is carried rigidly with the panel end it fits: rotated by the slope change
+  // about that end's underside corner, so the fit is the model's. At the model slope this is the
+  // identity. Visual only: these meshes feed nothing (the roof is not in the cut list).
+  const TAN0 = spec.roofSectionSlope
+  if (!Number.isFinite(TAN0)) throw new Error('spec.roofSectionSlope is missing: cannot place the roof edge members.')
+  const dA = Math.atan(TAN) - Math.atan(TAN0)
+  const cA = Math.cos(dA)
+  const sA = Math.sin(dA)
+  /** Lean-to (Y, Z) shift of a section's frame origin: corner - R * corner0 (corners relative to that origin). */
+  const fitShift = (corner0, corner) => [
+    corner[0] - (corner0[0] * cA - corner0[1] * sA),
+    corner[1] - (corner0[0] * sA + corner0[1] * cA),
+  ]
+  const exFit = towardHouse.clone().multiplyScalar(cA).addScaledVector(UP, sA) // R * (towardHouse)
+  const eyFit = towardHouse.clone().multiplyScalar(-sA).addScaledVector(UP, cA) // R * (up)
+
+  // back channel at the house: frame origin (Y = D, Z = height at house); panel top end corner
+  // at (sTop - D, tan * (sTop + lip - D))
+  const topY = sTop - D
+  const bShift = fitShift([topY, TAN0 * (topY + lip)], [topY, TAN * (topY + lip)])
   rg.add(mesh(prism(section('roofBackChannel', sections.roofBackChannel.loops), {
-    origin: P(X0, D, h.heightAtHouse), ex: towardHouse, ey: UP, ez: ea3, length: W,
+    origin: P(X0, D + bShift[0], h.heightAtHouse + bShift[1]), ex: exFit, ey: eyFit, ez: ea3, length: W,
   }), mats.aluminum, 'back-channel', { part: 'A64048' }))
 
-  // gutter along the low edge
+  // gutter along the low edge: frame origin (Y = 0, Z = front height); panel low end corner at
+  // (yLo, tan * (yLo + lip)). The fascia fits the same end.
+  const lowShift = fitShift([yLo, TAN0 * (yLo + lip)], [yLo, TAN * (yLo + lip)])
   rg.add(mesh(prism(section('roofGutter', sections.roofGutter.loops), {
-    origin: P(X0, 0, H_LOW), ex: towardHouse, ey: UP, ez: ea3, length: W,
+    origin: P(X0, lowShift[0], H_LOW + lowShift[1]), ex: exFit, ey: eyFit, ez: ea3, length: W,
   }), mats.aluminum, 'gutter', { part: 'GF50' }))
 
   // panels (roof4.py)
-  const zUnder = (y) => H_LOW + TAN * (y + spec.roofLip)
+  const zUnder = (y) => H_LOW + TAN * (y + lip)
   const Pyz = (y, hh) => [y + hh * -SIN, zUnder(y) + hh * COS]
-  const yLo = -spec.roofOverhangFront
-  const sTop = D - sections.roofPanelTopFromHouse
   const Lunder = (sTop - yLo) / COS
   const along = (p, d) => [p[0] + COS * d, p[1] + SIN * d]
   const quad = (h0, h1) => {
@@ -602,13 +630,14 @@ function buildRoof(layout, sections, mats, mesh, notes) {
     })
   })
 
-  // fascia on both sloped edges (section perpendicular to the slope), cut at the house
+  // fascia on both sloped edges (section perpendicular to the slope), cut at the house; carried
+  // with the panel low end like the gutter (its frame is already along the slope / roof normal)
   const fas = sections.roofFasciaLeft
   const fasLen = (D + spec.fasciaExtraLength - yLo) / COS
   for (const side of ['left', 'right']) {
     const mirror = side === 'right'
     const aStart = mirror ? X1 : X0
-    const origin = P(aStart, 0, H_LOW).addScaledVector(t2w, fas.tOffset)
+    const origin = P(aStart, lowShift[0], H_LOW + lowShift[1]).addScaledVector(t2w, fas.tOffset)
     rg.add(mesh(prism(section('roofFasciaLeft', fas.loops, false), {
       origin, ex: mirror ? ea3.clone().negate() : ea3, ey: n2w, ez: t2w, length: fasLen, endCut: housePlane,
     }), mats.aluminum, `fascia-${side}`, { part: 'A66048' }))
