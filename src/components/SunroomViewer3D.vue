@@ -8,7 +8,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { buildSunroom, disposeGroup } from '../sunroom/build3d.js'
+import { CEILING_PROPS, PROP_IDS, planFurniture } from '../sunroom/furnish.js'
 import { FRAME_FINISHES, ROOF_FINISHES, applyFinish, dressGround, dressModel } from '../sunroom/look.js'
 import { useLook } from '../sunroom/useLook.js'
 import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
@@ -85,6 +87,7 @@ function init() {
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 0.85
+  renderer.info.autoReset = false // reset once per frame in loop() (render stats)
   root.value.appendChild(renderer.domElement)
 
   // HTML labels (wall dimensions) projected from 3D; only the labels take pointer events
@@ -168,10 +171,42 @@ function loop(now = performance.now()) {
   stepSlides(dt)
   stepFlight(now)
   controls.update()
+  // renderer.info resets on every render() call by default, so with AO (several composer passes)
+  // it would only report the last pass. Reset once per frame instead to count the whole frame.
+  renderer.info.reset()
   if (look.value.ao && composer) composer.render(dt)
   else renderer.render(scene, camera)
   labelRenderer.render(scene, camera)
+  sampleStats(now)
 }
+
+// ---------------------------------------------------------------------------
+// Render stats (viewer diagnostics only): frame rate, draw calls and triangles of the last frame,
+// from three's own renderer.info. Draw calls include shadow-map and AO passes. Published to Vue
+// twice a second, and only while the panel is open.
+// ---------------------------------------------------------------------------
+const showStats = ref(false)
+const stats = ref({ fps: 0, ms: 0, calls: 0, triangles: 0 })
+const STATS_INTERVAL_MS = 500
+let statsFrom = 0
+let statsFrames = 0
+function sampleStats(now) {
+  if (!showStats.value) return
+  statsFrames++
+  if (!statsFrom) statsFrom = now
+  const span = now - statsFrom
+  if (span < STATS_INTERVAL_MS) return
+  const r = renderer.info.render
+  stats.value = { fps: (statsFrames * 1000) / span, ms: span / statsFrames, calls: r.calls, triangles: r.triangles }
+  statsFrom = now
+  statsFrames = 0
+}
+function toggleStats() {
+  showStats.value = !showStats.value
+  statsFrom = 0
+  statsFrames = 0
+}
+const fmtCount = (n) => Math.round(n).toLocaleString()
 
 /**
  * Screen-space ambient occlusion (GTAO) between members, roof and house; visual only. Scene units
@@ -1083,6 +1118,7 @@ function toggleLayersPanel() {
 function applyVisibility() {
   const vis = layers.value
   if (ground) ground.visible = vis.floor
+  syncFurnitureVisibility()
   if (!model) return
   const iso = isolatedMeshes.length > 0
   model.traverse((o) => {
@@ -1093,6 +1129,153 @@ watch(layers, () => {
   applyVisibility()
   updateOverlays()
 })
+
+// ---------------------------------------------------------------------------
+// Furniture staging (sunroom/furnish.js + public/props/*.glb). VISUAL ONLY: a separate group, not
+// part of `model`, so it is never picked, isolated, exploded, matched to the parts list or drawn
+// in the PDF. Placement comes from the layout's numbers; the only thing read from the 3D scene is
+// the roof underside a ceiling prop hangs from (visual consuming visual). Hidden while a part is
+// isolated or the view is exploded; ceiling props also hide with the roof layer.
+// ---------------------------------------------------------------------------
+const INCH_PER_M = 39.3701 // props are authored in metres; the scene is in inches
+const showFurniture = ref(true)
+const furnitureState = ref('idle') // idle | loading | ready | error
+let furniture = null // THREE.Group of the placed props
+let unmounted = false
+const propTemplates = new Map() // id -> prepared template (scaled to inches)
+
+function toggleFurniture() {
+  showFurniture.value = !showFurniture.value
+  syncFurnitureVisibility()
+}
+
+/**
+ * Template of one prop: scaled to inches. A ceiling prop is recentred on the vertices of its
+ * very top (canopy / hook ring), so its origin is the mounting point whatever the file's x/z
+ * origin is (int_ceiling_fan as delivered has its canopy 56 mm off the origin).
+ */
+function prepareProp(id, root) {
+  root.updateMatrixWorld(true)
+  if (CEILING_PROPS.includes(id)) {
+    const v = new THREE.Vector3()
+    let topY = -Infinity
+    root.traverse((o) => {
+      if (!o.isMesh) return
+      const pos = o.geometry.attributes.position
+      for (let i = 0; i < pos.count; i++) topY = Math.max(topY, v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).y)
+    })
+    const top = new THREE.Box3()
+    root.traverse((o) => {
+      if (!o.isMesh) return
+      const pos = o.geometry.attributes.position
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld)
+        if (v.y >= topY - 0.005) top.expandByPoint(v)
+      }
+    })
+    if (!top.isEmpty()) {
+      const c = top.getCenter(v)
+      root.position.x -= c.x
+      root.position.y -= topY
+      root.position.z -= c.z
+    }
+  }
+  root.traverse((o) => {
+    if (!o.isMesh) return
+    o.castShadow = id !== 'int_rug' // a 13 mm rug shadow is only acne
+    o.receiveShadow = true
+  })
+  const holder = new THREE.Group()
+  holder.name = id
+  holder.scale.setScalar(INCH_PER_M)
+  holder.add(root)
+  return holder
+}
+
+async function loadProps() {
+  if (furnitureState.value !== 'idle') return
+  furnitureState.value = 'loading'
+  const loader = new GLTFLoader()
+  const base = import.meta.env.BASE_URL
+  const results = await Promise.allSettled(PROP_IDS.map((id) => loader.loadAsync(`${base}props/${id}.glb`).then((g) => [id, g])))
+  if (unmounted) return disposePropTemplates(results) // unmounted while loading
+  for (const r of results) {
+    if (r.status === 'fulfilled') propTemplates.set(r.value[0], prepareProp(r.value[0], r.value[1].scene))
+    else console.warn('[props] could not load a prop:', r.reason)
+  }
+  furnitureState.value = propTemplates.size ? 'ready' : 'error'
+  buildFurniture()
+}
+
+function disposePropTemplates(results) {
+  const roots = results ? results.filter((r) => r.status === 'fulfilled').map((r) => r.value[1].scene) : [...propTemplates.values()]
+  for (const root of roots) {
+    root.traverse((o) => {
+      if (!o.isMesh) return
+      o.geometry.dispose()
+      for (const m of [o.material].flat()) {
+        for (const k of Object.keys(m)) if (m[k]?.isTexture) m[k].dispose()
+        m.dispose()
+      }
+    })
+  }
+  propTemplates.clear()
+}
+
+/** Ceiling height above plan point (x, y): the roof underside of the assembled model, or null. */
+const roofRay = new THREE.Raycaster()
+function roofUndersideAt(x, y, roofMeshes) {
+  roofRay.set(new THREE.Vector3(x, 1, y), new THREE.Vector3(0, 1, 0))
+  roofRay.far = 2000
+  const hit = roofRay.intersectObjects(roofMeshes, false)[0]
+  return hit ? hit.point.y : null
+}
+
+/** Place the props for the current layout (cheap: clones share geometry and materials). */
+function buildFurniture() {
+  if (furniture) {
+    scene.remove(furniture)
+    furniture = null
+  }
+  if (!propTemplates.size || !model) return
+  const items = planFurniture(props.layout)
+  const group = new THREE.Group()
+  group.name = 'furniture'
+  // the roof as assembled (explode offsets off while measuring, then restored)
+  const roofMeshes = []
+  if (items.some((it) => it.mount === 'ceiling')) {
+    applyExplode(model, 0)
+    model.updateMatrixWorld(true)
+    model.traverse((o) => o.isMesh && topGroupOf(o) === 'roof' && roofMeshes.push(o))
+  }
+  for (const it of items) {
+    const tpl = propTemplates.get(it.id)
+    if (!tpl) continue
+    let y = it.z
+    if (it.mount === 'ceiling') {
+      const under = roofUndersideAt(it.x, it.y, roofMeshes)
+      if (under == null) continue // no roof above: nothing to hang from
+      y = under
+    }
+    const o = tpl.clone(true)
+    o.name = it.key
+    o.position.set(it.x, y, it.y)
+    o.rotation.order = 'YXZ' // yaw about +Y, then the prop's own tilt
+    o.rotation.set(it.tilt ?? 0, it.yaw, 0)
+    o.userData = { prop: it.id, mount: it.mount }
+    group.add(o)
+  }
+  if (roofMeshes.length) applyExplode(model, explodeT)
+  furniture = group
+  scene.add(furniture)
+  syncFurnitureVisibility()
+}
+
+function syncFurnitureVisibility() {
+  if (!furniture) return
+  furniture.visible = showFurniture.value && isolatedMeshes.length === 0 && explodeT === 0
+  for (const o of furniture.children) o.visible = o.userData.mount !== 'ceiling' || !!layers.value.roof
+}
 
 // ---------------------------------------------------------------------------
 // Parts list (sunroom/cutlist.js). The cut list is numeric (layout + die sections); the viewer
@@ -1281,6 +1464,7 @@ function stepExplode(dt) {
 function applyExplodeNow() {
   if (!model) return
   applyExplode(model, explodeT)
+  syncFurnitureVisibility()
   // wall pick surfaces travel with their walls so wall selection keeps working while exploded
   if (picks) for (const m of picks.children) m.position.copy(wallExplodeOffset(model, m.userData.wallIndex, explodeT, pickOffset))
   updateOverlays()
@@ -1425,6 +1609,7 @@ function rebuild() {
   // keep the exploded state and the isolated component across layout edits
   prepareExplode(model, props.layout)
   applyExplodeNow()
+  buildFurniture() // after prepareExplode: it measures the roof unexploded, then restores
   // keep open windows open across layout edits
   collectSliders()
   applySlides()
@@ -1514,8 +1699,10 @@ watch([unit, () => editor.open, () => editor.wall, selection], () => {
 onMounted(() => {
   init()
   rebuild()
+  loadProps()
 })
 onBeforeUnmount(() => {
+  unmounted = true
   cancelAnimationFrame(frame)
   resizeObserver?.disconnect()
   renderer?.domElement.removeEventListener('pointerdown', onPointerDown)
@@ -1542,6 +1729,7 @@ onBeforeUnmount(() => {
   pickUnbuilt.dispose()
   labelRenderer?.domElement.remove()
   if (model) disposeGroup(model)
+  disposePropTemplates()
   controls?.dispose()
   renderer?.dispose()
   renderer?.domElement.remove()
@@ -1621,6 +1809,27 @@ defineExpose({ fit })
         <span class="material-icons" aria-hidden="true">list_alt</span>
       </button>
       <button
+        class="dv-btn"
+        :class="{ on: showFurniture && furnitureState === 'ready' }"
+        :disabled="furnitureState !== 'ready'"
+        :data-tip="furnitureState === 'loading' ? 'Loading props…' : furnitureState === 'error' ? 'Props could not be loaded' : showFurniture ? 'Hide props' : 'Show props'"
+        :aria-label="showFurniture ? 'Hide props' : 'Show props'"
+        :aria-pressed="showFurniture && furnitureState === 'ready'"
+        @click="toggleFurniture"
+      >
+        <span class="material-icons" aria-hidden="true">chair</span>
+      </button>
+      <button
+        class="dv-btn"
+        :class="{ on: showStats }"
+        data-tip="Render stats"
+        aria-label="Render stats"
+        :aria-pressed="showStats"
+        @click="toggleStats"
+      >
+        <span class="material-icons" aria-hidden="true">speed</span>
+      </button>
+      <button
         v-if="isPhone"
         class="dv-btn"
         :class="{ on: dimsOpen }"
@@ -1630,6 +1839,16 @@ defineExpose({ fit })
       >
         <span class="material-icons" aria-hidden="true">straighten</span>
       </button>
+    </div>
+
+    <div v-if="showStats && !showLayers && !showLook && !showParts" class="layers-pop stats-pop" role="status" aria-label="Render stats">
+      <div class="layers-head"><span>Render stats</span></div>
+      <dl class="stats-rows dv-mono">
+        <div><dt>Frame rate</dt><dd>{{ stats.fps.toFixed(0) }} fps <small>{{ stats.ms.toFixed(1) }} ms</small></dd></div>
+        <div><dt>Draw calls</dt><dd>{{ fmtCount(stats.calls) }}</dd></div>
+        <div><dt>Triangles</dt><dd>{{ fmtCount(stats.triangles) }}</dd></div>
+      </dl>
+      <p class="look-note">Last frame, incl. shadow{{ look.ao ? ' and AO' : '' }} passes.</p>
     </div>
 
     <div v-if="showLayers" class="layers-pop" role="group" aria-label="Layers">
@@ -1660,6 +1879,21 @@ defineExpose({ fit })
           </li>
         </ul>
       </div>
+      <ul class="layer-rows layer-extra">
+        <li :class="{ off: !showFurniture || furnitureState !== 'ready' }">
+          <button
+            class="layer-toggle"
+            :aria-pressed="showFurniture"
+            :disabled="furnitureState !== 'ready'"
+            :title="furnitureState === 'loading' ? 'Loading furniture…' : furnitureState === 'error' ? 'Furniture could not be loaded' : showFurniture ? 'Hide furniture' : 'Show furniture'"
+            @click="toggleFurniture"
+          >
+            <span class="material-icons" aria-hidden="true">{{ showFurniture && furnitureState === 'ready' ? 'visibility' : 'visibility_off' }}</span>
+            <span class="layer-label">Furniture</span>
+          </button>
+          <span class="layer-note">{{ furnitureState === 'loading' ? 'loading' : furnitureState === 'error' ? 'unavailable' : 'staging' }}</span>
+        </li>
+      </ul>
     </div>
 
     <div v-if="showLook" class="layers-pop look-pop" role="group" aria-label="Finish and look">
@@ -2120,8 +2354,50 @@ defineExpose({ fit })
 .layer-rows li.off .layer-toggle {
   color: rgba(255, 255, 255, 0.45);
 }
+/* rows outside the roof -> floor peel order (furniture staging): aligned with the rows above */
+.layer-extra {
+  margin: 8px 0 0 24px;
+}
+.layer-toggle:disabled {
+  cursor: default;
+}
+.layer-note {
+  padding: 0 6px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+}
 .look-pop {
   width: 220px;
+}
+.stats-pop {
+  z-index: 6; /* under the Layers / Look popovers */
+  width: 190px;
+  pointer-events: none;
+}
+.stats-rows {
+  margin: 0;
+}
+.stats-rows > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.18);
+}
+.stats-rows > div:last-child {
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.18);
+}
+.stats-rows dt {
+  color: rgba(255, 255, 255, 0.85);
+  line-height: 28px;
+}
+.stats-rows dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.stats-rows small {
+  color: rgba(255, 255, 255, 0.55);
 }
 .look-row {
   display: flex;
@@ -2256,6 +2532,9 @@ kbd {
   .tools {
     top: 8px;
     left: 8px;
+    right: 8px;
+    gap: 6px; /* 9 buttons fit a 390px-wide phone; narrower ones wrap */
+    flex-wrap: wrap;
   }
   .viewer > .panel {
     top: auto;
