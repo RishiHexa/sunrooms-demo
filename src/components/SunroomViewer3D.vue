@@ -42,6 +42,7 @@ import {
   selectedPanels,
   up as drillUp,
 } from '../sunroom/drill.js'
+import { ModelBatches, STATE, disposeMerged, highlightMaterial, mergeStatic } from '../sunroom/renderBatch.js'
 import { useIsPhone } from '../useMedia.js'
 import { ALL_LAYERS_ON, LAYERS, PEEL_MAX, layerOf, peel, peelLevel, solo } from '../sunroom/layers.js'
 
@@ -79,11 +80,94 @@ let envMap, composer, gtaoPass
 const GROUND_DIAMETER = 6000
 let fitted = false
 
+// ---------------------------------------------------------------------------
+// Draw-call batching (sunroom/renderBatch.js; visual only). The model's per-member meshes stay in
+// the scene for picking, isolation, the parts list and the exploded view, but only on
+// LOGICAL_LAYER, which the camera and the shadow camera do not draw. What is drawn is `batches`:
+// the shown meshes merged per material, rebuilt when the set or the positions change (build,
+// layers, isolation, explode / slide settled) and re-tinted per vertex when the selection or
+// hover changes. What moves is drawn per member instead (the batches are baked at rest
+// positions): everything while the exploded view animates, only the moving sashes while a slider
+// window opens or closes.
+// The shadow map is static between such changes, so it is re-rendered only when invalidated.
+// ---------------------------------------------------------------------------
+const LOGICAL_LAYER = 1
+const batches = new ModelBatches()
+const meshState = new WeakMap() // model mesh -> STATE (highlight tint), set by applySelection
+let batchesDirty = true
+let statesDirty = true
+let drawAllDirect = false // every model mesh drawn per member (explode animation)
+let drawDirect = new Set() // model meshes drawn per member (moving sashes)
+
+function invalidateShadows() {
+  if (renderer) renderer.shadowMap.needsUpdate = true
+}
+
+const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x))
+
+/** Which model meshes are drawn per member rather than from the batches. */
+function setDrawDirect(all, set) {
+  if (all === drawAllDirect && (all || sameSet(set, drawDirect))) return
+  drawAllDirect = all
+  drawDirect = set
+  model?.traverse((o) => {
+    if (!o.isMesh) return
+    if (all || set.has(o)) o.layers.enable(0)
+    else o.layers.disable(0)
+  })
+  batches.group.visible = !all
+  batchesDirty = true
+  invalidateShadows()
+}
+
+/** Meshes of the slider sashes that are opening or closing this frame. */
+function movingSashMeshes() {
+  const out = new Set()
+  for (const { key, group } of sliders) {
+    if ((slideProgress.get(key) ?? 0) !== (slideGoals.value[key] ? 1 : 0)) for (const m of group.children) out.add(m)
+  }
+  return out
+}
+
+/** Bring the batches up to date before a frame is drawn. */
+function syncBatches() {
+  if (!model) return
+  const exploding = explodeLinear !== (exploded.value ? 1 : 0)
+  const moving = exploding ? new Set() : movingSashMeshes()
+  setDrawDirect(exploding, moving)
+  if (exploding || moving.size) invalidateShadows() // things move: the shadow map follows every frame
+  if (exploding) return
+  if (batchesDirty) {
+    model.updateMatrixWorld(true)
+    const shown = []
+    model.traverse((o) => o.isMesh && isShown(o) && !drawDirect.has(o) && shown.push(o))
+    batches.build(shown, (o) => o.userData.baseMaterial ?? o.material)
+    batchesDirty = false
+    statesDirty = true
+    invalidateShadows()
+  }
+  if (statesDirty) {
+    batches.setStates((o) => meshState.get(o) ?? STATE.base)
+    statesDirty = false
+  }
+}
+
+/** The merged meshes keep no CPU copy once uploaded (renderBatch.js): after a lost GPU context, merge again. */
+function onContextRestored() {
+  batchesDirty = true
+  buildFurniture()
+  invalidateShadows()
+}
+
 function init() {
   renderer = new THREE.WebGLRenderer({ antialias: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  // three r187 dropped PCFSoftShadowMap and swaps in PCFShadowMap at the first shadow render, which
+  // with an on-demand shadow map comes after the first materials compile (they would then keep the
+  // old shadow sampling). Ask for the type actually used, from the start.
+  renderer.shadowMap.type = THREE.PCFShadowMap
+  renderer.shadowMap.autoUpdate = false // re-rendered on invalidateShadows() only
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 0.85
@@ -130,6 +214,9 @@ function init() {
   ground.receiveShadow = true
   dressGround(ground, GROUND_DIAMETER)
   scene.add(ground)
+  scene.add(batches.group)
+  // picking works on the per-member meshes and the hidden wall pick surfaces (LOGICAL_LAYER)
+  raycaster.layers.enable(LOGICAL_LAYER)
 
   initComposer()
 
@@ -139,6 +226,7 @@ function init() {
   el.addEventListener('pointermove', onPointerMove)
   el.addEventListener('pointerleave', onPointerLeave)
   el.addEventListener('dblclick', onDoubleClick)
+  el.addEventListener('webglcontextrestored', onContextRestored)
   controls.addEventListener('start', cancelFlight) // user takes over the camera
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
@@ -171,11 +259,16 @@ function loop(now = performance.now()) {
   stepSlides(dt)
   stepFlight(now)
   controls.update()
+  syncBatches()
   // renderer.info resets on every render() call by default, so with AO (several composer passes)
   // it would only report the last pass. Reset once per frame instead to count the whole frame.
   renderer.info.reset()
-  if (look.value.ao && composer) composer.render(dt)
-  else renderer.render(scene, camera)
+  if (look.value.ao && composer) {
+    // AO reads the depth the scene pass just wrote (composer.readBuffer)
+    const depth = composer.readBuffer.depthTexture
+    if (gtaoPass.depthTexture !== depth) gtaoPass.setGBuffer(depth)
+    composer.render(dt)
+  } else renderer.render(scene, camera)
   labelRenderer.render(scene, camera)
   sampleStats(now)
 }
@@ -210,37 +303,20 @@ const fmtCount = (n) => Math.round(n).toLocaleString()
 
 /**
  * Screen-space ambient occlusion (GTAO) between members, roof and house; visual only. Scene units
- * are inches, so the AO radius is in inches. Transparent meshes (glass, ghosted / tint overlays)
- * and depth-only pick surfaces are left out of the AO depth / normal pass so they cast no
- * occlusion; dimension lines are already left out by GTAOPass.
+ * are inches, so the AO radius is in inches. AO works from the depth the scene pass already wrote
+ * (normals reconstructed from depth), so the scene is drawn once per frame, not twice. Meshes that
+ * write no depth cast no occlusion: glass, ghosted / tint overlays and the pick surfaces
+ * (depthWrite off). Dimension lines do write depth; they are thin and their occlusion is negligible.
  */
 function initComposer() {
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
-  composer = new EffectComposer(renderer, target)
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) })
+  composer = new EffectComposer(renderer, target) // each of its two buffers gets its own depth texture
   composer.setPixelRatio(renderer.getPixelRatio())
   composer.addPass(new RenderPass(scene, camera))
-  gtaoPass = new GTAOPass(scene, camera, 1, 1)
+  gtaoPass = new GTAOPass(scene, camera, 1, 1, { depthTexture: composer.readBuffer.depthTexture })
   gtaoPass.updateGtaoMaterial({ radius: 10, distanceExponent: 1.5, thickness: 4, scale: 1, samples: 16 })
   gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 })
   gtaoPass.blendIntensity = 1
-  // GTAOPass hides points / lines for its G-buffer pass; also hide meshes that should not occlude.
-  // (_overrideVisibility is GTAOPass internals — if a three upgrade drops it, AO still works, only
-  // the glass then occludes too.)
-  if (typeof gtaoPass._overrideVisibility === 'function') {
-    const base = gtaoPass._overrideVisibility.bind(gtaoPass)
-    gtaoPass._overrideVisibility = function () {
-      base()
-      const cache = this._visibilityCache
-      this.scene.traverse((o) => {
-        if (!o.isMesh || !o.visible) return
-        const m = o.material
-        if (m.transparent || m.colorWrite === false) {
-          o.visible = false
-          cache.push(o)
-        }
-      })
-    }
-  }
   composer.addPass(gtaoPass)
   composer.addPass(new OutputPass())
 }
@@ -392,64 +468,19 @@ function buildPicks() {
   scene.add(picks)
 }
 
-function highlightOf(mat) {
-  if (!highlightMats.has(mat)) {
-    const h = mat.clone()
-    if (h.emissive) {
-      h.emissive.set(0x2c4770)
-      h.emissiveIntensity = 0.45
-    }
-    highlightMats.set(mat, h)
-  }
-  return highlightMats.get(mat)
+// Highlight clones are drawn only while the per-member meshes are drawn directly (animations);
+// otherwise the batches draw the same tints (HIGHLIGHT_LOOK in sunroom/renderBatch.js). On glass
+// (transparent) the drill / preview looks also tint and thicken it so the selected lite reads.
+function cachedHighlight(cache, mat, state) {
+  if (!cache.has(mat)) cache.set(mat, highlightMaterial(mat, state))
+  return cache.get(mat)
 }
-
-function hoverOf(mat) {
-  if (!hoverMats.has(mat)) {
-    const h = mat.clone()
-    if (h.emissive) {
-      h.emissive.set(0x2f80ed)
-      h.emissiveIntensity = 0.6
-    }
-    hoverMats.set(mat, h)
-  }
-  return hoverMats.get(mat)
-}
-
+const highlightOf = (mat) => cachedHighlight(highlightMats, mat, STATE.highlight)
+const hoverOf = (mat) => cachedHighlight(hoverMats, mat, STATE.hover)
 const drillMats = new Map() // base material -> drill-selection clone (selected panel / rows)
-function drillOf(mat) {
-  if (!drillMats.has(mat)) {
-    const h = mat.clone()
-    if (h.emissive) {
-      h.emissive.set(0xe0a100)
-      h.emissiveIntensity = 0.55
-    }
-    if (h.transparent) {
-      // glass is nearly clear: tint and thicken it so the selected lite reads
-      h.color.set(0xf2c14e)
-      h.opacity = Math.max(h.opacity, 0.6)
-    }
-    drillMats.set(mat, h)
-  }
-  return drillMats.get(mat)
-}
-
+const drillOf = (mat) => cachedHighlight(drillMats, mat, STATE.drill)
 const previewMats = new Map() // base material -> preview clone (what a click / tab would select)
-function previewOf(mat) {
-  if (!previewMats.has(mat)) {
-    const h = mat.clone()
-    if (h.emissive) {
-      h.emissive.set(0x2f80ed)
-      h.emissiveIntensity = 0.35
-    }
-    if (h.transparent) {
-      h.color.set(0x9cc3f0)
-      h.opacity = Math.max(h.opacity, 0.45)
-    }
-    previewMats.set(mat, h)
-  }
-  return previewMats.get(mat)
-}
+const previewOf = (mat) => cachedHighlight(previewMats, mat, STATE.preview)
 
 function clearHighlightMats() {
   for (const m of highlightMats.values()) m.dispose()
@@ -516,9 +547,17 @@ function applySelection() {
     const base = o.userData.baseMaterial
     const drill = on && wallGroup && drilled && drilled(o.name)
     const prev = wallGroup && previewed && wallGroup.name === `wall-${previewed.wall}` && previewed.test(o.name)
-    o.material = hovered ? hoverOf(base) : drill ? drillOf(base) : prev ? previewOf(base) : on ? highlightOf(base) : base
+    const state = hovered ? STATE.hover : drill ? STATE.drill : prev ? STATE.preview : on ? STATE.highlight : STATE.base
+    o.material = state === STATE.hover ? hoverOf(base) : state === STATE.drill ? drillOf(base) : state === STATE.preview ? previewOf(base) : state === STATE.highlight ? highlightOf(base) : base
+    meshState.set(o, state)
   })
-  for (const m of picks.children) m.material = m.userData.wallIndex === sel ? pickSelected : m.userData.unbuilt ? pickUnbuilt : pickHidden
+  statesDirty = true
+  for (const m of picks.children) {
+    m.material = m.userData.wallIndex === sel ? pickSelected : m.userData.unbuilt ? pickUnbuilt : pickHidden
+    // a hidden pick surface draws nothing (colour and depth writes off): keep it off the drawn layer
+    m.layers.set(LOGICAL_LAYER)
+    if (m.material !== pickHidden) m.layers.enable(0)
+  }
 }
 
 function pickAt(e) {
@@ -1124,6 +1163,7 @@ function applyVisibility() {
   model.traverse((o) => {
     if (o.isMesh) o.visible = iso ? isolatedMeshes.includes(o) : !!vis[layerOf(topGroupOf(o), o.name)]
   })
+  batchesDirty = true // the batches hold only what is shown
 }
 watch(layers, () => {
   applyVisibility()
@@ -1192,6 +1232,67 @@ function prepareProp(id, root) {
   return holder
 }
 
+/** FNV-1a hash of a byte array (identifies identical embedded images). */
+function fnv1a(bytes) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193)
+  return (h >>> 0).toString(16)
+}
+
+/**
+ * Share one material between props whose glTF materials are the same: same definition (factors,
+ * flags, texture slots and samplers) with byte-identical images, and the same three.js-side
+ * settings the loader derives per mesh. The prop files each embed their own copy of shared
+ * materials (frame_wood, weave_rattan, ...); sharing them lets the staged furniture be drawn in
+ * one call per material. A material without loader associations is kept as it is.
+ */
+async function shareIdenticalMaterials(gltfs) {
+  const shared = new Map() // key -> material
+  for (const gltf of gltfs) {
+    const { parser } = gltf
+    const json = parser.json
+    const imageKeys = new Map()
+    const imageKey = async (i) => {
+      if (!imageKeys.has(i)) {
+        const im = json.images[i]
+        let k = `uri:${im.uri}`
+        if (im.bufferView != null) {
+          const buf = new Uint8Array(await parser.getDependency('bufferView', im.bufferView))
+          k = `${im.mimeType}:${buf.length}:${fnv1a(buf)}`
+        }
+        imageKeys.set(i, k)
+      }
+      return imageKeys.get(i)
+    }
+    // the material definition with every texture reference replaced by what it points at
+    const resolve = async (v, key = '') => {
+      if (Array.isArray(v)) return Promise.all(v.map((x) => resolve(x)))
+      if (!v || typeof v !== 'object') return v
+      if (key.endsWith('Texture') && Number.isInteger(v.index)) {
+        const t = json.textures[v.index]
+        const { index, ...ref } = v
+        return { ...ref, sampler: json.samplers?.[t.sampler] ?? null, image: await imageKey(t.source), ext: t.extensions ?? null }
+      }
+      const out = {}
+      for (const k of Object.keys(v).sort()) if (k !== 'name') out[k] = await resolve(v[k], k)
+      return out
+    }
+    const meshes = []
+    gltf.scene.traverse((o) => o.isMesh && !Array.isArray(o.material) && meshes.push(o))
+    for (const o of meshes) {
+      const m = o.material
+      const idx = parser.associations.get(m)?.materials
+      if (idx == null) continue
+      const key = JSON.stringify({
+        name: m.name, def: await resolve(json.materials[idx]), type: m.type, side: m.side, transparent: m.transparent,
+        alphaTest: m.alphaTest, vertexColors: m.vertexColors, flatShading: m.flatShading, normalScale: m.normalScale?.toArray() ?? null,
+      })
+      if (!shared.has(key)) shared.set(key, m)
+      o.material = shared.get(key)
+    }
+  }
+}
+
 async function loadProps() {
   if (furnitureState.value !== 'idle') return
   furnitureState.value = 'loading'
@@ -1199,6 +1300,12 @@ async function loadProps() {
   const base = import.meta.env.BASE_URL
   const results = await Promise.allSettled(PROP_IDS.map((id) => loader.loadAsync(`${base}props/${id}.glb`).then((g) => [id, g])))
   if (unmounted) return disposePropTemplates(results) // unmounted while loading
+  try {
+    await shareIdenticalMaterials(results.filter((r) => r.status === 'fulfilled').map((r) => r.value[1]))
+  } catch (e) {
+    console.warn('[props] materials not shared (furniture drawn per material copy):', e)
+  }
+  if (unmounted) return disposePropTemplates(results)
   for (const r of results) {
     if (r.status === 'fulfilled') propTemplates.set(r.value[0], prepareProp(r.value[0], r.value[1].scene))
     else console.warn('[props] could not load a prop:', r.reason)
@@ -1224,6 +1331,7 @@ function disposePropTemplates(results) {
 
 /** Ceiling height above plan point (x, y): the roof underside of the assembled model, or null. */
 const roofRay = new THREE.Raycaster()
+roofRay.layers.enable(LOGICAL_LAYER) // the roof's per-member meshes
 function roofUndersideAt(x, y, roofMeshes) {
   roofRay.set(new THREE.Vector3(x, 1, y), new THREE.Vector3(0, 1, 0))
   roofRay.far = 2000
@@ -1231,16 +1339,23 @@ function roofUndersideAt(x, y, roofMeshes) {
   return hit ? hit.point.y : null
 }
 
-/** Place the props for the current layout (cheap: clones share geometry and materials). */
+function disposeFurniture() {
+  if (!furniture) return
+  scene.remove(furniture)
+  disposeMerged(furniture)
+  furniture = null
+  invalidateShadows()
+}
+
+/**
+ * Place the props for the current layout, then merge them per material for drawing: one group per
+ * mount (floor, ceiling), since the ceiling props hide with the roof layer.
+ */
 function buildFurniture() {
-  if (furniture) {
-    scene.remove(furniture)
-    furniture = null
-  }
+  disposeFurniture()
   if (!propTemplates.size || !model) return
   const items = planFurniture(props.layout)
-  const group = new THREE.Group()
-  group.name = 'furniture'
+  const placed = { floor: new THREE.Group(), ceiling: new THREE.Group() }
   // the roof as assembled (explode offsets off while measuring, then restored)
   const roofMeshes = []
   if (items.some((it) => it.mount === 'ceiling')) {
@@ -1263,9 +1378,18 @@ function buildFurniture() {
     o.rotation.order = 'YXZ' // yaw about +Y, then the prop's own tilt
     o.rotation.set(it.tilt ?? 0, it.yaw, 0)
     o.userData = { prop: it.id, mount: it.mount }
-    group.add(o)
+    placed[it.mount === 'ceiling' ? 'ceiling' : 'floor'].add(o)
   }
   if (roofMeshes.length) applyExplode(model, explodeT)
+  const group = new THREE.Group()
+  group.name = 'furniture'
+  for (const [mount, g] of Object.entries(placed)) {
+    if (!g.children.length) continue
+    const merged = mergeStatic(g) // clones share the templates' geometry: nothing to dispose
+    merged.name = `furniture-${mount}`
+    merged.userData = { mount }
+    group.add(merged)
+  }
   furniture = group
   scene.add(furniture)
   syncFurnitureVisibility()
@@ -1273,6 +1397,7 @@ function buildFurniture() {
 
 function syncFurnitureVisibility() {
   if (!furniture) return
+  invalidateShadows()
   furniture.visible = showFurniture.value && isolatedMeshes.length === 0 && explodeT === 0
   for (const o of furniture.children) o.visible = o.userData.mount !== 'ceiling' || !!layers.value.roof
 }
@@ -1324,6 +1449,7 @@ function toggleLookPanel() {
 watch(look, (v, old) => {
   if (model && (v.frame !== old.frame || v.roof !== old.roof)) {
     applyFinish(model, v)
+    batches.syncMaterials() // batch copies follow the new colours
     clearHighlightMats() // tint clones were made from the old colours
     applySelection()
   }
@@ -1464,6 +1590,7 @@ function stepExplode(dt) {
 function applyExplodeNow() {
   if (!model) return
   applyExplode(model, explodeT)
+  batchesDirty = true // re-baked at the new positions once the motion settles (syncBatches)
   syncFurnitureVisibility()
   // wall pick surfaces travel with their walls so wall selection keeps working while exploded
   if (picks) for (const m of picks.children) m.position.copy(wallExplodeOffset(model, m.userData.wallIndex, explodeT, pickOffset))
@@ -1501,6 +1628,7 @@ function applySlides() {
     const x = travel * easeSlide(slideProgress.get(key) ?? 0)
     for (const m of group.children) m.position.copy(dir).multiplyScalar(x)
   }
+  // a moving sash is drawn per member (syncBatches); the batches are re-baked when it stops
 }
 function stepSlides(dt) {
   let moved = false
@@ -1579,8 +1707,17 @@ function rebuild() {
     model = null
   }
   clearHighlightMats()
+  batches.reset() // its materials and baked geometry belong to the old model
+  batchesDirty = true
   const { group, notes } = buildSunroom(props.layout, SECTIONS_4SEASON)
   dressModel(group, look.value, { envMap }) // surface maps + finish colours, before materials are cached
+  // per-member meshes: picked, not drawn (the batches draw them; see syncBatches)
+  group.traverse((o) => {
+    if (!o.isMesh) return
+    o.layers.set(LOGICAL_LAYER)
+    if (drawAllDirect) o.layers.enable(0)
+  })
+  drawDirect = new Set() // members of the old model; syncBatches picks the moving sashes again
   model = group
   scene.add(model)
   buildDims()
@@ -1710,6 +1847,7 @@ onBeforeUnmount(() => {
   renderer?.domElement.removeEventListener('pointermove', onPointerMove)
   renderer?.domElement.removeEventListener('pointerleave', onPointerLeave)
   renderer?.domElement.removeEventListener('dblclick', onDoubleClick)
+  renderer?.domElement.removeEventListener('webglcontextrestored', onContextRestored)
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('blur', onBlur)
@@ -1729,6 +1867,8 @@ onBeforeUnmount(() => {
   pickUnbuilt.dispose()
   labelRenderer?.domElement.remove()
   if (model) disposeGroup(model)
+  batches.dispose()
+  disposeFurniture()
   disposePropTemplates()
   controls?.dispose()
   renderer?.dispose()
