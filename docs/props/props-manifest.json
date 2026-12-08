@@ -1,0 +1,370 @@
+[
+  {
+    "id": "int_loveseat",
+    "file": "int_loveseat.glb",
+    "category": "interior",
+    "bbox_m": [
+      1.524,
+      0.859,
+      0.8429
+    ],
+    "bbox_in": [
+      60,
+      33.82,
+      33.19
+    ],
+    "triangles": 4728,
+    "materials": [
+      "frame_rattan",
+      "weave_rattan",
+      "frame_metal",
+      "fabric_offwhite"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Bent-pole rattan frame, woven cane side/back panels and seat deck, two off-white linen seat and back cushions, black metal glides. Back at -Z. Target 1.52 x 0.86 x 0.84 m; measured deviation 0.3/-0.1/0.3 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_armchair",
+    "file": "int_armchair.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.764,
+      0.859,
+      0.8129
+    ],
+    "bbox_in": [
+      30.08,
+      33.82,
+      32
+    ],
+    "triangles": 3240,
+    "materials": [
+      "frame_rattan",
+      "weave_rattan",
+      "frame_metal",
+      "fabric_sand"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Same frame construction and materials as int_loveseat; sand linen cushions (recolour via fabric_sand factor). Target 0.76 x 0.86 x 0.81 m; measured deviation 0.5/-0.1/0.4 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_coffee_table",
+    "file": "int_coffee_table.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.91,
+      0.462,
+      0.91
+    ],
+    "bbox_in": [
+      35.83,
+      18.19,
+      35.83
+    ],
+    "triangles": 2336,
+    "materials": [
+      "frame_wood",
+      "frame_metal"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Round pale-oak top with eased edge; four splayed tapered black legs tied by two black rings. Target 0.91 x 0.46 x 0.91 m; measured deviation 0/0.4/0 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_side_table",
+    "file": "int_side_table.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.46,
+      0.559,
+      0.46
+    ],
+    "bbox_in": [
+      18.11,
+      22.01,
+      18.11
+    ],
+    "triangles": 2800,
+    "materials": [
+      "weave_rattan",
+      "frame_rattan",
+      "frame_wood"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Woven rattan hourglass drum base with rattan-pole rims, pale-oak top with eased edge. Target 0.46 x 0.56 x 0.46 m; measured deviation 0/-0.2/0 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_rug",
+    "file": "int_rug.glb",
+    "category": "interior",
+    "bbox_m": [
+      2.44,
+      0.013,
+      1.52
+    ],
+    "bbox_in": [
+      96.06,
+      0.51,
+      59.84
+    ],
+    "triangles": 108,
+    "materials": [
+      "fabric_main"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Flat chunky-braid jute rug, 60 mm corner radius, 13 mm thick. Target 2.44 x 0.013 x 1.52 m; measured deviation 0/0/0 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_plant_floor",
+    "file": "int_plant_floor.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.6282,
+      1.6623,
+      0.6063
+    ],
+    "bbox_in": [
+      24.73,
+      65.44,
+      23.87
+    ],
+    "triangles": 3478,
+    "materials": [
+      "pot_ceramic",
+      "soil",
+      "stem_wood",
+      "leaf"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Fiddle-leaf fig: three curved stems with ~70 fiddle-shaped, cupped, drooping leaves (real leaf geometry with a vein texture, doubleSided, no alpha). Matte off-white ceramic pot with rolled rim. Seeded, deterministic. Target 0.61 x 1.68 x 0.61 m; measured deviation 3/-1.1/-0.6 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_floor_lamp",
+    "file": "int_floor_lamp.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.36,
+      1.5726,
+      0.36
+    ],
+    "bbox_in": [
+      14.17,
+      61.91,
+      14.17
+    ],
+    "triangles": 808,
+    "materials": [
+      "frame_metal",
+      "frame_wood",
+      "fabric_offwhite"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Tripod lamp: three tapered black legs to an oak collar, black pole, linen drum shade (thin shell, open top/bottom) on a 3-spoke spider. No bulb/emissive. Target 0.36 x 1.57 x 0.36 m; measured deviation 0/0.2/0 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_ceiling_fan",
+    "file": "int_ceiling_fan.glb",
+    "category": "interior",
+    "bbox_m": [
+      1.2077,
+      0.3,
+      1.2626
+    ],
+    "bbox_in": [
+      47.55,
+      11.81,
+      49.71
+    ],
+    "triangles": 1964,
+    "materials": [
+      "frame_metal",
+      "frame_wood"
+    ],
+    "origin": "ceiling-point",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Low-profile 52 in (1.32 m sweep) fan, matte black canopy/motor/blade irons, 5 pitched pale-oak blades. Origin at the ceiling mounting point (y=0), hangs to y=-0.30. A 5-blade fan cannot fill a square 1.32 x 1.32 box: the sweep diameter is exactly 1.32 m, the measured bbox is slightly smaller in X/Z (see deviation). Front axis nominal +Z. Target 1.32 x 0.3 x 1.32 m; measured deviation -8.5/0/-4.3 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_bistro_table",
+    "file": "int_bistro_table.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.76,
+      0.76,
+      0.76
+    ],
+    "bbox_in": [
+      29.92,
+      29.92,
+      29.92
+    ],
+    "triangles": 1352,
+    "materials": [
+      "frame_wood",
+      "frame_metal"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "30 in round pale-oak top with eased edge; black turned pedestal with top plate and domed disc foot. Target 0.76 x 0.76 x 0.76 m; measured deviation 0/0/0 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_bistro_chair",
+    "file": "int_bistro_chair.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.4589,
+      0.8607,
+      0.5082
+    ],
+    "bbox_in": [
+      18.07,
+      33.89,
+      20.01
+    ],
+    "triangles": 1592,
+    "materials": [
+      "frame_metal",
+      "weave_rattan"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Slim black tubular steel chair: continuous back-leg/back hoop, splayed front legs, seat ring and side stretchers; woven rattan seat and curved woven back band. Back at -Z. Target 0.46 x 0.86 x 0.51 m; measured deviation -0.2/0.1/-0.4 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_console",
+    "file": "int_console.glb",
+    "category": "interior",
+    "bbox_m": [
+      1.22,
+      0.761,
+      0.4055
+    ],
+    "bbox_in": [
+      48.03,
+      29.96,
+      15.96
+    ],
+    "triangles": 836,
+    "materials": [
+      "frame_wood",
+      "frame_metal"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Low pale-oak cabinet on four tapered black legs, two overlay doors with 4 mm reveal, black bar pulls on standoffs. Front +Z. Target 1.22 x 0.76 x 0.41 m; measured deviation 0/0.1/-1.1 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_plant_table",
+    "file": "int_plant_table.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.2035,
+      0.2978,
+      0.1971
+    ],
+    "bbox_in": [
+      8.01,
+      11.72,
+      7.76
+    ],
+    "triangles": 702,
+    "materials": [
+      "pot_ceramic",
+      "soil",
+      "leaf"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Snake plant: 9 upright banded sword leaves with yellow margins in a sand ceramic pot with rim. Target 0.2 x 0.3 x 0.2 m; measured deviation 1.7/-0.7/-1.5 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_plant_hanging",
+    "file": "int_plant_hanging.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.3543,
+      0.7407,
+      0.3578
+    ],
+    "bbox_in": [
+      13.95,
+      29.16,
+      14.09
+    ],
+    "triangles": 5312,
+    "materials": [
+      "cord",
+      "pot_ceramic",
+      "soil",
+      "leaf"
+    ],
+    "origin": "ceiling-point",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Trailing pothos in a white ceramic bowl on three jute cords. Origin at the hook ring top (y=0); hangs in -Y to -0.76. Heart-shaped leaf geometry on 9 trailing vines. Target 0.36 x 0.76 x 0.36 m; measured deviation -1.6/-2.5/-0.6 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_cushion",
+    "file": "int_cushion.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.46,
+      0.15,
+      0.46
+    ],
+    "bbox_in": [
+      18.11,
+      5.91,
+      18.11
+    ],
+    "triangles": 1248,
+    "materials": [
+      "fabric_main"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Square throw pillow, puffed centre tapering to corner points; sage linen (recolour via fabric_main factor). Target 0.46 x 0.15 x 0.46 m; measured deviation 0/0/0 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  },
+  {
+    "id": "int_throw",
+    "file": "int_throw.glb",
+    "category": "interior",
+    "bbox_m": [
+      0.602,
+      0.097,
+      0.45
+    ],
+    "bbox_in": [
+      23.7,
+      3.82,
+      17.72
+    ],
+    "triangles": 276,
+    "materials": [
+      "fabric_main"
+    ],
+    "origin": "floor-centre",
+    "front": "+Z",
+    "source": "original",
+    "notes": "Chunky-knit throw folded in three layers (S-fold, rounded fold edges), oatmeal colour (recolour via fabric_main factor). Target 0.6 x 0.1 x 0.45 m; measured deviation 0.3/-3/0 % (w/h/d). Textures procedurally generated (original), tiling, max 512 px."
+  }
+]
