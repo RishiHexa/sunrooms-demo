@@ -5,8 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import { computeLayout } from './layout.js'
 import { SPEC_4SEASON as S } from './spec4season.js'
-import { choosePanelSize, choosePanelSizeEdits, choosePanelSizes } from './panelOptions.js'
-import { jointEdits, jointUnlockEdits, railPatch, snapTo, stepFor } from './resize.js'
+import { alignTransoms, choosePanelOption, choosePanelSize, choosePanelSizeEdits, choosePanelSizes } from './panelOptions.js'
+import { jointEdits, jointUnlockEdits, railEdits, railPatch, railSnapTargets, snapTo, stepFor } from './resize.js'
 
 function room(w, d, opts = {}) {
   return {
@@ -153,5 +153,85 @@ describe('moving a rail', () => {
     const res = choosePanelSize(plan, FRONT, 0, railPatch('knee', p0.kneeTop, 500, STEP, S), S)
     expect(res.ok).toBe(false)
     expect(choosePanelSize(plan, FRONT, 0, { kneeTop: 0 }, S).ok).toBe(false)
+  })
+})
+
+describe('transom alignment and rail snapping on a raked wall', () => {
+  const raked = (windows) => room(216, 144, { panels: { 1: 2 }, windows: { 1: windows } })
+  const SIDE = 1
+  const bodyTops = (plan) => wallOf(computeLayout(plan, S), SIDE).panels.map((p) => p.rails.find((r) => r.name === 'transom')?.bodyTop)
+
+  it('without alignment the standard transoms sit at different heights (the reported problem)', () => {
+    const plan = raked([{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }])
+    const [a, b] = bodyTops(plan)
+    expect(Math.abs(a - b)).toBeGreaterThan(0.01)
+  })
+
+  it('aligns the new transoms to one height, leaves the lowest at the supplier clearance, and is deterministic', () => {
+    const plan = raked([{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }])
+    const r1 = alignTransoms(plan, SIDE, [0, 1], S)
+    const r2 = alignTransoms(plan, SIDE, [0, 1], S)
+    expect(r1.skipped).toBe(null)
+    expect(r1.plan).toEqual(r2.plan)
+    const [a, b] = bodyTops(r1.plan)
+    expect(a).toBeCloseTo(b, 9)
+    const clears = wallOf(computeLayout(r1.plan, S), SIDE).panels.map((p) => p.transomClear)
+    expect(Math.min(...clears)).toBeCloseTo(S.transomClearFin, 9)
+  })
+
+  it('never moves a transom that is already stored: new ones line up to it', () => {
+    const plan = raked([{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }])
+    const [a0, b0] = bodyTops(plan)
+    const r = alignTransoms(plan, SIDE, [1], S) // only panel 2 is "new"
+    const [a, b] = bodyTops(r.plan)
+    expect(a).toBeCloseTo(a0, 9)
+    expect(b).toBeCloseTo(a0, 9)
+    expect(b0).not.toBeCloseTo(a0, 3)
+  })
+
+  it('stores nothing on a flat wall (already aligned) and returns the same plan object', () => {
+    const plan = room(216, 144, { panels: { 2: 2 }, windows: { 2: [{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }] } })
+    expect(alignTransoms(plan, FRONT, [0, 1], S).plan).toBe(plan)
+  })
+
+  it('split + align: a 2V panel next to a 3V panel gets its transom at the neighbour\'s height', () => {
+    const plan = raked([{ type: 'fixed', transom: true }, { type: 'fixed', transom: false }])
+    const split = choosePanelOption(plan, SIDE, 1, { type: 'fixed', transom: true }, S)
+    expect(split.ok).toBe(true)
+    const r = alignTransoms(split.plan, SIDE, [1], S)
+    const [a, b] = bodyTops(r.plan)
+    expect(b).toBeCloseTo(a, 9)
+  })
+
+  it('rail drag snaps to the same rail of another panel within 3/8", otherwise to the grid', () => {
+    const { plan } = alignTransoms(raked([{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }]), SIDE, [0, 1], S)
+    const w = wallOf(computeLayout(plan, S), SIDE)
+    const snaps = railSnapTargets(w, 1, 'transom', S)
+    expect(snaps).toHaveLength(1)
+    // other panel's rail expressed as panel 2's own clearance == panel 2's current clearance (aligned)
+    expect(snaps[0]).toBeCloseTo(w.panels[1].transomClear, 9)
+    const start = w.panels[1].transomClear
+    const near = railPatch('transom', start, 0.3, STEP, S, snaps) // 0.3" up: within reach of the snap target? target is at start
+    expect(near).toBe(null) // snapped back onto the aligned height = unchanged
+    const far = railPatch('transom', start, 2, STEP, S, snaps)
+    expect(far.transomClear).toBeCloseTo(snapTo(start - 2, STEP), 9)
+    expect(railPatch('transom', start, 0.3, STEP, S, [])).not.toBe(null) // Alt / no targets: free grid
+  })
+
+  it('knee snap target is the other panel\'s knee height above the panel bottom', () => {
+    const plan = raked([{ type: 'fixed', transom: false }, { type: 'fixed', transom: false }])
+    const w = wallOf(computeLayout(plan, S), SIDE)
+    expect(railSnapTargets(w, 0, 'knee', S)[0]).toBeCloseTo(w.panels[1].kneeTop, 9)
+  })
+
+  it('dragging an aligned transom with several panels selected keeps them aligned on the raked wall', () => {
+    const { plan } = alignTransoms(raked([{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }]), SIDE, [0, 1], S)
+    const w = wallOf(computeLayout(plan, S), SIDE)
+    const edits = railEdits(w, [0, 1], 0, 'transom', w.panels[0].transomClear, 3, STEP, S)
+    const res = choosePanelSizeEdits(plan, SIDE, edits, S)
+    expect(res.ok).toBe(true)
+    const [a, b] = bodyTops(res.plan)
+    expect(a).toBeCloseTo(b, 9)
+    expect(a).toBeCloseTo(bodyTops(plan)[0] + 3, 9)
   })
 })

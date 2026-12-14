@@ -17,6 +17,7 @@
  */
 import { computeLayout, combinedLimits, panelOption, panelSizeWithDoors, supportsTransom } from './layout.js'
 import { setPanelCount, setPanelOption, setPanelSize } from '../floorplan/geometry.js'
+import { transomAlignEdits } from './resize.js'
 
 const wallOf = (layout, i) => layout.walls.find((w) => w.index === i) ?? null
 const inch = (v) => `${Math.round(v * 1000) / 1000}"`
@@ -203,6 +204,22 @@ export function choosePanelSizes(plan, i, ks, patch, spec) {
     cur = r.plan
   }
   return { ok: true, plan: cur }
+}
+
+/**
+ * After a split: put the new transoms of panels ks of wall i at one height (resize.js
+ * transomAlignEdits). Same size overrides and same validation as dragging a rail; panels that are
+ * already aligned (flat walls, equal tops) store nothing. If the aligned heights are refused the
+ * split is kept at the supplier heights and `skipped` says why.
+ * @returns {{ plan, skipped: string|null }}
+ */
+export function alignTransoms(plan, i, ks, spec) {
+  const lw = wallOf(computeLayout(plan, spec), i)
+  if (!lw) return { plan, skipped: null }
+  const edits = transomAlignEdits(lw, ks, spec)
+  if (!edits.length) return { plan, skipped: null }
+  const r = choosePanelSizeEdits(plan, i, edits, spec)
+  return r.ok ? { plan: r.plan, skipped: null } : { plan, skipped: `Transoms not aligned: ${r.error}` }
 }
 
 // ---- choosing a product locks its width ------------------------------------------------------
