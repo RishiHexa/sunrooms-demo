@@ -2126,7 +2126,6 @@ defineExpose({ fit })
       @select="applyDrill"
       @slide="setSlide"
     />
-    <div v-else-if="!isolated && !showParts && !isPhone" class="hint">Click a wall to select it · double-click to drill into panels and rows · <kbd>Ctrl</kbd> + click to select several · <kbd>Shift</kbd> + click a part to isolate it</div>
   </div>
 </template>
 
