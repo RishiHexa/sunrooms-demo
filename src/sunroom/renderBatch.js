@@ -157,7 +157,7 @@ function releaseAfterUpload(geometry, keep = []) {
 }
 
 /** Layout key: geometries merge only with the same attribute names / sizes and indexing. */
-function layoutKey(baked) {
+export function layoutKey(baked) {
   return [...baked.attrs.entries()].map(([k, a]) => `${k}:${a.itemSize}`).sort().join(',') + (baked.index ? '|i' : '')
 }
 
@@ -165,7 +165,7 @@ function layoutKey(baked) {
  * One BufferGeometry from baked parts (same layout key). Returns the geometry and each part's
  * vertex start. Bounds are the union of the parts' boxes (used for frustum culling only).
  */
-function mergeBaked(parts) {
+export function mergeBaked(parts) {
   let vtx = 0
   let idx = 0
   for (const p of parts) {
