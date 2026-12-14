@@ -255,7 +255,8 @@ export class ModelBatches {
     this.group.name = 'model-batches'
     this.batches = [] // { mesh, base, state: Uint8Array, members: [{ mesh, start, count }] }
     this.materials = new Map() // base material -> batch material (kept across rebuilds of one model)
-    this.cache = new WeakMap() // mesh -> { geometry, matrix, baked }
+    this.cache = new WeakMap() // geometry -> [{ matrix, baked }]
+    this.retired = [] // old batch materials awaiting flushRetired()
   }
 
   /**
@@ -296,11 +297,13 @@ export class ModelBatches {
    * the exploded view re-uses both.
    */
   bake(mesh) {
-    const entries = this.cache.get(mesh) ?? []
-    const hit = entries.find((c) => c.geometry === mesh.geometry && c.matrix.equals(mesh.matrixWorld))
+    // keyed by the geometry (not the mesh): build3d.js hands back the same geometry for a member
+    // that did not change, so after a rebuild only the changed members are baked again
+    const entries = this.cache.get(mesh.geometry) ?? []
+    const hit = entries.find((c) => c.matrix.equals(mesh.matrixWorld))
     if (hit) return hit.baked
     const baked = bakeGeometry(mesh.geometry, mesh.matrixWorld)
-    this.cache.set(mesh, [{ geometry: mesh.geometry, matrix: mesh.matrixWorld.clone(), baked }, ...entries].slice(0, ModelBatches.CACHED_PLACEMENTS))
+    this.cache.set(mesh.geometry, [{ matrix: mesh.matrixWorld.clone(), baked }, ...entries].slice(0, ModelBatches.CACHED_PLACEMENTS))
     return baked
   }
 
@@ -337,16 +340,33 @@ export class ModelBatches {
     this.batches = []
   }
 
-  /** Drop everything tied to the current model (its materials and baked geometry). */
-  reset() {
+  /**
+   * Drop everything tied to the current model (its materials and baked geometry).
+   * `deferMaterials`: keep the old batch materials alive (parked in `retired`) until
+   * `flushRetired()`. three deletes a shader program as soon as its last material is disposed, so
+   * disposing them before the new model's first frame made every rebuild recompile the programs
+   * (hundreds of ms per width change). The new materials share the same program cache keys; once
+   * they have drawn, the old ones are released and the programs live on. Visual only.
+   */
+  reset(deferMaterials = false) {
     this.clearBatches()
-    for (const m of this.materials.values()) m.dispose()
+    if (deferMaterials) this.retired.push(...this.materials.values())
+    else for (const m of this.materials.values()) m.dispose()
     this.materials.clear()
-    this.cache = new WeakMap()
+    // `cache` is kept: it is keyed by geometry (weakly), so only geometries that survive the rebuild
+    // (unchanged members, build3d.js prism cache) are ever found again
+  }
+
+  /** Dispose the materials parked by reset(true); call after the new model has been drawn. */
+  flushRetired() {
+    for (const m of this.retired) m.dispose()
+    this.retired.length = 0
   }
 
   dispose() {
     this.reset()
+    this.flushRetired()
+    this.cache = new WeakMap()
     this.group.removeFromParent()
   }
 }

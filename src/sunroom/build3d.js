@@ -108,13 +108,18 @@ function prepareSection(loops) {
 }
 
 const sectionCache = new Map()
+// ids of the cached (shared, immutable) sections, so prism() can key its geometry cache by them
+const sectionIds = new WeakMap()
+let sectionSeq = 0
 function section(key, loops, mirrorU = false) {
   const k = mirrorU ? key + ':mirror' : key
   if (!sectionCache.has(k)) {
     const src = mirrorU
       ? loops.map((L) => ({ depth: L.depth, segs: L.segs.map((s) => [s[0], ...s.slice(1).map((p) => [-p[0], p[1]])]) }))
       : loops
-    sectionCache.set(k, prepareSection(src))
+    const groups = prepareSection(src)
+    sectionIds.set(groups, ++sectionSeq)
+    sectionCache.set(k, groups)
   }
   return sectionCache.get(k)
 }
@@ -131,49 +136,123 @@ function polySection(poly) {
 // UVs (visual only, for surface maps in look.js; 1 unit = 1 inch): sides u = distance along ez,
 // v = distance around the section perimeter; caps (u, v) = section coordinates.
 // ---------------------------------------------------------------------------
-const tmp = new THREE.Vector3()
-function prism(groups, { origin, ex, ey, ez, length, startCut = null, endCut = null }) {
+// Geometry cache (visual only, render side). A member's geometry is a pure function of its section
+// and its placement, and a drag or edit changes only a few members: the others come back from here
+// as the very same BufferGeometry, so the rebuild after a change builds only what moved. The key is
+// every input to the build, exactly (full-precision numbers, no rounding), so a hit returns what a
+// rebuild would have produced bit for bit. Geometries are never mutated after creation and
+// disposing one only frees its GPU copy (three re-uploads it on next use), so sharing is safe.
+// Only sections from section() are cached (polySection builds a fresh one per call).
+const PRISM_CACHE_MAX = 500
+const prismCache = new Map()
+const keyV = (v) => `${v.x},${v.y},${v.z}`
+const keyCut = (c) => (c ? `${keyV(c.point)}|${keyV(c.normal)}` : '-')
+function prism(groups, opts) {
+  const id = sectionIds.get(groups)
+  if (id == null) return buildPrism(groups, opts)
+  const { origin, ex, ey, ez, length, startCut = null, endCut = null } = opts
+  const key = `${id}|${keyV(origin)}|${keyV(ex)}|${keyV(ey)}|${keyV(ez)}|${length}|${keyCut(startCut)}|${keyCut(endCut)}`
+  const hit = prismCache.get(key)
+  if (hit) {
+    prismCache.delete(key) // most recently used goes last
+    prismCache.set(key, hit)
+    return hit
+  }
+  const geo = buildPrism(groups, opts)
+  prismCache.set(key, geo)
+  if (prismCache.size > PRISM_CACHE_MAX) prismCache.delete(prismCache.keys().next().value)
+  return geo
+}
+
+function buildPrism(groups, { origin, ex, ey, ez, length, startCut = null, endCut = null }) {
+  // Hot path (every member of every rebuild): scalar maths into preallocated typed arrays, no
+  // per-vertex Vector3 / array allocation. The arithmetic and its ORDER are those of the
+  // original Vector3 version (copy / sub / dot / addScaledVector), so the geometry is bit-identical.
   const det = new THREE.Vector3().crossVectors(ex, ey).dot(ez)
   const flip = det < 0
-  const pos = []
-  const uvs = []
   const ezLen2 = ez.lengthSq()
-  const along = (p) => tmp.copy(p).sub(origin).dot(ez) / ezLen2
-  const project = (p, cut) => {
-    if (!cut) return p
-    const denom = ez.dot(cut.normal)
-    if (Math.abs(denom) < 1e-9) return p
-    const t = tmp.copy(cut.point).sub(p).dot(cut.normal) / denom
-    return p.addScaledVector(ez, t)
+  const ox = origin.x, oy = origin.y, oz = origin.z
+  const exx = ex.x, exy = ex.y, exz = ex.z
+  const eyx = ey.x, eyy = ey.y, eyz = ey.z
+  const ezx = ez.x, ezy = ez.y, ezz = ez.z
+  let nTri = 0
+  for (const g of groups) {
+    nTri += g.faces.length * 2
+    for (const c of g.contours) nTri += c.length * 2
   }
-  const pushTri = (a, b, c, ta, tb, tc) => {
+  const pos = new Float32Array(nTri * 9)
+  const uvs = new Float32Array(nTri * 6)
+  let pi = 0
+  let ui = 0
+  // one corner of a triangle: point i of P (x,y,z packed), uv (tu, tv)
+  const vtx = (P, i, tu, tv) => {
+    pos[pi++] = P[i * 3]
+    pos[pi++] = P[i * 3 + 1]
+    pos[pi++] = P[i * 3 + 2]
+    uvs[ui++] = tu
+    uvs[ui++] = tv
+  }
+  const pushTri = (Pa, ia, tau, tav, Pb, ib, tbu, tbv, Pc, ic, tcu, tcv) => {
+    vtx(Pa, ia, tau, tav)
     if (flip) {
-      pos.push(a.x, a.y, a.z, c.x, c.y, c.z, b.x, b.y, b.z)
-      uvs.push(ta[0], ta[1], tc[0], tc[1], tb[0], tb[1])
+      vtx(Pc, ic, tcu, tcv)
+      vtx(Pb, ib, tbu, tbv)
     } else {
-      pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
-      uvs.push(ta[0], ta[1], tb[0], tb[1], tc[0], tc[1])
+      vtx(Pb, ib, tbu, tbv)
+      vtx(Pc, ic, tcu, tcv)
     }
+  }
+  // the cut's plane data, read once
+  const cutData = (cut) => {
+    if (!cut) return null
+    const denom = ezx * cut.normal.x + ezy * cut.normal.y + ezz * cut.normal.z
+    if (Math.abs(denom) < 1e-9) return null // parallel: the point stays where it is
+    return { px: cut.point.x, py: cut.point.y, pz: cut.point.z, nx: cut.normal.x, ny: cut.normal.y, nz: cut.normal.z, denom }
+  }
+  const sc = cutData(startCut)
+  const ec = cutData(endCut)
+  const project = (P, i, c) => {
+    if (!c) return
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]
+    const t = ((c.px - x) * c.nx + (c.py - y) * c.ny + (c.pz - z) * c.nz) / c.denom
+    P[i * 3] = x + ezx * t
+    P[i * 3 + 1] = y + ezy * t
+    P[i * 3 + 2] = z + ezz * t
   }
   for (const g of groups) {
     const flat = g.contours.flat()
-    const start = flat.map(([u, v]) => project(origin.clone().addScaledVector(ex, u).addScaledVector(ey, v), startCut))
-    const end = flat.map(([u, v]) =>
-      project(origin.clone().addScaledVector(ex, u).addScaledVector(ey, v).addScaledVector(ez, length), endCut),
-    )
+    const n = flat.length
+    const start = new Float64Array(n * 3)
+    const end = new Float64Array(n * 3)
+    const sAlong = new Float64Array(n)
+    const eAlong = new Float64Array(n)
+    for (let m = 0; m < n; m++) {
+      const u = flat[m][0], v = flat[m][1]
+      const x = ox + exx * u + eyx * v
+      const y = oy + exy * u + eyy * v
+      const z = oz + exz * u + eyz * v
+      start[m * 3] = x
+      start[m * 3 + 1] = y
+      start[m * 3 + 2] = z
+      end[m * 3] = x + ezx * length
+      end[m * 3 + 1] = y + ezy * length
+      end[m * 3 + 2] = z + ezz * length
+      project(start, m, sc)
+      project(end, m, ec)
+      sAlong[m] = ((start[m * 3] - ox) * ezx + (start[m * 3 + 1] - oy) * ezy + (start[m * 3 + 2] - oz) * ezz) / ezLen2
+      eAlong[m] = ((end[m * 3] - ox) * ezx + (end[m * 3 + 1] - oy) * ezy + (end[m * 3 + 2] - oz) * ezz) / ezLen2
+    }
     for (const [i, j, k] of g.faces) {
       const a = flat[i], b = flat[j], c = flat[k]
       const ccw = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0
       if (ccw) {
-        pushTri(end[i], end[j], end[k], a, b, c)
-        pushTri(start[i], start[k], start[j], a, c, b)
+        pushTri(end, i, a[0], a[1], end, j, b[0], b[1], end, k, c[0], c[1])
+        pushTri(start, i, a[0], a[1], start, k, c[0], c[1], start, j, b[0], b[1])
       } else {
-        pushTri(end[i], end[k], end[j], a, c, b)
-        pushTri(start[i], start[j], start[k], a, b, c)
+        pushTri(end, i, a[0], a[1], end, k, c[0], c[1], end, j, b[0], b[1])
+        pushTri(start, i, a[0], a[1], start, j, b[0], b[1], start, k, c[0], c[1])
       }
     }
-    const sAlong = start.map(along)
-    const eAlong = end.map(along)
     let base = 0
     for (const c of g.contours) {
       let per = 0 // perimeter distance, continuous around the contour (seam at its first vertex)
@@ -182,16 +261,16 @@ function prism(groups, { origin, ex, ey, ez, length, startCut = null, endCut = n
         const q = base + ((m + 1) % c.length)
         const n2 = c[(m + 1) % c.length]
         const per2 = per + Math.hypot(n2[0] - c[m][0], n2[1] - c[m][1])
-        pushTri(start[p], start[q], end[q], [sAlong[p], per], [sAlong[q], per2], [eAlong[q], per2])
-        pushTri(start[p], end[q], end[p], [sAlong[p], per], [eAlong[q], per2], [eAlong[p], per])
+        pushTri(start, p, sAlong[p], per, start, q, sAlong[q], per2, end, q, eAlong[q], per2)
+        pushTri(start, p, sAlong[p], per, end, q, eAlong[q], per2, end, p, eAlong[p], per)
         per = per2
       }
       base += c.length
     }
   }
   const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
   geo.computeVertexNormals()
   return geo
 }
