@@ -21,7 +21,7 @@ import { computed, onBeforeUnmount, shallowRef } from 'vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { formatMm } from '../floorplan/units.js'
 import { choosePanelSizeEdits, choosePanelSizes } from './panelOptions.js'
-import { jointEdits, jointUnlockEdits, railPatch, stepFor } from './resize.js'
+import { jointEdits, jointUnlockEdits, railEdits, railSnapTargets, stepFor } from './resize.js'
 
 export const RAIL_FIELD = Object.freeze({ knee: 'kneeTop', transom: 'transomClear' })
 export const RAIL_LABEL = Object.freeze({ knee: 'Knee rail', transom: 'Transom' })
@@ -81,8 +81,9 @@ export function useResizeGrips({ wall, spec, unit, selected, onStart = () => {},
       const je = jointEdits(d.wall, d.k, m.dx, step.value)
       res = je.ok ? choosePanelSizeEdits(d.before, d.wall.index, je.edits, spec()) : je
     } else {
-      const patch = railPatch(d.name, d.start, m.dz, step.value, spec())
-      res = patch ? choosePanelSizes(d.before, d.wall.index, d.ks, patch, spec()) : { ok: true, plan: d.before }
+      // snap to the same rail on the other panels (hold Alt to place it freely)
+      const edits = railEdits(d.wall, d.ks, d.k, d.name, d.start, m.dz, step.value, spec(), ev.altKey ? [] : d.snaps)
+      res = edits ? choosePanelSizeEdits(d.before, d.wall.index, edits, spec()) : { ok: true, plan: d.before }
     }
     if (res.ok) {
       preview(res.plan)
@@ -107,7 +108,12 @@ export function useResizeGrips({ wall, spec, unit, selected, onStart = () => {},
   onBeforeUnmount(() => end(true))
 
   const beginJoint = (e, k, measure) => begin(e, { id: `j${k}`, kind: 'joint', k }, measure)
-  const beginRail = (e, k, name, measure) => begin(e, { id: `r${k}${name}`, kind: 'rail', k, name, ks: railTargets(k, name), start: railValue(k, name) }, measure)
+  function beginRail(e, k, name, measure) {
+    const ks = railTargets(k, name)
+    const w = wall()
+    const snaps = w ? railSnapTargets(w, k, name, spec(), ks.includes(k) ? ks : [k, ...ks]) : []
+    begin(e, { id: `r${k}${name}`, kind: 'rail', k, name, ks, start: railValue(k, name), snaps }, measure)
+  }
 
   // ---- one-off edits (keyboard, double-click): one undo step each, refusals reported ---------------
   function applyOnce(res) {
@@ -137,10 +143,12 @@ export function useResizeGrips({ wall, spec, unit, selected, onStart = () => {},
     const dir = { ArrowUp: 1, ArrowDown: -1 }[e.key]
     if (!dir) return
     e.preventDefault()
-    const patch = railPatch(name, railValue(k, name), dir * step.value * (e.shiftKey ? 10 : 1), step.value, spec())
-    if (!patch) return
+    if (!wall()) return
+    const ks = railTargets(k, name)
+    const edits = railEdits(wall(), ks, k, name, railValue(k, name), dir * step.value * (e.shiftKey ? 10 : 1), step.value, spec())
+    if (!edits) return
     onStart()
-    applyOnce(choosePanelSizes(plan.value, wallIndex(), railTargets(k, name), patch, spec()))
+    applyOnce(choosePanelSizeEdits(plan.value, wallIndex(), edits, spec()))
   }
   /** Double-click: unlock the two panels, or put the rail(s) back to the supplier height. */
   const resetJoint = (k) => wall() && sizeEdits(jointUnlockEdits(wall(), k))

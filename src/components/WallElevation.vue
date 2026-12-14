@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import {
+  alignTransoms,
   choosePanelOption,
   choosePanelOptions,
   choosePanelProduct,
@@ -190,7 +191,7 @@ const rowSel = (k, roles) => makeSelection(props.selection.wall, [], roles.map((
  * @param nextRows rows of the panel to select afterwards; null = keep the panel selected (panel level)
  * @param choose choosePanelOption (merge / split) or choosePanelProduct (a type is chosen: the width locks)
  */
-function apply(res, nextRows, choose = choosePanelOption) {
+function apply(res, nextRows, choose = choosePanelOption, align = false) {
   if (!res.ok) {
     actionError.value = res.error
     return
@@ -201,13 +202,16 @@ function apply(res, nextRows, choose = choosePanelOption) {
     return
   }
   actionError.value = ''
-  commit(out.plan)
-  notice.value = out.notice ? { text: out.notice, plan: out.plan, wall: props.selection.wall } : null
+  // a split lines the new transom up with the other transoms of the wall
+  const al = align ? alignTransoms(out.plan, props.selection.wall, [selPanel.value.k], spec.value) : { plan: out.plan, skipped: null }
+  commit(al.plan)
+  const text = [out.notice, al.skipped].filter(Boolean).join(' ')
+  notice.value = text ? { text, plan: al.plan, wall: props.selection.wall } : null
   const k = selPanel.value.k
   emit('select', nextRows ? rowSel(k, nextRows) : makeSelection(props.selection.wall, [k]))
 }
 const doMerge = () => apply(mergeCheck.value, ['main'])
-const doSplit = () => apply(splitCheck.value, ['main'])
+const doSplit = () => apply(splitCheck.value, ['main'], choosePanelOption, true)
 /**
  * Same edit as on the main row (setRowType: transom kept where the new type supports it). At panel
  * level the panel stays selected. Choosing a product locks the panel's width (choosePanelProduct).
@@ -286,7 +290,7 @@ const multiSplit = computed(() => {
  * @param nextCells rows to select afterwards; null = keep the panels selected (panel level)
  * @param choose choosePanelOptions (merge / split) or choosePanelProducts (types chosen: widths lock)
  */
-function applyMany(res, nextCells, choose = choosePanelOptions) {
+function applyMany(res, nextCells, choose = choosePanelOptions, align = false) {
   if (!res.ok) {
     actionError.value = res.error
     return
@@ -297,8 +301,10 @@ function applyMany(res, nextCells, choose = choosePanelOptions) {
     return
   }
   actionError.value = ''
-  notice.value = out.notice && out.plan !== plan.value ? { text: out.notice, plan: out.plan, wall: props.selection.wall } : null
-  if (out.plan !== plan.value) commit(out.plan)
+  const al = align && out.plan !== plan.value ? alignTransoms(out.plan, props.selection.wall, res.edits.map((e) => e.k), spec.value) : { plan: out.plan, skipped: null }
+  const text = [out.notice, al.skipped].filter(Boolean).join(' ')
+  notice.value = text && al.plan !== plan.value ? { text, plan: al.plan, wall: props.selection.wall } : null
+  if (al.plan !== plan.value) commit(al.plan)
   emit('select', nextCells ? makeSelection(props.selection.wall, [], nextCells) : makeSelection(props.selection.wall, selKs.value))
 }
 /** Each panel gets the same edit as on its main row (setRowType); their widths lock (choosePanelProducts). */
@@ -308,7 +314,7 @@ function doTypeMany(type) {
   applyMany({ ok: true, edits }, next, choosePanelProducts)
 }
 const doMergeMany = () => applyMany(multiMerge.value, groups.value.map((g) => ({ panel: g.pp.k, role: 'main' })))
-const doSplitMany = () => applyMany(multiSplit.value, groups.value.map((g) => ({ panel: g.pp.k, role: 'main' })))
+const doSplitMany = () => applyMany(multiSplit.value, groups.value.map((g) => ({ panel: g.pp.k, role: 'main' })), choosePanelOptions, true)
 
 const crumbs = computed(() => {
   const w = props.selection.wall
