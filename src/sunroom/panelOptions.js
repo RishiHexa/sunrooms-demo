@@ -18,6 +18,7 @@
 import { computeLayout, combinedLimits, panelOption, panelSizeWithDoors, supportsTransom } from './layout.js'
 import { setPanelCount, setPanelOption, setPanelSize } from '../floorplan/geometry.js'
 import { transomAlignEdits } from './resize.js'
+import { effectivePanelSpec } from './panelLimits.js'
 
 const wallOf = (layout, i) => layout.walls.find((w) => w.index === i) ?? null
 const inch = (v) => `${Math.round(v * 1000) / 1000}"`
@@ -70,7 +71,8 @@ export function choosePanelOption(plan, i, k, option, spec) {
  * Message only (the refusal itself is unchanged): panel k has a locked width outside the chosen
  * type's documented limits, which is why no count fits. null when that is not the cause.
  */
-function lockConflict(plan, i, k, option, spec) {
+function lockConflict(plan, i, k, option, baseSpec) {
+  const spec = effectivePanelSpec(plan, baseSpec)
   const v = plan.walls[i]?.sizes?.[k]?.width
   const lim = spec.panelLimits[option?.type]
   if (v == null || !lim || option.type === 'door') return null
@@ -79,7 +81,8 @@ function lockConflict(plan, i, k, option, spec) {
 }
 
 /** "Casement section doesn't fit the Left wall:1 panel = 47.986" (max 36"), 2 panels = 23.243" (min 24")." */
-function noFitMessage(plan, w, spec) {
+function noFitMessage(plan, w, baseSpec) {
+  const spec = effectivePanelSpec(plan, baseSpec)
   const N = plan.walls[w.index].panels ?? 1
   const opts = Array.from({ length: Math.max(N, plan.walls[w.index].windows?.length ?? 0) }, (_, k) => panelOption(plan.walls[w.index], k, spec))
   const lim = w.limits ?? combinedLimits(opts.filter((o) => o.type !== 'door').map((o) => o.type), spec)
