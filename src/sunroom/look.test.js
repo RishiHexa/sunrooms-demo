@@ -77,8 +77,14 @@ describe('look', () => {
     for (const name of ['aluminum', 'channel', 'sash', 'roofSkin', 'roofSkinTop']) {
       if (!mats.get(name)) continue // not every build has every part (e.g. no sashes on fixed walls)
       expect(mats.get(name).normalMap, name).toBeNull()
-      expect(mats.get(name).aoMap, name).toBeTruthy()
-      expect(mats.get(name).metalness, name).toBeGreaterThan(0.8)
+      const roof = name.startsWith('roofSkin')
+      // roof skins keep their emboss AO; the frame is deliberately plain (no maps, streaks smeared along members)
+      if (roof) expect(mats.get(name).aoMap, name).toBeTruthy()
+      else {
+        expect(mats.get(name).aoMap, name).toBeNull()
+        expect(mats.get(name).roughnessMap, name).toBeNull()
+      }
+      expect(mats.get(name).metalness, name).toBeGreaterThan(roof ? 0.8 : 0.6)
     }
     const m = mats.get('house') ?? mats.get('wood')
     expect(m.normalMap.image.width).toBe(512)

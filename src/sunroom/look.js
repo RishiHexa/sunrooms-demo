@@ -1,6 +1,6 @@
 /**
  * Surface look for the 3D viewer (visual only): procedural normal / ambient-occlusion / roughness
- * maps (brushed-aluminium frame, embossed metal roof skin) and finish colour variants.
+ * maps (extruded-aluminium frame, embossed metal roof skin) and finish colour variants.
  *
  * Nothing here feeds the layout, cut list, BOM or pricing: the finish is a preview, not an order
  * option, and is not stored on the plan. (The frame / roof colour choice is saved alongside the
@@ -178,24 +178,19 @@ function textureSet(key, make) {
 }
 
 /**
- * Brushed / extruded aluminium: hairline grooves running along the extrusion (u) as a faint AO and
- * roughness variation only. Deliberately no normal map: bump on a metal reads as paint.
+ * Extruded aluminium: a faint, soft sheen variation (AO and roughness only). Deliberately no normal
+ * map: bump on a metal reads as paint.
+ *
+ * Kept low-frequency and low-contrast on purpose. The previous hairline version (256 noise cells
+ * across v, ~21 lines per inch, near the texel Nyquist limit, roughness swinging 0.55..1 on a
+ * metalness-1 surface) aliased into streaky moire at normal viewing distance. It also ran
+ * horizontally on every cap face (sash / door stiles, glass stops), because caps use v = section
+ * height whichever way the member runs. Soft blotches have no direction, so they cannot show that.
  */
 function metalSet() {
-  return textureSet('metal', () => {
-    const n = 512
-    const hair = fbm(n, 1, 256, 1, 12) // long along u, hairline across v
-    const grooves = hair.map((p) => 1 - p) // low hair = groove
-    return {
-      tile: 12,
-      aoMap: dataTexture(n, (i, d, o) => {
-        const ao = Math.max(0.85, Math.min(1, 1 - (grooves[i] - 0.5) * 0.6))
-        d[o] = d[o + 1] = d[o + 2] = byte(ao)
-        d[o + 3] = 255
-      }),
-      roughnessMap: roughnessMapFrom(hair, n, 0.55, 1), // grooves scatter more than the ridges
-    }
-  })
+  // Plain powder-coat look: no maps at all (any variation smeared along tall members). The frame
+  // reads from its colour, FRAME_METAL and the environment reflection only.
+  return textureSet('metal', () => ({ tile: 12 }))
 }
 
 /** Stucco-embossed roof skin: pebbled emboss with cavity AO. */
@@ -312,7 +307,7 @@ function applySet(mat, set, { normalScale = 1, aoIntensity = 1, metal, env } = {
 }
 
 /** Metal parameters: metalness / base roughness / environment-reflection strength. */
-const FRAME_METAL = Object.freeze({ metalness: 1, roughness: 0.3, env: 1.0 })
+const FRAME_METAL = Object.freeze({ metalness: 0.7, roughness: 0.4, env: 0.8 })
 const ROOF_METAL = Object.freeze({ metalness: 0.85, roughness: 0.4, env: 1.0 })
 
 // ---------------------------------------------------------------------------
