@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
@@ -25,6 +25,8 @@ import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
 import DimensionsPanel from './DimensionsPanel.vue'
 import WallElevation from './WallElevation.vue'
+import { buildArModel } from '../sunroom/arExport.js'
+const ArPanel = defineAsyncComponent(() => import('./ArPanel.vue')) // AR code loads on first use
 import { panelAt, panelRows, rowAt, rowBands, MAIN_ROLES } from '../sunroom/rows.js'
 import { panelTopAt } from '../sunroom/layout.js'
 import { SLIDER_MOTION, easeSlide } from '../sunroom/slider.js'
@@ -93,6 +95,8 @@ let fitted = false
 // ---------------------------------------------------------------------------
 const LOGICAL_LAYER = 1
 const batches = new ModelBatches()
+const arRevision = ref(0) // bumped when what is shown changes (the AR panel re-exports); visual only
+let arActive = false // an AR session is running: the viewer stops drawing
 const meshState = new WeakMap() // model mesh -> STATE (highlight tint), set by applySelection
 let batchesDirty = true
 let statesDirty = true
@@ -254,7 +258,7 @@ function loop(now = performance.now()) {
   frame = requestAnimationFrame(loop)
   const dt = Math.min((now - (lastTime || now)) / 1000, 0.1)
   lastTime = now
-  if (!props.active) return
+  if (!props.active || arActive) return // an AR session draws with its own renderer
   stepExplode(dt)
   stepSlides(dt)
   stepFlight(now)
@@ -1151,6 +1155,7 @@ function toggleLayersPanel() {
   if (showLayers.value) {
     showParts.value = false
     showLook.value = false
+    showAr.value = false
   }
 }
 
@@ -1165,6 +1170,7 @@ function applyVisibility() {
     if (o.isMesh) o.visible = iso ? isolatedMeshes.includes(o) : !!vis[layerOf(topGroupOf(o), o.name)]
   })
   batchesDirty = true // the batches hold only what is shown
+  arRevision.value++ // AR shows only what is shown
 }
 watch(layers, () => {
   applyVisibility()
@@ -1426,6 +1432,7 @@ function toggleParts() {
   if (showParts.value) {
     showLayers.value = false
     showLook.value = false
+    showAr.value = false
   }
   if (showParts.value && isPhone.value) dimsOpen.value = false
 }
@@ -1445,14 +1452,43 @@ function toggleLookPanel() {
   if (showLook.value) {
     showLayers.value = false
     showParts.value = false
+    showAr.value = false
   }
 }
+
+// AR view (ArPanel.vue + sunroom/arExport.js / arSession.js). VISUAL ONLY: a metre-scaled copy of
+// the shown model; nothing is stored or fed back. Built from the assembled model only.
+const showAr = ref(false)
+const arBlocked = computed(() =>
+  exploded.value ? 'Collapse the exploded view first.' : isolated.value ? 'Exit the isolated part first.' : '',
+)
+function toggleArPanel() {
+  showAr.value = !showAr.value
+  if (showAr.value) {
+    showLayers.value = false
+    showParts.value = false
+    showLook.value = false
+  }
+}
+function makeArModel(opts) {
+  if (!model || explodeT !== 0 || arBlocked.value) return null
+  return buildArModel(model, opts)
+}
+function onArSession(on) {
+  arActive = on
+  if (!on) lastTime = 0 // no huge first step after the session
+}
+// closing the panel ends its session (ArPanel unmount); its end event may not arrive after unmount
+watch(showAr, (open) => {
+  if (!open) onArSession(false)
+})
 watch(look, (v, old) => {
   if (model && (v.frame !== old.frame || v.roof !== old.roof)) {
     applyFinish(model, v)
     batches.syncMaterials() // batch copies follow the new colours
     clearHighlightMats() // tint clones were made from the old colours
     applySelection()
+    arRevision.value++
   }
 })
 
@@ -1641,7 +1677,10 @@ function stepSlides(dt) {
     slideProgress.set(key, goal > x ? Math.min(1, x + step) : Math.max(0, x - step))
     moved = true
   }
-  if (moved) applySlides()
+  if (moved) {
+    applySlides()
+    if (sliders.every(({ key }) => (slideProgress.get(key) ?? 0) === (slideGoals.value[key] ? 1 : 0))) arRevision.value++ // sashes at rest: AR follows
+  }
 }
 function setSlide(key, open) {
   slideGoals.value = { ...slideGoals.value, [key]: open }
@@ -1721,6 +1760,7 @@ function rebuild() {
   drawDirect = new Set() // members of the old model; syncBatches picks the moving sashes again
   model = group
   scene.add(model)
+  arRevision.value++
   buildDims()
   syncTabs() // the layout changed: tabs follow the new openings / rails
   syncGrips()
@@ -1962,6 +2002,16 @@ defineExpose({ fit })
       </button>
       <button
         class="dv-btn"
+        :class="{ on: showAr }"
+        data-tip="View in AR"
+        aria-label="View in AR"
+        :aria-expanded="showAr"
+        @click="toggleArPanel"
+      >
+        <span class="material-icons" aria-hidden="true">view_in_ar</span>
+      </button>
+      <button
+        class="dv-btn"
         :class="{ on: showStats }"
         data-tip="Render stats"
         aria-label="Render stats"
@@ -1982,7 +2032,16 @@ defineExpose({ fit })
       </button>
     </div>
 
-    <div v-if="showStats && !showLayers && !showLook && !showParts" class="layers-pop stats-pop" role="status" aria-label="Render stats">
+    <ArPanel
+      v-if="showAr"
+      :build="makeArModel"
+      :revision="arRevision"
+      :blocked="arBlocked"
+      @close="showAr = false"
+      @session="onArSession"
+    />
+
+    <div v-if="showStats && !showLayers && !showLook && !showParts && !showAr" class="layers-pop stats-pop" role="status" aria-label="Render stats">
       <div class="layers-head"><span>Render stats</span></div>
       <dl class="stats-rows dv-mono">
         <div><dt>Frame rate</dt><dd>{{ stats.fps.toFixed(0) }} fps <small>{{ stats.ms.toFixed(1) }} ms</small></dd></div>
