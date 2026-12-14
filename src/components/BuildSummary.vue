@@ -85,13 +85,6 @@ function step(w, delta) {
         </div>
       </section>
 
-      <div v-if="layout.warnings.length" class="alert note">
-        <span class="material-icons" aria-hidden="true">warning</span>
-        <ul>
-          <li v-for="(w, i) in layout.warnings" :key="'w' + i">{{ w.message }}</li>
-        </ul>
-      </div>
-
       <!-- one card per wall -->
       <section v-for="(w, i) in walls" :key="w.index" class="wall card" :class="{ bad: !w.buildable }">
         <header class="wall-head">

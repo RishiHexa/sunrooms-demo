@@ -217,7 +217,6 @@ const countText = computed(() => {
       @change="setDepth"
     />
     <p v-if="error" class="error">{{ error }}</p>
-    <p v-for="(m, i) in roof.warnings" :key="'w' + i" class="warn">{{ m }}</p>
     <p v-for="(m, i) in roof.notes" :key="'n' + i" class="warn">{{ m }}</p>
 
     <div class="plist">

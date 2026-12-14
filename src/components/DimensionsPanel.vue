@@ -182,7 +182,6 @@ const panelRows = computed(() => {
     return { k, type: o.type, transom: o.transom, width: p ? p.width : null, locked: !!p?.locked, errors: p?.errors ?? [] }
   })
 })
-const wallWarnings = computed(() => props.layout.warnings.filter((x) => x.wall === props.wall).map((x) => x.message))
 // notice from the last option change (e.g. panel count changed); shown while that plan is current
 const optionNotice = shallowRef(null) // { text, plan } — shallow, so .plan stays the raw plan object for the identity check
 const optionNoticeText = computed(() =>
@@ -303,7 +302,6 @@ function resetOptions() {
           </button>
         </div>
         <p class="note roof-sum">{{ roofSummary }}</p>
-        <p v-if="roofNow.warnings.length" class="warn">{{ roofNow.warnings[0] }}</p>
       </section>
       <RoofPanelsDialog v-if="roofPopup" :layout="layout" :unit="unit" @close="roofPopup = false" />
 
@@ -394,7 +392,6 @@ function resetOptions() {
           </div>
           <p v-if="optionError" class="error">{{ optionError }}</p>
           <p v-if="optionNoticeText" class="notice">{{ optionNoticeText }}</p>
-          <p v-for="(m, i) in wallWarnings" :key="'w' + i" class="warn">{{ m }}</p>
           <p class="note">
             Panels numbered left → right, seen from outside. Width limits:
             {{ layoutWall.limits.label.toLowerCase() }} {{ exact(layoutWall.limits.min) }}–{{ exact(layoutWall.limits.max) }}.
