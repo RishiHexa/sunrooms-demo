@@ -269,6 +269,7 @@ function loop(now = performance.now()) {
     if (gtaoPass.depthTexture !== depth) gtaoPass.setGBuffer(depth)
     composer.render(dt)
   } else renderer.render(scene, camera)
+  batches.flushRetired() // the new model has drawn: the old batch materials can go
   labelRenderer.render(scene, camera)
   sampleStats(now)
 }
@@ -1707,7 +1708,7 @@ function rebuild() {
     model = null
   }
   clearHighlightMats()
-  batches.reset() // its materials and baked geometry belong to the old model
+  batches.reset(true) // its baked geometry belongs to the old model; its materials are released after the new model's first frame (flushRetired), or the shader programs are recompiled
   batchesDirty = true
   const { group, notes } = buildSunroom(props.layout, SECTIONS_4SEASON)
   dressModel(group, look.value, { envMap }) // surface maps + finish colours, before materials are cached
