@@ -14,7 +14,7 @@ const RIGHT_X = AREA.x + AREA.w - RIGHT_W
 /** "Corner 90°", "House", ... for a wall end. */
 export function endText(e, layout) {
   if (e.kind === 'house') return 'House (wall channel)'
-  if (e.cornerKind === '180') return e.peakJoint ? 'Studio peak joint (straight)' : 'Straight joint (180°)'
+  if (e.cornerKind === '180') return e.peakJoint ? 'A-frame peak joint (straight)' : 'Straight joint (180°)'
   if (e.cornerKind === '45') return '45° corner (AS35877)'
   if (e.cornerKind === '90') return 'Corner post (90°)'
   const c = layout.corners.find((x) => x.vertex === e.vertex)
@@ -30,7 +30,7 @@ export function roomFacts(ctx) {
   const doors = walls.reduce((s, w) => s + w.panels.filter((p) => p.door).length, 0)
   const rows = [
     ['System', layout.spec.name],
-    ['Roof', h.style === 'studio' ? 'Studio (gable, ridge square to the house)' : 'Lean-to'],
+    ['Roof', h.style === 'studio' ? 'A-frame (gable, ridge square to the house)' : 'Studio (single slope from the house)'],
     ['Width along house', L(h.amax - h.amin)],
     ['Depth from house', L(h.depth)],
     ['Floor area (outside lines)', unit === 'mm' ? `${(Math.abs(layout.area) * 0.00064516).toFixed(2)} m²` : `${(Math.abs(layout.area) / 144).toFixed(2)} sq ft`],

@@ -229,6 +229,6 @@ export const CATALOGUE = Object.freeze([
 /** Roof edge members: drawn for reference only (the roof is not in the cut list yet). */
 export const ROOF_CATALOGUE = Object.freeze([
   { part: 'A64048', name: 'Roof back channel', section: 'roofBackChannel', view: 'roof', uses: ['Along the house wall, under the high end of the roof panels'], connects: 'Holds the roof panels at the house. Roof members are not in the cut list yet.' },
-  { part: 'GF50', name: 'Gutter', section: 'roofGutter', view: 'roof', uses: ['Along the low (front) edge of a lean-to roof; the eaves of a Studio roof'], connects: 'Takes the low end of the roof panels. Roof members are not in the cut list yet.' },
+  { part: 'GF50', name: 'Gutter', section: 'roofGutter', view: 'roof', uses: ['Along the low (front) edge of a Studio (single-slope) roof; the eaves of an A-frame roof'], connects: 'Takes the low end of the roof panels. Roof members are not in the cut list yet.' },
   { part: 'A66048', name: 'Roof fascia', section: 'roofFasciaLeft', view: 'roof', uses: ['Along the roof sides, over the panel edges'], connects: 'Covers the side edge of the roof panel run. Roof members are not in the cut list yet.' },
 ])

@@ -91,6 +91,21 @@ The three "225Studio" drawings show a new room style. The front wall peaks in th
 - **What did not change:** the layout, cut list, glass stops and 3D model of lean-to rooms are identical to v5. This was checked by comparing the full output of 8 lean-to rooms before and after the change. The only difference is the rules version number.
 - **To review:** if John confirms, set `status: 'confirmed'` and bump `CUTLIST_RULES_VERSION`. Any other status refuses Studio rooms, and lean-to rooms are not affected.
 
+## Correction 2026-12-11: the "Studio" room is the A-frame (cut list rules v7, 2026-12-14)
+
+John wrote on 2026-12-11 that he had the names of the room types the wrong way round. He forwarded Jamie Burnett's (Lifestyle) reply of 2026-12-10, "Studio slopes from house. A-frame is the peek style", with the old order forms attached: `../studio to a-frame.pdf`, SHA-256 `0ec6ca3b527e406ec7a357725a3d3a9c73e701168489285b580b45fa9522ae96`, Lifestyle price binder March 2017, pages 10–12:
+
+- **OF-1 "Sunroom order form Studio":** the side walls slope down from the house, the front wall is rectangular, and the roof is one plane. This is the room the configurator calls **lean-to** (a plan with no `roof` key).
+- **OF-2 "Sunroom order form A-frame":** the side walls are level, the front wall is peaked, the roof is in two halves split at the ridge, and the form asks for a **beam size**. This is the room built in v6 as "Studio" (`roof.style 'studio'`).
+- Both forms offer series 225, 3125 and 4125, and the roof types 3", 4" and 5-1/2" (aluminium, wood or fire rated). OF-3 lists colours and options per series.
+
+Decision 2026-12-14 (user):
+
+- **Labels only.** The UI, PDF drawing set, cut list and export now say **"Studio"** for the single-slope roof and **"A-frame"** for the peaked roof. The stored key `plan.roof.style = 'studio'` and the internal names (`spec.studio`, `layout.studio`, `studio.js`) stay as they are, so files saved before the correction keep their meaning. **In code and in saved files, `'studio'` always means the A-frame.** It must never be reused for the single-slope roof. `saveLoad.test.js` holds a 2026-12-07 file and checks that it still opens as an A-frame.
+- **IDs renamed** ST-1, ST-2, ST-3 → **AF-1, AF-2, AF-3**, with the same values and the same rules. Cut list rules **v7**. Any sheet exported under v6 that names ST-n refers to the same assumption as AF-n.
+- **What did not change:** a full before/after dump of 6 lean-to rooms and 4 A-frame rooms (layout, cut list, export workbook, PDF text, 3D notes, saved file) shows no change in any number, piece, quantity, part or saved file. Lean-to rooms differ only in the rules version and the roof label. A-frame rooms also differ in the assumption IDs and the wording of their notes and messages.
+- The supplier file names in the table above (`225Studio-*.pdf`) are kept as received. They show A-frame rooms (M40294 is peaked; M40467 is the A-frame floor with 45° corners).
+
 ## Open items with the supplier
 
 1. **Assumed:** do slider and casement main openings get frame glass stops? gs4.py has no sashes. These rows are marked "assumed" in the cut list and the export.
@@ -100,8 +115,9 @@ The three "225Studio" drawings show a new room style. The front wall peaks in th
    - how the bottom and top channels finish at a 45° corner. We assumed a mitre on the bisector (67.5° saw angle), as at 90° corners;
    - whether the skin and clip run full height, cut flat at the lower top seat line, like the 90° post.
 3. **Straight (180°) joint between two walls in line:** is it built as an ordinary panel joint (P = 1.5" between the openings, centred on the line where the walls meet, female to male, no post)? Do the bottom and top channels run through as one piece, or are they butted? Built on S180-1..3 until he answers.
-4. **Studio room in the 4-Season system (built on ST-1..3 until he answers):**
-   - Is a Studio (gable) room available with the 4-Season profiles, or only in the 225 / 3125 series?
+4. **A-frame room in the 4-Season system (built on AF-1..3 until he answers; called "Studio" / ST-1..3 before 2026-12-11):**
+   - Is an A-frame room available with the 4-Season profiles? The 2017 A-frame order form (OF-2) offers series 4125. Is that still current, and is it the same 4-Season (GF50) system?
+   - The A-frame form asks for a **beam size**. Which ridge beam sizes exist, what are their part numbers, and are there posts under the beam (John mentioned "2 posts and a ridge beam")?
    - What is the member at the peak of the front wall: part or die number, width, and the panel allowance either side? The drawings show 4 1/2" (M40467) and 3 1/2" (M40294).
    - Which eave heights and pitches are standard, and what are the limits? Is the ridge always centred?
    - What are the roof parts: ridge beam or cap, the flashing where the roof meets the house, the panel direction and length, and the eave and gable overhangs?

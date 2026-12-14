@@ -168,24 +168,6 @@ function step(w, delta) {
           <li v-for="(n, i) in notes" :key="'n' + i">{{ n }}</li>
         </ul>
       </div>
-
-      <details class="formula">
-        <summary>
-          <span class="dv-title">Panel size formula</span>
-          <span class="chev material-icons" aria-hidden="true">keyboard_arrow_down</span>
-        </summary>
-        <div class="formula-body">
-          <code>X = (L − C − W − (N−1)·P) / N</code>
-          <span class="cap">With a door (N = panels besides the door)</span>
-          <code>X = (L − C − W − D − N·P) / N</code>
-          <dl class="legend">
-            <div><dt>D</dt><dd>{{ exact(layout.spec.doorWidth) }} door</dd></div>
-            <div><dt>C</dt><dd>{{ exact(layout.spec.cornerAllowance) }} corner</dd></div>
-            <div><dt>W</dt><dd>{{ exact(layout.spec.wallAllowance) }} house</dd></div>
-            <div><dt>P</dt><dd>{{ exact(layout.spec.panelJoint) }} joint</dd></div>
-          </dl>
-        </div>
-      </details>
     </div>
   </aside>
 </template>

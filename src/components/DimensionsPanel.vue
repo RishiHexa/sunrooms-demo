@@ -59,12 +59,14 @@ const slopeText = computed(() => {
 })
 
 // ---- roof style (plan.roof; absent = lean-to) ------------------------------------------------
+// Shown as 'leanto' = "Studio" (single slope), 'studio' = "A-frame": the stored keys predate the
+// supplier's naming correction of 2026-12-11 and are kept for saved files (floorplan/geometry.js).
 const roofStyle = computed(() => plan.value.roof?.style ?? 'leanto')
 const roofNotice = shallowRef(null) // { text, plan }: shown while that plan is current
 const roofNoticeText = computed(() => (roofNotice.value && roofNotice.value.plan === plan.value ? roofNotice.value.text : ''))
 function chooseRoof(style) {
   if (style === roofStyle.value) return
-  // Studio: also put the peak joint on the ridge (splits the front wall there)
+  // A-frame: also put the peak joint on the ridge (splits the front wall there)
   const res = style === 'studio' ? applyStudioRoof(plan.value, props.layout.spec) : setRoofStyle(plan.value, style)
   if (!res.ok) {
     heightError.value = res.error
@@ -230,11 +232,11 @@ function resetOptions() {
           </button>
         </div>
         <div class="roof-style" role="group" aria-label="Roof style">
-          <button class="dv-act sm" :class="{ on: roofStyle === 'leanto' }" :aria-pressed="roofStyle === 'leanto'" title="Single slope, falling from the house to the front gutter" @click="chooseRoof('leanto')">
-            Lean-to
-          </button>
-          <button class="dv-act sm" :class="{ on: roofStyle === 'studio' }" :aria-pressed="roofStyle === 'studio'" title="Gable roof: ridge out from the house, level side walls, front wall peaked in the middle" @click="chooseRoof('studio')">
+          <button class="dv-act sm" :class="{ on: roofStyle === 'leanto' }" :aria-pressed="roofStyle === 'leanto'" title="Studio: single slope, falling from the house to the front gutter" @click="chooseRoof('leanto')">
             Studio
+          </button>
+          <button class="dv-act sm" :class="{ on: roofStyle === 'studio' }" :aria-pressed="roofStyle === 'studio'" title="A-frame: gable roof, ridge out from the house, level side walls, front wall peaked in the middle" @click="chooseRoof('studio')">
+            A-frame
           </button>
         </div>
         <p v-if="roofNoticeText" class="notice">{{ roofNoticeText }}</p>
@@ -256,8 +258,8 @@ function resetOptions() {
           <p v-if="heightError" class="error">{{ heightError }}</p>
           <p class="note">
             Ridge <span class="dv-mono">{{ unit === 'mm' ? formatMm(house.ridgeHeight) : formatInches(house.ridgeHeight) }}</span>, centred on the room width.
-            <span v-if="studio?.defaults.eave || studio?.defaults.pitch">Default {{ studio.defaults.eave && studio.defaults.pitch ? 'heights' : studio.defaults.eave ? 'eave' : 'pitch' }} from supplier drawing M40294 (assumed ST-2).</span>
-            Built with the 4-Season profiles on assumed values (ST-n); review with the supplier.
+            <span v-if="studio?.defaults.eave || studio?.defaults.pitch">Default {{ studio.defaults.eave && studio.defaults.pitch ? 'heights' : studio.defaults.eave ? 'eave' : 'pitch' }} from supplier drawing M40294 (assumed AF-2).</span>
+            Built with the 4-Season profiles on assumed values (AF-n); review with the supplier.
           </p>
           <template v-if="studio?.crossings.length">
             <p class="error">A wall crosses the ridge and is not built: the front needs a peak joint on the ridge.</p>

@@ -29,6 +29,11 @@
  *                Used by the lean-to roof only.
  *   roof:        OPTIONAL, absent = lean-to roof (every plan made before the Studio roof). When
  *                present: { style: 'studio', eave, pitch } (layout.js, spec studio):
+ *                NAMING (supplier correction 2026-12-11): the stored 'studio' is the room the
+ *                supplier calls the A-frame (gable, peaked front); the supplier's "Studio" is the
+ *                single-slope roof, here 'leanto' / no roof key. The keys were kept on purpose so
+ *                saved files keep their meaning (decision 2026-12-14): never reuse 'studio' for
+ *                the single-slope roof. The UI and reports show "A-frame" and "Studio".
  *                  eave   top of top channel at the side walls, inches, or null = spec default
  *                  pitch  roof rise in inches per foot (12"), or null = spec default
  *                Absent and lean-to are the same thing: a lean-to plan carries no roof key, so
@@ -821,7 +826,8 @@ export function resetRoomHeights(plan) {
   return { ok: true, plan: next }
 }
 
-/** Roof styles a plan can store (layout.js decides whether a style can be built). */
+/** Roof styles a plan can store (layout.js decides whether a style can be built). Shown to the
+ * user as 'leanto' = "Studio" (single slope) and 'studio' = "A-frame" (see the plan notes above). */
 export const ROOF_STYLES = Object.freeze(['leanto', 'studio'])
 
 /**
@@ -845,7 +851,7 @@ export function setRoofStyle(plan, style) {
  * supplier height or pitch limits exist yet; the layout's rail fit checks still apply.
  */
 export function setStudioHeights(plan, eave, pitch) {
-  if (plan.roof?.style !== 'studio') return { ok: false, error: 'The roof is not a Studio roof.' }
+  if (plan.roof?.style !== 'studio') return { ok: false, error: 'The roof is not an A-frame roof.' }
   if (eave !== null && !(Number.isFinite(eave) && eave > 0)) return { ok: false, error: 'Enter an eave height greater than 0.' }
   if (pitch !== null && !(Number.isFinite(pitch) && pitch > 0)) return { ok: false, error: 'Enter a pitch greater than 0.' }
   const next = clonePlan(plan)
