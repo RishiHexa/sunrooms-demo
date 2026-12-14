@@ -36,7 +36,7 @@ export function cutListSheets(newPage, ctx) {
     g.orientation,
     ang(g.bevel1, g.bevel2),
     g.coped ? 'Yes' : '',
-    g.marks.join(', ') + (g.assumption ? `  [${(g.assumption.match(/\b(A45|S180|ST)-\d\b/g) ?? ['assumed']).filter((v, i, a) => a.indexOf(v) === i).join(', ')}]` : ''),
+    g.marks.join(', ') + (g.assumption ? `  [${(g.assumption.match(/\b(A45|S180|AF)-\d\b/g) ?? ['assumed']).filter((v, i, a) => a.indexOf(v) === i).join(', ')}]` : ''),
   ])
   const pages = []
   let start = 0

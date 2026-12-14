@@ -63,12 +63,45 @@ describe('round trip', () => {
     expect(computeCutList(computeLayout(res.plan, S), SECTIONS_4SEASON)).toEqual(computeCutList(computeLayout(p, S), SECTIONS_4SEASON))
   })
 
-  it('restores a Studio roof (and a lean-to plan stays without a roof key)', () => {
+  it('restores an A-frame roof (stored key "studio"; a single-slope plan stays without a roof key)', () => {
     const studio = ok(applyStudioRoof(createDefaultPlan(), S))
     const res = parseConfig(serializeConfig(studio))
     expect(res.plan.roof?.style).toBe('studio')
     expect(res.plan).toEqual(clonePlan(studio))
     expect('roof' in parseConfig(serializeConfig(createDefaultPlan())).plan).toBe(false)
+  })
+
+  it('a file saved before the A-frame rename (roof style "studio", 2026-12-07) still opens as the A-frame', () => {
+    // Verbatim shape of a v1 file written by the app on 2026-12-07, when this room was called Studio.
+    // The stored key 'studio' must keep meaning the A-frame (gable, peaked front): see geometry.js.
+    const text = JSON.stringify({
+      format: 'sunroom-config', version: 1, savedAt: '2026-12-07T10:00:00.000Z', unit: 'in',
+      plan: {
+        vertices: [{ x: 0, y: 0 }, { x: 192, y: 0 }, { x: 192, y: 144 }, { x: 96, y: 144 }, { x: 0, y: 144 }],
+        walls: [
+          { orientation: 'h', locked: false, house: true, panels: null, windows: null, sizes: null },
+          { orientation: 'v', locked: false, house: false, panels: null, windows: null, sizes: null },
+          { orientation: 'h', locked: false, house: false, panels: null, windows: null, sizes: null },
+          { orientation: 'h', locked: false, house: false, panels: null, windows: null, sizes: null },
+          { orientation: 'v', locked: false, house: false, panels: null, windows: null, sizes: null },
+        ],
+        heights: { front: null, back: null },
+        roof: { style: 'studio', eave: null, pitch: null },
+      },
+    })
+    const res = parseConfig(text)
+    expect(res.ok).toBe(true)
+    expect(res.plan.roof).toEqual({ style: 'studio', eave: null, pitch: null })
+    const lay = computeLayout(res.plan, S)
+    expect(lay.ok).toBe(true)
+    // A-frame geometry: level side walls at the 96" eave, 120" ridge on a 192" front (M40294)
+    expect(lay.house.style).toBe('studio')
+    expect(lay.house.eaveHeight).toBe(96)
+    expect(lay.house.ridgeHeight).toBeCloseTo(120, 9)
+    expect(lay.studio.peakJoints).toHaveLength(1)
+    expect(lay.studio.ids).toEqual(['AF-1', 'AF-2'])
+    // saving it again writes the same key
+    expect(JSON.parse(serializeConfig(res.plan)).plan.roof.style).toBe('studio')
   })
 
   it('restores the house wall choice and wall constraints', () => {

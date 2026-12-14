@@ -18,7 +18,9 @@
  *   - Lean-to: top-of-channel height rises with distance toward the house wall at `roofSlope`,
  *     lowest point = `lowWallHeight`. If the plan stores explicit heights (plan.heights), the
  *     front height replaces `lowWallHeight` and slope = (back - front) / depth.
- *   - Studio (plan.roof.style 'studio', spec.studio, ASSUMED ST-1..3): gable roof, ridge square to
+ *   (Lean-to = the supplier's "Studio" room; 'studio' below = the supplier's "A-frame": the
+ *   keys predate the supplier's naming correction of 2026-12-11 and are kept for saved plans.)
+ *   - A-frame (plan.roof.style 'studio', spec.studio, ASSUMED AF-1..3): gable roof, ridge square to
  *     the house wall and centred on the room width; height = eave + pitch/12 * (half width -
  *     distance from the ridge), so the side walls are level and the front rises to the ridge. Each
  *     wall stays one straight rake: a wall crossing the ridge is an error until a peak joint (a
@@ -216,7 +218,7 @@ export function computeLayout(plan, spec) {
     amax = Math.max(amax, along(v))
   }
   // Roof style (plan.roof): absent = lean-to, the frame below, exactly as before the Studio roof.
-  // 'studio' = gable roof, ridge square to the house wall (spec.studio, assumptions ST-n).
+  // 'studio' = A-frame: gable roof, ridge square to the house wall (spec.studio, assumptions AF-n).
   const roofStyle = plan.roof?.style ?? 'leanto'
   if (roofStyle !== 'leanto' && roofStyle !== 'studio') {
     errors.push({ message: `Unknown roof style "${roofStyle}".` })
@@ -228,15 +230,15 @@ export function computeLayout(plan, spec) {
   if (roofStyle === 'studio') {
     const st = spec.studio
     if (!st || (st.status !== 'assumed' && st.status !== 'confirmed')) {
-      errors.push({ message: 'Studio roof: not available for this system (no supplier data for a Studio room).' })
+      errors.push({ message: 'A-frame roof: not available for this system (no supplier data for an A-frame room).' })
       return { ok: false, errors, warnings, walls: [], corners: [], house: null, spec }
     }
-    // Heights (ST-1): side walls level at the eave; the ridge is centred on the room width
+    // Heights (AF-1): side walls level at the eave; the ridge is centred on the room width
     // (amin..amax along the house wall, outside lines); heights rise toward it at the pitch.
-    const eave = plan.roof.eave ?? st.eaveHeight // ST-2 when not stored
-    const pitch = plan.roof.pitch ?? st.pitchPerFoot // ST-2 when not stored
+    const eave = plan.roof.eave ?? st.eaveHeight // AF-2 when not stored
+    const pitch = plan.roof.pitch ?? st.pitchPerFoot // AF-2 when not stored
     if (!(eave > 0) || !(pitch > 0)) {
-      errors.push({ message: 'Studio roof: the eave height and pitch must be greater than 0.' })
+      errors.push({ message: 'A-frame roof: the eave height and pitch must be greater than 0.' })
       return { ok: false, errors, warnings, walls: [], corners: [], house: null, spec }
     }
     const k = pitch / 12
@@ -247,8 +249,8 @@ export function computeLayout(plan, spec) {
     studio = {
       eave, pitch, slope: k, ridgeAlong, ridgeHeight: eave + k * half, defaults,
       assumed: st.status === 'assumed',
-      // ST ids every row of this room depends on (ST-3 is added per peak joint)
-      ids: st.status === 'assumed' ? ['ST-1', ...(defaults.eave || defaults.pitch ? ['ST-2'] : [])] : [],
+      // AF ids every row of this room depends on (AF-3 is added per peak joint)
+      ids: st.status === 'assumed' ? ['AF-1', ...(defaults.eave || defaults.pitch ? ['AF-2'] : [])] : [],
       onRidge: (p) => Math.abs(along(p) - ridgeAlong) <= RIDGE_TOL,
     }
     house = {
@@ -266,7 +268,7 @@ export function computeLayout(plan, spec) {
     if (studio.assumed) {
       const ids = studio.ids.join(', ')
       warnings.push({
-        message: `Studio roof: built with the 4-Season profiles on ASSUMED values (${ids}, decided ${st.decided}); the supplier's Studio drawings are 225 / 3125-series rooms. Eave ${fmt(eave)}, pitch ${fmtNum(pitch)}" per foot, ridge ${fmt(studio.ridgeHeight)}. Review with the supplier.`,
+        message: `A-frame roof: built with the 4-Season profiles on ASSUMED values (${ids}, decided ${st.decided}); the supplier's A-frame drawings are 225 / 3125-series rooms. Eave ${fmt(eave)}, pitch ${fmtNum(pitch)}" per foot, ridge ${fmt(studio.ridgeHeight)}. Review with the supplier.`,
       })
     }
   } else {
@@ -336,7 +338,7 @@ export function computeLayout(plan, spec) {
       // is not buildable then: the corner is reported as an error below)
       const ck = cornerKind(interiorAngle(plan, vertex), spec)
       const e = { kind: 'corner', vertex, otherWall: other, cornerKind: ck?.kind ?? null, allowance: ck?.allowance ?? spec.cornerAllowance, provisional: !!ck?.provisional, assumed: !!ck?.assumed, straightAssumed: !!ck?.straightAssumed }
-      // Studio: a straight joint on the ridge is the peak joint (ST-3). Lean-to ends get no key.
+      // A-frame: a straight joint on the ridge is the peak joint (AF-3). Lean-to ends get no key.
       if (studio) e.peakJoint = ck?.kind === '180' && studio.onRidge(plan.vertices[vertex])
       return e
     }
@@ -382,7 +384,7 @@ export function computeLayout(plan, spec) {
     if (crossing) {
       const s = forward ? crossing.s : L - crossing.s // from the outside-left end
       wall.ridgeCrossing = { s, point: crossing.point }
-      wall.error = `This wall crosses the Studio roof ridge ${fmt(s)} from its left end (seen from outside). A wall's top can only rise to the ridge at a corner: put a peak joint on the ridge (split the wall there).`
+      wall.error = `This wall crosses the A-frame roof ridge ${fmt(s)} from its left end (seen from outside). A wall's top can only rise to the ridge at a corner: put a peak joint on the ridge (split the wall there).`
       errors.push({ wall: i, message: wall.error })
       walls.push(wall)
       continue
@@ -471,7 +473,7 @@ export function computeLayout(plan, spec) {
     const wa = walls.find((w) => w.rightEnd.vertex === v)
     const ck = cornerKind(ang, spec)
     const corner = { vertex: v, point: plan.vertices[v], angle: ang, wallLeft: wa?.index, wallRight: wb?.index, supported: !!ck, kind: ck?.kind ?? null, provisional: !!ck?.provisional, assumed: !!ck?.assumed, straightAssumed: !!ck?.straightAssumed }
-    if (studio) corner.peakJoint = ck?.kind === '180' && studio.onRidge(plan.vertices[v]) // ST-3
+    if (studio) corner.peakJoint = ck?.kind === '180' && studio.onRidge(plan.vertices[v]) // AF-3
     if (!ck) {
       const message =
         Math.abs(ang - 270) <= ANGLE_TOL_DEG
@@ -540,15 +542,15 @@ export function computeLayout(plan, spec) {
     if (c.straightAssumed) warnings.push({ vertex: c.vertex, message })
   }
 
-  // Studio peak joints (ST-3): the straight joint on the ridge stands in for the drawings' peak member.
+  // A-frame peak joints (AF-3): the straight joint on the ridge stands in for the drawings' peak member.
   const peakJoints = []
   if (studio) {
     for (const c of corners) {
       if (!c.peakJoint) continue
       const names = [c.wallLeft, c.wallRight].map((k) => walls.find((w) => w.index === k)?.name).filter(Boolean)
       const message = studio.assumed
-        ? `Studio peak between the ${names.join(' and ')} walls: built as a straight panel joint on the ASSUMED value ST-3 (decided ${spec.studio.decided}); the supplier drawings show a narrow peak member (4 1/2" / 3 1/2") with no part number. Review with the supplier.`
-        : `Studio peak between the ${names.join(' and ')} walls: straight panel joint.`
+        ? `A-frame peak between the ${names.join(' and ')} walls: built as a straight panel joint on the ASSUMED value AF-3 (decided ${spec.studio.decided}); the supplier drawings show a narrow peak member (4 1/2" / 3 1/2") with no part number. Review with the supplier.`
+        : `A-frame peak between the ${names.join(' and ')} walls: straight panel joint.`
       peakJoints.push({ vertex: c.vertex, walls: [c.wallLeft, c.wallRight], message })
       if (studio.assumed) warnings.push({ vertex: c.vertex, message })
     }

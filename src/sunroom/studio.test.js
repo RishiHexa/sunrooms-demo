@@ -1,8 +1,9 @@
 /**
- * Studio roof (gable, ridge square to the house wall). Decision 2026-12-07 (user): built on the
- * 4-Season profiles on ASSUMED values ST-1..3 (spec studio), peak = straight panel joint, eave +
+ * A-frame roof (gable, ridge square to the house wall; stored key 'studio', called "Studio" until the
+ * supplier's naming correction of 2026-12-11). Decision 2026-12-07 (user): built on the
+ * 4-Season profiles on ASSUMED values AF-1..3 (ST-1..3 before rules v7; spec studio), peak = straight panel joint, eave +
  * pitch defaults 96" @ 3/12 (drawing M40294), exportable with every dependent row flagged.
- * Lean-to plans carry no roof key and must lay out exactly as before (cut list rules v6).
+ * Lean-to (supplier "Studio") plans carry no roof key and must lay out exactly as before.
  */
 import { describe, expect, it } from 'vitest'
 import { computeLayout } from './layout.js'
@@ -43,8 +44,8 @@ describe('studio spec', () => {
     expect(S.studio.decided).toBe('2026-12-07')
     expect(S.studio.eaveHeight).toBe(96)
     expect(S.studio.pitchPerFoot).toBe(3)
-    expect(S.studio.assumptions.map((a) => a.id)).toEqual(['ST-1', 'ST-2', 'ST-3'])
-    expect(CUTLIST_RULES_VERSION).toBe(6)
+    expect(S.studio.assumptions.map((a) => a.id)).toEqual(['AF-1', 'AF-2', 'AF-3'])
+    expect(CUTLIST_RULES_VERSION).toBe(7)
   })
 })
 
@@ -96,7 +97,7 @@ describe('layout: front wall not yet split', () => {
     const w = byName(lay)
     expect(w.Front.buildable).toBe(false)
     expect(w.Front.ridgeCrossing.s).toBeCloseTo(96, 9)
-    expect(w.Front.error).toMatch(/crosses the Studio roof ridge 96" from its left end/)
+    expect(w.Front.error).toMatch(/crosses the A-frame roof ridge 96" from its left end/)
     expect(lay.studio.crossings).toHaveLength(1)
     for (const side of [w.Left, w.Right]) {
       expect(side.buildable).toBe(true)
@@ -128,34 +129,34 @@ describe('layout: M40294 (192 x 144, defaults)', () => {
     for (const side of [w.Left, w.Right]) expect([side.topLeft, side.topRight, side.slope]).toEqual([96, 96, 0])
   })
 
-  it('the peak is a straight panel joint, flagged ST-3; the halves are mirror images', () => {
+  it('the peak is a straight panel joint, flagged AF-3; the halves are mirror images', () => {
     const peak = lay.corners.find((c) => c.peakJoint)
     expect(peak.kind).toBe('180')
     expect(lay.studio.peakJoints).toHaveLength(1)
-    expect(lay.studio.ids).toEqual(['ST-1', 'ST-2'])
+    expect(lay.studio.ids).toEqual(['AF-1', 'AF-2'])
     const [f1, f2] = [w['Front 1'], w['Front 2']]
     expect(f1.rightEnd.peakJoint).toBe(true)
     expect(f2.leftEnd.peakJoint).toBe(true)
     expect(f1.panelSize).toBeCloseTo(f2.panelSize, 12)
     expect(f1.count).toBe(f2.count)
     const msgs = lay.warnings.map((x) => x.message)
-    expect(msgs.filter((m) => /Studio roof: built with the 4-Season profiles on ASSUMED values \(ST-1, ST-2, decided 2026-12-07\)/.test(m))).toHaveLength(1)
-    expect(msgs.filter((m) => /Studio peak between the Front 1 and Front 2 walls: .*ST-3/.test(m))).toHaveLength(1)
+    expect(msgs.filter((m) => /A-frame roof: built with the 4-Season profiles on ASSUMED values \(AF-1, AF-2, decided 2026-12-07\)/.test(m))).toHaveLength(1)
+    expect(msgs.filter((m) => /A-frame peak between the Front 1 and Front 2 walls: .*AF-3/.test(m))).toHaveLength(1)
   })
 
-  it('entered eave and pitch: no ST-2; ridge = eave + pitch/12 * half width', () => {
+  it('entered eave and pitch: no AF-2; ridge = eave + pitch/12 * half width', () => {
     const lay2 = computeLayout(ok(setStudioHeights(p, 100, 4)), S)
-    expect(lay2.studio.ids).toEqual(['ST-1'])
+    expect(lay2.studio.ids).toEqual(['AF-1'])
     expect(lay2.house.ridgeHeight).toBeCloseTo(100 + (4 / 12) * 96, 12)
     expect(lay2.house.customHeights).toBe(true)
-    expect(lay2.warnings.some((x) => /ST-2/.test(x.message))).toBe(false)
+    expect(lay2.warnings.some((x) => /AF-2/.test(x.message))).toBe(false)
   })
 
-  it('Studio not available (status off): a layout error, nothing built', () => {
+  it('A-frame not available (status off): a layout error, nothing built', () => {
     const OFF = { ...S, studio: { ...S.studio, status: 'off' } }
     const l = computeLayout(p, OFF)
     expect(l.ok).toBe(false)
-    expect(l.errors[0].message).toMatch(/Studio roof: not available/)
+    expect(l.errors[0].message).toMatch(/A-frame roof: not available/)
     // the same plan as a lean-to still lays out
     expect(computeLayout(ok(setRoofStyle(p, 'leanto')), OFF).ok).toBe(true)
   })
@@ -188,18 +189,18 @@ describe('cut list of a Studio room', () => {
   const lay = computeLayout(m40294(), S)
   const cl = computeCutList(lay, SECTIONS_4SEASON)
 
-  it('exportable, rules v6, every row names ST-1 and ST-2; only the front halves name ST-3', () => {
+  it('exportable, rules v7, every row names AF-1 and AF-2; only the front halves name AF-3', () => {
     expect(cl.ok).toBe(true)
     expect(cl.blocked).toBeNull()
-    expect(cl.rulesVersion).toBe(6)
+    expect(cl.rulesVersion).toBe(7)
     expect(cl.rows.length).toBeGreaterThan(0)
     for (const r of cl.rows) {
-      expect(r.assumption).toMatch(/ST-1 \(Studio roof shape\), ST-2 \(Studio default heights\)/)
+      expect(r.assumption).toMatch(/AF-1 \(A-frame roof shape\), AF-2 \(A-frame default heights\)/)
       const front = /^Front \d$/.test(r.wallName)
-      expect(/ST-3/.test(r.assumption)).toBe(front)
+      expect(/AF-3/.test(r.assumption)).toBe(front)
       if (front) expect(r.assumption).toMatch(/S180-1/)
     }
-    for (const id of ['ST-1', 'ST-2', 'ST-3']) expect(cl.notes.filter((n) => n.startsWith(`ASSUMED ${id} `))).toHaveLength(1)
+    for (const id of ['AF-1', 'AF-2', 'AF-3']) expect(cl.notes.filter((n) => n.startsWith(`ASSUMED ${id} `))).toHaveLength(1)
   })
 
   it('the two front halves have the same channels, receivers and rails (mirror images)', () => {
@@ -225,11 +226,11 @@ describe('cut list of a Studio room', () => {
     expect(f2.angle1).toBeCloseTo(rake, 9)
   })
 
-  it('entered heights: rows name ST-1 only (plus ST-3 at the peak)', () => {
+  it('entered heights: rows name AF-1 only (plus AF-3 at the peak)', () => {
     const l2 = computeLayout(ok(setStudioHeights(m40294(), 100, 4)), S)
     const c2 = computeCutList(l2, SECTIONS_4SEASON)
-    expect(c2.rows.every((r) => /ST-1/.test(r.assumption) && !/ST-2/.test(r.assumption))).toBe(true)
-    expect(c2.notes.some((n) => n.startsWith('ASSUMED ST-2 '))).toBe(false)
+    expect(c2.rows.every((r) => /AF-1/.test(r.assumption) && !/AF-2/.test(r.assumption))).toBe(true)
+    expect(c2.notes.some((n) => n.startsWith('ASSUMED AF-2 '))).toBe(false)
   })
 })
 
@@ -280,7 +281,7 @@ describe('3D: Studio roof (visual only)', () => {
     expect(names.filter((n) => /^roof-left-p\d+-foam$/.test(n)).length).toBeGreaterThan(0)
     expect(names.filter((n) => /^roof-left-p\d+-foam$/.test(n)).length).toBe(names.filter((n) => /^roof-right-p\d+-foam$/.test(n)).length)
     expect(names.filter((n) => n.startsWith('wedge-wall-'))).toHaveLength(2) // both level side walls
-    expect(notes.some((n) => /Studio roof \(visual only\)/.test(n))).toBe(true)
+    expect(notes.some((n) => /A-frame roof \(visual only\)/.test(n))).toBe(true)
   })
 
   it('the roof is symmetric about the ridge (x = 96) and its panels meet at the ridge', async () => {
@@ -313,7 +314,7 @@ describe('lean-to plans are unchanged', () => {
     expect(a.walls.every((w) => !('peakJoint' in w.leftEnd) && !('peakJoint' in w.rightEnd))).toBe(true)
     const ca = computeCutList(a, SECTIONS_4SEASON)
     expect(computeCutList(b, SECTIONS_4SEASON)).toEqual(ca)
-    expect(ca.rows.some((r) => /ST-\d/.test(r.assumption ?? ''))).toBe(false)
-    expect(ca.notes.some((n) => /ST-\d/.test(n))).toBe(false)
+    expect(ca.rows.some((r) => /(ST|AF)-\d/.test(r.assumption ?? ''))).toBe(false)
+    expect(ca.notes.some((n) => /(ST|AF)-\d/.test(n))).toBe(false)
   })
 })

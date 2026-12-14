@@ -675,7 +675,8 @@ function buildRoof(layout, sections, mats, mesh, notes) {
 }
 
 /**
- * Studio roof (gable, ridge square to the house wall; layout.house.style 'studio'). VISUAL ONLY,
+ * A-frame roof (gable, ridge square to the house wall; layout.house.style 'studio', the key kept from
+ * before the supplier's 2026-12-11 naming correction). VISUAL ONLY,
  * like the lean-to roof: nothing here feeds the layout or the cut list. The supplier files have
  * no Studio roof sections, sizes or overhangs, so each half is built the way the lean-to roof is
  * (roof4.py rules and sections), with the ridge in place of the house wall:
@@ -808,7 +809,7 @@ function buildStudioRoof(layout, sections, mats, mesh, notes) {
     }), mats.wood, `wedge-wall-${wall.index}`, { part: 'wedge' }))
   }
 
-  notes.push(`Studio roof (visual only): built from the lean-to roof sections and rules with the ridge in place of the house wall; overhangs are eave ${fmtIn(roof.overhang.left)} and front gable ${fmtIn(roof.overhang.front)} (lean-to model values unless set). The ridge cap is a stand-in: the supplier files have no Studio ridge, house flashing or roof sizes.`)
+  notes.push(`A-frame roof (visual only): built from the Studio (single-slope) roof sections and rules with the ridge in place of the house wall; overhangs are eave ${fmtIn(roof.overhang.left)} and front gable ${fmtIn(roof.overhang.front)} (single-slope model values unless set). The ridge cap is a stand-in: the supplier files have no A-frame ridge, house flashing or roof sizes.`)
   return rg
 }
 

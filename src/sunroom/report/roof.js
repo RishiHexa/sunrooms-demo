@@ -60,7 +60,7 @@ function roofFacts(ctx) {
   const h = layout.house
   const ov = roof.overhang
   const rows = [
-    ['Roof', roof.style === 'studio' ? 'Studio (gable, ridge square to the house)' : 'Lean-to'],
+    ['Roof', roof.style === 'studio' ? 'A-frame (gable, ridge square to the house)' : 'Studio (single slope from the house)'],
     ['Panel type', roof.panel.typeLabel],
     ['Standard panel width', `${L(roof.panel.width)}${roof.custom?.width ? ` (supplier ${L(roof.panel.standardWidth)})` : ''}`],
     ['Panel depth', L(roof.panel.thickness)],
@@ -461,7 +461,7 @@ export function roofSectionSheet(page, ctx) {
     { t: 'Indicative section: the wall frame is shown as a band of channel depth; the back channel, gutter, fascia and seams are not drawn (see Parts & profiles).', warn: false },
     { t: 'The roof (panels and edge members) is not in the cut list yet.', warn: false },
   ]
-  if (studio) notes.push({ t: 'Studio roof on ASSUMED values (ST-n): no supplier Studio roof sections, sizes or overhangs. Review with the supplier.', warn: true })
+  if (studio) notes.push({ t: 'A-frame roof on ASSUMED values (AF-n): no supplier A-frame roof sections, sizes or overhangs. Review with the supplier.', warn: true })
   y = heading(page, 'Notes', RIGHT_X, y)
   for (const n of notes) {
     if (y > TITLE_TOP - 20) break

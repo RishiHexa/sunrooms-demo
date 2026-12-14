@@ -1,5 +1,7 @@
 /**
- * Studio roof plan steps (pure; plans in, plans out). The heights and their assumptions live in
+ * A-frame roof plan steps (pure; plans in, plans out). The file and function names keep the old
+ * name "Studio" (stored key 'studio'); the supplier calls this room the A-frame (2026-12-11).
+ * The heights and their assumptions live in
  * layout.js / spec.studio; this file only puts the peak joint where the layout needs it.
  *
  * A Studio room's walls each keep one straight rake, so a wall that crosses the ridge is an error
@@ -9,7 +11,7 @@
  *     halves keep their stored panel choices;
  *   - otherwise the wall is split at the ridge (geometry splitWallAt: both halves keep the wall's
  *     orientation; panel choices of a split wall are not carried over, as splitWall).
- * The joint is then built as the Studio peak joint (ST-3, a straight panel joint).
+ * The joint is then built as the A-frame peak joint (AF-3, a straight panel joint).
  */
 import { clonePlan, interiorAngle, moveVertex, setRoofStyle, splitWallAt } from '../floorplan/geometry.js'
 import { computeLayout } from './layout.js'
@@ -28,7 +30,7 @@ export function applyStudioRoof(plan, spec) {
  * @returns {{ ok: true, plan, notice: string|null } | { ok: false, error: string }}
  */
 export function placePeakJoints(plan, spec) {
-  if (plan.roof?.style !== 'studio') return { ok: false, error: 'The roof is not a Studio roof.' }
+  if (plan.roof?.style !== 'studio') return { ok: false, error: 'The roof is not an A-frame roof.' }
   let p = clonePlan(plan)
   const done = []
   // each pass resolves one crossing (indices change after a split); a room has very few

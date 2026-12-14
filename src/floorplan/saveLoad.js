@@ -24,7 +24,9 @@ export const CONFIG_FORMAT = 'sunroom-config'
 export const CONFIG_VERSION = 1
 
 const PANEL_TYPES = ['fixed', 'slider', 'casement', 'solid', 'door'] // spec panelTypes
-const ROOF_STYLES = ['studio'] // lean-to = no roof key
+// 'studio' = the A-frame roof (named Studio before the supplier's 2026-12-11 correction; the key is
+// kept so older files load unchanged, see geometry.js). Single-slope ("Studio") = no roof key.
+const ROOF_STYLES = ['studio']
 const ROOF_FILLS = ['start', 'end', 'split'] // where the partial roof panel goes
 const MAX_WALLS = 200 // sanity bound, nobody builds a 200-sided sunroom
 

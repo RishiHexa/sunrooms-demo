@@ -263,12 +263,12 @@ export function detailsFor(ctx) {
       out.push({
         key: 'straight',
         kind: 'plan',
-        title: `${sj.peakJoint ? 'Studio peak' : 'Straight'} joint — plan section`,
+        title: `${sj.peakJoint ? 'A-frame peak' : 'Straight'} joint — plan section`,
         where: `${wa.name} / ${wb.name} (Walls ${ctx.numbers.get(wa.index)} and ${ctx.numbers.get(wb.index)})`,
         frame: { origin: sj.point, ex: wb.right, ey: wb.inward },
         window: { u0: -gapA - 2.6, u1: pb.s0 + 2.6, v0: -1.3, v1: 5.4 },
         dims: [{ a: wallPoint(wa, pa.s1, 0), b: wallPoint(wb, pb.s0, 0), side: { x: -wb.inward.x, y: -wb.inward.y }, dist: 26, value: fmtLen(gapA + pb.s0, ctx.unit), caption: 'Panel joint P' }],
-        text: `Two walls in line are joined like two panels of one wall (ASSUMED S180-1..3): the first wall ends with a female vertical that takes the next wall's first male; no post. The joint is centred on the plan corner (P/2 each side). Channels are separate pieces, cut square and butted at the joint.${sj.peakJoint ? ' On a Studio roof this is the peak joint (ST-3).' : ''}`,
+        text: `Two walls in line are joined like two panels of one wall (ASSUMED S180-1..3): the first wall ends with a female vertical that takes the next wall's first male; no post. The joint is centred on the plan corner (P/2 each side). Channels are separate pieces, cut square and butted at the joint.${sj.peakJoint ? ' On an A-frame roof this is the peak joint (AF-3).' : ''}`,
         values: [['Panel joint P', fmtLenU(spec.panelJoint, ctx.unit)], ['Each wall (P/2)', fmtLenU(spec.straightJoint.allowance, ctx.unit)]],
         glass: [
           ...(pa.door || pa.type === 'solid' ? [] : [{ wall: wa, s0: pa.s0, s1: pa.s1, d: glassDepth() }]),
