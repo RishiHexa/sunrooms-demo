@@ -64,6 +64,18 @@ export const SNAP_IN = 1 / 16
 // Basic helpers
 // ---------------------------------------------------------------------------
 
+/** { panelLimits: {...} } with only the numeric min/max entries, or {} when none are left. */
+function clonePanelLimits(src) {
+  const out = {}
+  for (const [type, o] of Object.entries(src)) {
+    if (!o || typeof o !== 'object') continue
+    const e = {}
+    for (const f of ['min', 'max']) if (typeof o[f] === 'number' && Number.isFinite(o[f])) e[f] = o[f]
+    if (Object.keys(e).length) out[type] = e
+  }
+  return Object.keys(out).length ? { panelLimits: out } : {}
+}
+
 export function clonePlan(plan) {
   return {
     vertices: plan.vertices.map((v) => ({ x: v.x, y: v.y })),
@@ -81,6 +93,8 @@ export function clonePlan(plan) {
     },
     // only plans that have a roof entry carry one (lean-to plans keep their old shape)
     ...(plan.roof ? { roof: { style: plan.roof.style, eave: plan.roof.eave ?? null, pitch: plan.roof.pitch ?? null } } : {}),
+    // per-plan wall panel width limit overrides (sunroom/panelLimits.js): absent = supplier limits
+    ...(plan.panelLimits ? clonePanelLimits(plan.panelLimits) : {}),
     // likewise the roof panel settings (sunroom/roofPanels.js): absent = all defaults
     ...(plan.roofPanels
       ? {

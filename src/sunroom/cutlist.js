@@ -31,6 +31,7 @@
  * The roof is not in this list yet.
  */
 import { panelTopAt, wallPoint, wallTopAt } from './layout.js'
+import { overrideNotes } from './panelLimits.js'
 import { ASSUMED_SASH_STOPS, computeGlassStops, GLASS_STOP_PART } from './glassStops.js'
 
 /**
@@ -61,6 +62,9 @@ import { ASSUMED_SASH_STOPS, computeGlassStops, GLASS_STOP_PART } from './glassS
  *                  AF-2, AF-3 with the same values, and its row and note texts say "A-frame". Lengths,
  *                  angles, quantities and parts are the same as v6 for every room; lean-to rooms
  *                  (the supplier's "Studio") give the same rows as v6.
+ *   (no new version for per-plan panel width limit overrides, plan.panelLimits: a plan without an
+ *   override gives the same rows AND the same version label as before; a plan with one carries a
+ *   "CHANGED PANEL WIDTH LIMIT" note in the cut list notes instead.)
  */
 export const CUTLIST_RULES_VERSION = 7
 
@@ -247,6 +251,7 @@ export function computeCutList(layout, sections) {
     'Glass stops (ACE-339) follow gs4.py (supplier, 2026-11-28): horizontal stops run between the vertical frame faces, butt cut; vertical stops fit between them; a raked top stop is cut plumb and the vertical stops under it are cut on the rake.',
     'Solid panels and door openings get no glass stops; the opening above a raked door header does (gs4.py).',
   )
+  for (const o of overrideNotes(spec)) notes.push(`CHANGED PANEL WIDTH LIMIT, not the supplier value: ${o}. Panel counts and widths in this list follow from it; confirm with the supplier.`)
   if (stops.members.some((m) => m.assumption)) notes.push(`${ASSUMED_SASH_STOPS} Rows marked "assumed".`)
   for (const pr of stops.problems) notes.push(`${layout.walls.find((w) => w.index === pr.wall)?.name ?? 'Wall'} wall, ${pr.message}`)
   const provisional = layout.provisional ?? []

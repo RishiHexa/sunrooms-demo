@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import LengthField from './LengthField.vue'
 import ConstraintToggles from './ConstraintToggles.vue'
 import RoofPanelsDialog from './RoofPanelsDialog.vue'
+import PanelLimitsSection from './PanelLimitsSection.vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { MIN_WALL_LENGTH_IN, clearPanelOptions, resetRoomHeights, setRoofStyle, setRoomHeights, setStudioHeights, wallLength } from '../floorplan/geometry.js'
 import { applyStudioRoof, placePeakJoints } from '../sunroom/studio.js'
@@ -304,6 +305,9 @@ function resetOptions() {
         <p class="note roof-sum">{{ roofSummary }}</p>
       </section>
       <RoofPanelsDialog v-if="roofPopup" :layout="layout" :unit="unit" @close="roofPopup = false" />
+
+      <!-- wall panel width limits: per-plan overrides of the supplier min / max -->
+      <PanelLimitsSection :unit="unit" />
 
       <!-- selected wall -->
       <section>

@@ -26,6 +26,7 @@
  *     wall stays one straight rake: a wall crossing the ridge is an error until a peak joint (a
  *     180° straight joint) is put on the ridge.
  */
+import { effectivePanelSpec, overrideError } from './panelLimits.js'
 import { interiorAngle, outwardNormal, signedArea, wallEndpoints, wallLength } from '../floorplan/geometry.js'
 
 const EPS = 1e-9
@@ -185,9 +186,13 @@ function sizeRun(run, total, options, spec, locks = []) {
 /**
  * @returns {{ ok: boolean, errors: object[], warnings: object[], walls: object[], corners: object[], house: object|null, spec: object }}
  */
-export function computeLayout(plan, spec) {
+export function computeLayout(plan, baseSpec) {
+  // per-plan wall panel width limit overrides (plan.panelLimits); the same spec object when none
+  const spec = effectivePanelSpec(plan, baseSpec)
   const errors = []
   const warnings = []
+  const limitErr = overrideError(plan, baseSpec)
+  if (limitErr) errors.push({ message: `The stored panel width limits are not valid: ${limitErr}` })
   const n = plan.vertices.length
   const area = signedArea(plan)
 

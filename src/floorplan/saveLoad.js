@@ -19,6 +19,7 @@
  */
 import { clonePlan, validatePlan } from './geometry.js'
 import { normalizeLook } from '../sunroom/finishes.js'
+import { SPEC_4SEASON } from '../sunroom/spec4season.js'
 
 export const CONFIG_FORMAT = 'sunroom-config'
 export const CONFIG_VERSION = 1
@@ -27,6 +28,7 @@ const PANEL_TYPES = ['fixed', 'slider', 'casement', 'solid', 'door'] // spec pan
 // 'studio' = the A-frame roof (named Studio before the supplier's 2026-12-11 correction; the key is
 // kept so older files load unchanged, see geometry.js). Single-slope ("Studio") = no roof key.
 const ROOF_STYLES = ['studio']
+const LIMIT_TYPES = Object.keys(SPEC_4SEASON.panelLimits) // panel types with width limits (door has none)
 const ROOF_FILLS = ['start', 'end', 'split'] // where the partial roof panel goes
 const MAX_WALLS = 200 // sanity bound, nobody builds a 200-sided sunroom
 
@@ -115,6 +117,16 @@ export function validateConfig(data) {
     if (!isObj(p.roof) || !ROOF_STYLES.includes(p.roof.style)) return bad(`Unknown roof style "${isObj(p.roof) ? p.roof.style : p.roof}".`)
     if (!numOrNull(p.roof.eave) || !numOrNull(p.roof.pitch)) return bad('The roof eave and pitch must be numbers.')
     if ([p.roof.eave, p.roof.pitch].some((x) => x != null && x <= 0)) return bad('The roof eave and pitch must be greater than 0.')
+  }
+  if (p.panelLimits != null) {
+    if (!isObj(p.panelLimits)) return bad('The panel width limits are not valid.')
+    for (const [type, o] of Object.entries(p.panelLimits)) {
+      if (!LIMIT_TYPES.includes(type)) return bad(`Unknown panel type "${type}" in the panel width limits.`)
+      if (!isObj(o) || !numOrNull(o.min) || !numOrNull(o.max)) return bad('The panel width limits must be numbers.')
+      if ([o.min, o.max].some((x) => x != null && x <= 0)) return bad('The panel width limits must be greater than 0.')
+      const base = SPEC_4SEASON.panelLimits[type]
+      if ((o.min ?? base.min) > (o.max ?? base.max)) return bad(`${base.label}: the minimum width is above the maximum.`)
+    }
   }
   if (p.roofPanels != null) {
     const r = p.roofPanels
