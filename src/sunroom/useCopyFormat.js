@@ -7,10 +7,10 @@ import { pasteFormat, pasteTargets } from './copyFormat.js'
 /**
  * Copy-formatting mode, shared by the 3D view, the wall elevation and the cursor chip
  * (module-level, like floorplan/useWallEditor.js's plan). UI state only: nothing here is stored on
- * the plan. Each paste is one edit through sunroom/copyFormat.js pasteFormat (the elevation's
- * manual type choice) committed as one undo step.
+ * the plan. Each paste is one all-or-nothing edit through sunroom/copyFormat.js pasteFormat
+ * (choosePanelOption + choosePanelSize) committed as one undo step.
  *
- *   start(source)  enter the mode holding source = copySourceOf(...)
+ *   start(source)  enter the mode holding source = copySourceOf(...) (a whole panel's configuration)
  *   paste(target)  paste onto one target of `targets`; refused pastes store nothing
  *   stop()         back to normal mode ("Done applying", Esc, view closed)
  */
@@ -19,22 +19,22 @@ const { layout } = useSunroom()
 
 const state = reactive({
   active: false,
-  source: null, // { wall, panel, role, type, label }
+  source: null, // copySourceOf(...): { wall, panel, role, option, sizes, door, width, label, ... }
   applied: [], // [{ wall, panel, role }] pasted this session, in order
-  last: null, // { wall, panel, role, id } the cell just pasted (brief "applied" mark)
+  last: null, // { wall, panel, role, id } the panel just pasted (brief "applied" mark)
   message: null, // { kind: 'error' | 'notice', text } from the last paste
 })
 let lastTimer = 0
 let pasteId = 0
 
-/** Cells the held formatting can go on, for the current plan (every wall). */
+/** Panels the held formatting can be pasted onto, for the current plan (every wall). */
 const targets = computed(() =>
   state.active && state.source ? pasteTargets(plan.value, layout.value, state.source, layout.value.spec) : [],
 )
 
 function start(source) {
   if (!source) return
-  state.source = { ...source }
+  state.source = { ...source, option: { ...source.option }, sizes: { ...source.sizes } }
   state.active = true
   state.applied = []
   state.last = null
@@ -62,7 +62,7 @@ function paste(target) {
     return false
   }
   commit(out.plan)
-  const cell = { wall: target.wall, panel: target.panel, role: mainRoleOf(state.source.type) }
+  const cell = { wall: target.wall, panel: target.panel, role: mainRoleOf(state.source.option.type) }
   state.applied.push(cell)
   state.last = { ...cell, id: ++pasteId }
   clearTimeout(lastTimer)

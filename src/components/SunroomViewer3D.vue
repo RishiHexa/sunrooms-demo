@@ -1003,18 +1003,20 @@ watch(rz.readout, (r) => {
 })
 // ---------------------------------------------------------------------------
 // ---- copy formatting mode (sunroom/copyFormat.js + useCopyFormat.js; UI only) ----
-// Normal mode: a "Copy" button at the centre of the selected cell when the selection is copyable
-// (one main cell, or one panel = its main cell). Copy mode: the normal selection is off (clicks,
-// double-clicks, hover tints, selection tabs, resize grips) and every cell the copied type can go
-// on, on every wall, gets an apply button at its centre; a click pastes it (one undo step).
-// Cells that cannot take it get a faded button whose tooltip says why. The copied cell shows a
-// "Copied" badge, a pasted cell a brief "Applied" check. Done (top bar) or Esc ends the mode.
+// Normal mode: an icon-only copy button at the centre of the selected cell when the selection is
+// copyable (one panel, or one cell of one panel: the whole panel's configuration is copied).
+// Copy mode: the normal selection is off (clicks, double-clicks, hover tints, selection tabs,
+// resize grips) and every panel the copied configuration can be pasted onto (pasteTargets: the
+// real paste works and changes something), on every wall, gets an icon-only apply button at the
+// centre of its main cell; its tooltip says what will change, a click pastes (one undo step).
+// Panels it cannot go on get no mark. The copied cell shows an icon-only "Copied" badge, a pasted
+// panel a brief check. Done (top bar) or Esc ends the mode.
 // Positions are cell centres from the layout openings and panelRows, like the tabs; nothing is
 // read from the 3D geometry.
 // ---------------------------------------------------------------------------
 const copy = useCopyFormat()
 const copyState = copy.state
-const copyOk = computed(() => copy.targets.value.filter((t) => t.ok).length)
+const copyOk = computed(() => copy.targets.value.length)
 /** What the selection would copy, or null (sunroom/copyFormat.js). */
 const copySrc = computed(() => (copyState.active ? null : copySourceOf(selection.value, plan.value, props.layout, props.layout.spec)))
 let copyMarks = null // THREE.Group: one child group of CSS2D buttons per wall (travels with its wall)
@@ -1032,18 +1034,14 @@ function cellCentre(lw, k, role) {
   const row = p && panelRows(lw, p, props.layout.spec).rows.find((r) => r.role === role)
   return row ? { s: (p.s0 + p.s1) / 2, z: (row.z0 + (row.top0 + row.top1) / 2) / 2 } : null
 }
-function copyButton(kind, icon, text, title) {
+/** Icon-only round button; `label` is its accessible name, `title` its hover tooltip. */
+function copyButton(kind, icon, label, title = label) {
   const el = document.createElement('button')
   el.type = 'button'
   el.className = `copy3d ${kind}`
   el.title = title
-  el.setAttribute('aria-label', title)
+  el.setAttribute('aria-label', label)
   el.innerHTML = `<span class="material-icons" aria-hidden="true">${icon}</span>`
-  if (text) {
-    const t = document.createElement('span')
-    t.textContent = text
-    el.appendChild(t)
-  }
   el.addEventListener('pointerdown', (e) => e.stopPropagation())
   el.addEventListener('dblclick', (e) => e.stopPropagation())
   return el
@@ -1086,16 +1084,17 @@ function syncCopyMarks() {
   const src = copyState.source
   if (!copyState.active) {
     const s = copySrc.value
-    if (s) add(s, copyButton('start', 'content_copy', 'Copy', `Copy this cell's formatting (${s.label}) and paste it on other cells`), () => copy.start(s))
-  } else if (src) {
-    add(src, copyButton('src', 'content_copy', 'Copied', `${src.label} copied from here`))
-    for (const t of copy.targets.value) {
-      const where = `${wallName(t.wall)} wall, panel ${t.panel + 1}`
-      const el = copyButton(t.ok ? 'apply' : 'apply off', t.ok ? 'check' : 'block', '', t.ok ? `Paste ${src.label} here (${where})` : `${where}: ${t.reason}`)
-      if (!t.ok) el.setAttribute('aria-disabled', 'true')
-      add(t, el, t.ok ? () => copy.paste(t) : null)
+    if (s) {
+      const tip = `Copy this panel's formatting\n${s.label}${s.widthNote ? `\n${s.widthNote}` : ''}`
+      add(s, copyButton('start', 'content_copy', "Copy this panel's formatting", tip), () => copy.start(s))
     }
-    if (copyState.last) add(copyState.last, copyButton('done', 'check_circle', 'Applied', 'Pasted'))
+  } else if (src) {
+    add(src, copyButton('src', 'content_copy', `Copied: ${src.label}`))
+    for (const t of copy.targets.value) {
+      const tip = `${wallName(t.wall)} wall, ${t.title}`
+      add(t, copyButton('apply', 'check', `Paste here: ${tip}`, tip), () => copy.paste(t))
+    }
+    if (copyState.last) add(copyState.last, copyButton('done', 'check_circle', 'Pasted'))
   }
   scene.add(root)
   copyMarks = root
@@ -2306,10 +2305,10 @@ defineExpose({ fit })
     <div v-if="copyState.active && copyState.source" class="copy-bar" role="status">
       <div class="copy-row">
         <span class="material-icons copy-ico" aria-hidden="true">content_copy</span>
-        <span class="copy-what">
+        <span class="copy-what" :title="copyState.source.widthNote ?? ''">
           Copying <b>{{ copyState.source.label }}</b> —
-          <template v-if="copyOk">click <span class="material-icons copy-check" aria-hidden="true">check</span> on cells to paste</template>
-          <template v-else>no other cell can take it</template>
+          <template v-if="copyOk">click <span class="material-icons copy-check" aria-hidden="true">check</span> on a panel to paste ({{ copyOk }} panel{{ copyOk === 1 ? '' : 's' }})</template>
+          <template v-else>no other panel can take it: every other panel already has this formatting, or would not fit it</template>
         </span>
         <span v-if="copyState.applied.length" class="copy-n">{{ copyState.applied.length }} applied</span>
         <button class="copy-done" type="button" title="Back to normal mode (Esc)" @click="copy.stop()">
@@ -2317,6 +2316,7 @@ defineExpose({ fit })
           <kbd>Esc</kbd>
         </button>
       </div>
+      <p v-if="copyState.source.widthNote" class="copy-msg">{{ copyState.source.widthNote }}</p>
       <p v-if="copyState.message" class="copy-msg" :class="copyState.message.kind" :role="copyState.message.kind === 'error' ? 'alert' : null">
         {{ copyState.message.text }}
       </p>
@@ -2859,20 +2859,19 @@ kbd {
   pointer-events: none;
 }
 
-/* ---- copy formatting mode: Copy button, apply marks, top bar ---- */
+/* ---- copy formatting mode: copy button, apply marks, top bar (all marks icon-only) ---- */
 .viewer :deep(.copy3d) {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 10px 0 8px;
-  border: 0;
-  border-radius: 14px;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
   background: rgba(34, 34, 34, 0.92);
   color: #fff;
-  font: 600 12px/1 var(--font);
-  white-space: nowrap;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   cursor: pointer;
 }
@@ -2894,17 +2893,6 @@ kbd {
 .viewer :deep(.copy3d.apply:hover) {
   background: #1b5e20;
   box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.35), 0 1px 4px rgba(0, 0, 0, 0.35);
-}
-.viewer :deep(.copy3d.apply.off) {
-  width: 22px;
-  height: 22px;
-  border-width: 1px;
-  background: rgba(110, 110, 110, 0.6);
-  box-shadow: none;
-  cursor: not-allowed;
-}
-.viewer :deep(.copy3d.apply.off .material-icons) {
-  font-size: 13px;
 }
 .viewer :deep(.copy3d.src) {
   background: var(--acc-fill);
