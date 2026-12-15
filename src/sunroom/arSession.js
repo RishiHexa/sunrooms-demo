@@ -1,7 +1,7 @@
 /**
  * WebXR immersive-AR session for the sunroom (VISUAL ONLY): Chrome on ARCore Android phones.
  *
- * Uses its own renderer and scene: the viewer's renderer, post-processing and environment map are
+ * Uses its own renderer and scene: the viewer's renderer and environment map are
  * not touched (a WebGL context's textures cannot be shared with another one). The AR model comes
  * from arExport.buildArModel (metres, origin on the floor at the footprint centre) and is only
  * placed / turned / scaled as a whole: its geometry is never changed.

@@ -21,8 +21,9 @@ const positions = (group) => {
 describe('look', () => {
   it('normalizeLook: unknown or missing keys fall back to the defaults', () => {
     expect(normalizeLook(null)).toEqual(DEFAULT_LOOK)
-    expect(normalizeLook({ frame: 'chartreuse', roof: 'bronze', ao: 'yes' })).toEqual({ frame: 'white', roof: 'bronze', ao: true })
-    expect(normalizeLook({ frame: 'black', roof: 'slate', ao: false })).toEqual({ frame: 'black', roof: 'slate', ao: false })
+    expect(normalizeLook({ frame: 'chartreuse', roof: 'bronze' })).toEqual({ frame: 'white', roof: 'bronze' })
+    // looks stored before AO was removed still carry an `ao` key: it is dropped
+    expect(normalizeLook({ frame: 'black', roof: 'slate', ao: false })).toEqual({ frame: 'black', roof: 'slate' })
   })
 
   it('every prism mesh has one finite UV per vertex', () => {
@@ -43,15 +44,15 @@ describe('look', () => {
     const before = computeCutList(lay, SECTIONS_4SEASON)
     const { group } = buildSunroom(lay, SECTIONS_4SEASON)
     const pos0 = positions(group)
-    dressModel(group, { frame: 'bronze', roof: 'slate', ao: true })
-    applyFinish(group, { frame: 'black', roof: 'sandstone', ao: false })
+    dressModel(group, { frame: 'bronze', roof: 'slate' })
+    applyFinish(group, { frame: 'black', roof: 'sandstone' })
     expect(positions(group)).toEqual(pos0)
     expect(computeCutList(lay, SECTIONS_4SEASON)).toEqual(before)
   })
 
   it('applies the finish colours; the ceiling (bottom skin) stays white', () => {
     const { group } = buildSunroom(lay, SECTIONS_4SEASON)
-    dressModel(group, { frame: 'bronze', roof: 'slate', ao: true })
+    dressModel(group, { frame: 'bronze', roof: 'slate' })
     const mats = group.userData.lookMaterials
     const hex = (name) => mats.get(name).color.getHex()
     expect(hex('aluminum')).toBe(FRAME_FINISHES.find((f) => f.key === 'bronze').color)

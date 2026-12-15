@@ -14,7 +14,7 @@ export const ROOF_FINISHES = Object.freeze([
   { key: 'bronze', label: 'Bronze', color: 0x6a5240 },
   { key: 'slate', label: 'Slate', color: 0x7b8387 },
 ])
-export const DEFAULT_LOOK = Object.freeze({ frame: 'white', roof: 'white', ao: true })
+export const DEFAULT_LOOK = Object.freeze({ frame: 'white', roof: 'white' })
 
 export const finishOf = (list, key) => list.find((f) => f.key === key) ?? list[0]
 
@@ -24,6 +24,5 @@ export function normalizeLook(raw) {
   return {
     frame: finishOf(FRAME_FINISHES, r.frame).key,
     roof: finishOf(ROOF_FINISHES, r.roof).key,
-    ao: typeof r.ao === 'boolean' ? r.ao : DEFAULT_LOOK.ao,
   }
 }

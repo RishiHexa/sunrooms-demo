@@ -4,10 +4,6 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { buildSunroom, disposeGroup } from '../sunroom/build3d.js'
 import { CEILING_PROPS, PROP_IDS, planFurniture } from '../sunroom/furnish.js'
@@ -85,7 +81,7 @@ function applyDrill(next) {
 
 const root = ref(null)
 let renderer, labelRenderer, scene, camera, controls, sun, ground, model, dims, picks, resizeObserver, frame
-let envMap, composer, gtaoPass
+let envMap
 const GROUND_DIAMETER = 6000
 let fitted = false
 
@@ -229,8 +225,6 @@ function init() {
   // picking works on the per-member meshes and the hidden wall pick surfaces (LOGICAL_LAYER)
   raycaster.layers.enable(LOGICAL_LAYER)
 
-  initComposer()
-
   const el = renderer.domElement
   el.addEventListener('pointerdown', onPointerDown)
   el.addEventListener('pointerup', onPointerUp)
@@ -254,7 +248,6 @@ function resize() {
   const h = root.value.clientHeight
   if (!w || !h) return
   renderer.setSize(w, h)
-  composer?.setSize(w, h)
   labelRenderer.setSize(w, h)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
@@ -271,15 +264,10 @@ function loop(now = performance.now()) {
   stepFlight(now)
   controls.update()
   syncBatches()
-  // renderer.info resets on every render() call by default, so with AO (several composer passes)
-  // it would only report the last pass. Reset once per frame instead to count the whole frame.
+  // renderer.info is reset once per frame (autoReset off) so the stats count the whole frame,
+  // shadow-map pass included.
   renderer.info.reset()
-  if (look.value.ao && composer) {
-    // AO reads the depth the scene pass just wrote (composer.readBuffer)
-    const depth = composer.readBuffer.depthTexture
-    if (gtaoPass.depthTexture !== depth) gtaoPass.setGBuffer(depth)
-    composer.render(dt)
-  } else renderer.render(scene, camera)
+  renderer.render(scene, camera)
   batches.flushRetired() // the new model has drawn: the old batch materials can go
   labelRenderer.render(scene, camera)
   sampleStats(now)
@@ -287,7 +275,7 @@ function loop(now = performance.now()) {
 
 // ---------------------------------------------------------------------------
 // Render stats (viewer diagnostics only): frame rate, draw calls and triangles of the last frame,
-// from three's own renderer.info. Draw calls include shadow-map and AO passes. Published to Vue
+// from three's own renderer.info. Draw calls include the shadow-map pass. Published to Vue
 // twice a second, and only while the panel is open.
 // ---------------------------------------------------------------------------
 const showStats = ref(false)
@@ -312,26 +300,6 @@ function toggleStats() {
   statsFrames = 0
 }
 const fmtCount = (n) => Math.round(n).toLocaleString()
-
-/**
- * Screen-space ambient occlusion (GTAO) between members, roof and house; visual only. Scene units
- * are inches, so the AO radius is in inches. AO works from the depth the scene pass already wrote
- * (normals reconstructed from depth), so the scene is drawn once per frame, not twice. Meshes that
- * write no depth cast no occlusion: glass, ghosted / tint overlays and the pick surfaces
- * (depthWrite off). Dimension lines do write depth; they are thin and their occlusion is negligible.
- */
-function initComposer() {
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) })
-  composer = new EffectComposer(renderer, target) // each of its two buffers gets its own depth texture
-  composer.setPixelRatio(renderer.getPixelRatio())
-  composer.addPass(new RenderPass(scene, camera))
-  gtaoPass = new GTAOPass(scene, camera, 1, 1, { depthTexture: composer.readBuffer.depthTexture })
-  gtaoPass.updateGtaoMaterial({ radius: 10, distanceExponent: 1.5, thickness: 4, scale: 1, samples: 16 })
-  gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 })
-  gtaoPass.blendIntensity = 1
-  composer.addPass(gtaoPass)
-  composer.addPass(new OutputPass())
-}
 
 // ---------------------------------------------------------------------------
 // Wall dimensions in 3D (visual; edits go through the shared wall editor)
@@ -1602,7 +1570,7 @@ function toggleParts() {
 }
 
 // ---------------------------------------------------------------------------
-// Look (sunroom/look.js): finish colour preview + ambient occlusion. A viewer preference only —
+// Look (sunroom/look.js): finish colour preview. A viewer preference only —
 // not part of the plan, the estimate, the parts list or pricing. State lives in useLook (shared
 // with App.vue): remembered per browser, and the colours are saved in configuration files.
 // ---------------------------------------------------------------------------
@@ -2065,8 +2033,6 @@ onBeforeUnmount(() => {
   disposeIsoDims()
   isoDimMaterial.dispose()
   clearHighlightMats()
-  gtaoPass?.dispose()
-  composer?.dispose()
   envMap?.dispose()
   pickHidden.dispose()
   pickSelected.dispose()
@@ -2213,7 +2179,7 @@ defineExpose({ fit })
         <div><dt>Draw calls</dt><dd>{{ fmtCount(stats.calls) }}</dd></div>
         <div><dt>Triangles</dt><dd>{{ fmtCount(stats.triangles) }}</dd></div>
       </dl>
-      <p class="look-note">Last frame, incl. shadow{{ look.ao ? ' and AO' : '' }} passes.</p>
+      <p class="look-note">Last frame, incl. shadow pass.</p>
     </div>
 
     <div v-if="showLayers" class="layers-pop" role="group" aria-label="Layers">
@@ -2297,10 +2263,6 @@ defineExpose({ fit })
           />
         </div>
       </div>
-      <label class="look-ao">
-        <input type="checkbox" :checked="look.ao" @change="setLook({ ao: $event.target.checked })" />
-        Ambient occlusion
-      </label>
       <p class="look-note">Preview only — kept in the saved file, not in the plan or parts list.</p>
     </div>
 
@@ -2811,19 +2773,6 @@ defineExpose({ fit })
 .swatch.on {
   border-color: #fff;
   box-shadow: 0 0 0 2px var(--brand);
-}
-.look-ao {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 4px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.18);
-  border-bottom: 1px dashed rgba(255, 255, 255, 0.18);
-  cursor: pointer;
-}
-.look-ao input {
-  accent-color: var(--brand);
 }
 .look-note {
   margin: 8px 4px 0;
