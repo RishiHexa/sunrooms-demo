@@ -416,7 +416,7 @@ const pickHidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: 
 // in the depth test only, so it wins consistently at any distance; the surface itself (and so
 // picking) does not move.
 const pickSelected = new THREE.MeshBasicMaterial({
-  color: 0x2c4770, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide,
+  color: 0xe0a100, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
 })
 // A wall the layout does not build (unsupported corner, no panel count fits, ...) has no members,
@@ -550,7 +550,8 @@ function applySelection() {
     const on = (wallGroup && wallGroup.name === `wall-${sel}`) || (houseSelected && o.name === 'house-wall')
     const hovered = hoverKey !== null && !o.userData.context && componentKey(o) === hoverKey
     const base = o.userData.baseMaterial
-    const drill = on && wallGroup && drilled && drilled(o.name)
+    // a wall selected alone (no panels / rows drilled) has the same yellow look as a selected panel
+    const drill = on && (drilled ? !!wallGroup && drilled(o.name) : true)
     const prev = wallGroup && previewed && wallGroup.name === `wall-${previewed.wall}` && previewed.test(o.name)
     const state = hovered ? STATE.hover : drill ? STATE.drill : prev ? STATE.preview : on ? STATE.highlight : STATE.base
     o.material = state === STATE.hover ? hoverOf(base) : state === STATE.drill ? drillOf(base) : state === STATE.preview ? previewOf(base) : state === STATE.highlight ? highlightOf(base) : base

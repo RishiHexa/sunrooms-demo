@@ -26,7 +26,9 @@ export const STATE = Object.freeze({ base: 0, highlight: 1, hover: 2, drill: 3, 
  * only): replaces the colour and raises the opacity to at least `minOpacity`.
  */
 export const HIGHLIGHT_LOOK = Object.freeze({
-  [STATE.highlight]: Object.freeze({ emissive: 0x2c4770, intensity: 0.45, tint: null }),
+  // the rest of a selected wall while some of its panels / rows are drilled: a softer yellow than
+  // drill, so the selected panels / rows still stand out (a wall selected alone is drawn as drill)
+  [STATE.highlight]: Object.freeze({ emissive: 0xe0a100, intensity: 0.22, tint: null }),
   [STATE.hover]: Object.freeze({ emissive: 0x2f80ed, intensity: 0.6, tint: null }),
   [STATE.drill]: Object.freeze({ emissive: 0xe0a100, intensity: 0.55, tint: Object.freeze({ color: 0xf2c14e, minOpacity: 0.6 }) }),
   [STATE.preview]: Object.freeze({ emissive: 0x2f80ed, intensity: 0.35, tint: Object.freeze({ color: 0x9cc3f0, minOpacity: 0.45 }) }),
