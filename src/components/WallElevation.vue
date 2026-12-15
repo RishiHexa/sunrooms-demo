@@ -18,6 +18,8 @@ import { panelOption, panelTopAt } from '../sunroom/layout.js'
 import { MAIN_ROLES, ROW_LABELS, mainRoleOf, mergeRows, panelRows, rowBands, setRowType, splitRow } from '../sunroom/rows.js'
 import { click, doubleClick, isCellSelected, level, makeSelection, rolesOf, selectColumn, selectRow, selectedPanels } from '../sunroom/drill.js'
 import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
+import { copySourceOf } from '../sunroom/copyFormat.js'
+import { useCopyFormat } from '../sunroom/useCopyFormat.js'
 
 /**
  * 2D elevation of the selected wall, seen from outside (left -> right), with drill-down
@@ -453,10 +455,33 @@ const bubble = computed(() => {
 })
 
 const collapsed = ref(false)
+
+// ---- copy formatting mode (sunroom/copyFormat.js + useCopyFormat.js; UI only) -----------------
+// Normal mode: "Copy formatting" in the side panel when the selection is copyable (one main cell,
+// or one panel = its main cell), the same condition as the 3D view's Copy button. Copy mode
+// (shared with the 3D view): tabs, grips, lock badges and the edit actions are hidden, clicks on
+// the drawing do nothing, and every cell of this wall the copied type can go on gets an apply mark
+// at its centre (faded, with the reason, where it cannot); a click pastes it (one undo step).
+const copy = useCopyFormat()
+const copyState = copy.state
+const copying = computed(() => copyState.active)
+const copySrc = computed(() => (copying.value ? null : copySourceOf(props.selection, plan.value, props.layout, spec.value)))
+const cellRow = (k, role) => panels.value[k]?.rows.find((r) => r.role === role) ?? null
+const onThisWall = (c) => !!c && c.wall === props.selection.wall
+/** Apply marks of this wall: { ...target, row } (row = the drawn cell, for its centre). */
+const copyMarks = computed(() =>
+  copying.value ? copy.targets.value.filter(onThisWall).map((t) => ({ ...t, row: cellRow(t.panel, t.role) })).filter((t) => t.row) : [],
+)
+const copySrcRow = computed(() => (copying.value && onThisWall(copyState.source) ? cellRow(copyState.source.panel, copyState.source.role) : null))
+const copyLastRow = computed(() => (onThisWall(copyState.last) ? cellRow(copyState.last.panel, copyState.last.role) : null))
+const copyOkHere = computed(() => copyMarks.value.filter((t) => t.ok).length)
+const copyOkElsewhere = computed(() => copy.targets.value.filter((t) => t.ok && !onThisWall(t)).length)
+const copyWallName = (i) => props.layout.walls.find((w) => w.index === i)?.name ?? ''
+const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 </script>
 
 <template>
-  <section class="elev dv-panel" :class="{ collapsed }" @pointerdown.stop>
+  <section class="elev dv-panel" :class="{ collapsed, copying }" @pointerdown.stop>
     <header class="bar">
       <span class="title dv-title">Elevation</span>
       <nav class="crumbs">
@@ -616,12 +641,50 @@ const collapsed = ref(false)
             <rect :x="bubble.x - bubble.w / 2" :y="bubble.y - 9" :width="bubble.w" height="18" rx="5" />
             <text :x="bubble.x" :y="bubble.y + 4">{{ bubble.text }}</text>
           </g>
+
+          <!-- ---- copy formatting mode: the copied cell, apply marks (click pastes), the cell just pasted ---- -->
+          <template v-if="copying">
+            <polygon v-if="copySrcRow" class="copy-src" :points="copySrcRow.poly" />
+            <g
+              v-for="t in copyMarks"
+              :key="'cp' + t.panel"
+              class="copy-mark"
+              :class="{ off: !t.ok }"
+              role="button"
+              :aria-disabled="t.ok ? null : 'true'"
+              :aria-label="t.ok ? `Paste ${copyState.source.label} on panel ${t.panel + 1}` : `Panel ${t.panel + 1}: ${t.reason}`"
+              @click.stop="t.ok && copy.paste(t)"
+              @dblclick.stop
+            >
+              <title>{{ t.ok ? `Paste ${copyState.source.label} on panel ${t.panel + 1}` : `Panel ${t.panel + 1}: ${t.reason}` }}</title>
+              <circle :cx="t.row.cx" :cy="t.row.cy" :r="t.ok ? 11 : 8" />
+              <path v-if="t.ok" :transform="`translate(${t.row.cx}, ${t.row.cy})`" :d="CHECK_D" />
+              <path v-else :transform="`translate(${t.row.cx}, ${t.row.cy})`" d="M-3.5,-3.5 L3.5,3.5" />
+            </g>
+            <g v-if="copyLastRow" :key="'done' + copyState.last.id" class="copy-last">
+              <circle :cx="copyLastRow.cx" :cy="copyLastRow.cy" r="11" />
+              <path :transform="`translate(${copyLastRow.cx}, ${copyLastRow.cy})`" :d="CHECK_D" />
+            </g>
+          </template>
         </svg>
         <p v-if="wall && !wall.panels.length" class="empty">{{ wall.error || 'This wall has no panel layout yet.' }}</p>
         <p v-else-if="!wall" class="empty">The house wall has no panels.</p>
       </div>
 
-      <aside class="side">
+      <!-- ---- copy formatting mode: the side panel is the paste panel ---- -->
+      <aside v-if="copying && copyState.source" class="side">
+        <p class="lead copy-lead"><span class="material-icons" aria-hidden="true">content_copy</span>Copying {{ copyState.source.label }}</p>
+        <p class="sub">From the {{ copyWallName(copyState.source.wall) }} wall, panel {{ copyState.source.panel + 1 }}.</p>
+        <p class="hint">
+          Click <span class="material-icons copy-inline" aria-hidden="true">check_circle</span> on a cell to paste it there.
+          {{ copyOkHere }} cell{{ copyOkHere === 1 ? '' : 's' }} on this wall<template v-if="copyOkElsewhere">, {{ copyOkElsewhere }} on other walls (3D view)</template>.
+        </p>
+        <p v-if="copyState.applied.length" class="sub">{{ copyState.applied.length }} applied · each paste is one undo step</p>
+        <p v-if="copyState.message" :class="copyState.message.kind === 'error' ? 'error' : 'notice'">{{ copyState.message.text }}</p>
+        <button class="act dv-act" @click="copy.stop()">Done applying</button>
+        <p class="foot"><span class="key">Esc</span> also ends copy mode. Only the main row's type is copied; knee, transom and header rows have no documented fill.</p>
+      </aside>
+      <aside v-else class="side">
         <p v-if="lvl === 'wall' && !wall?.panels.length" class="hint">Fix this wall's width, panel count or panel types first; panels and rows need a valid layout.</p>
         <template v-else-if="lvl === 'wall'">
           <div class="stats">
@@ -757,6 +820,11 @@ const collapsed = ref(false)
           </template>
           <p class="sub">Each change applies to every selected panel, or to none if one of them cannot take it.</p>
         </template>
+
+        <!-- copy formatting: copy this cell's type to paste it on other cells (same condition as the 3D Copy button) -->
+        <button v-if="copySrc" class="act dv-act copy-act" :title="`Copy ${copySrc.label} and paste it on other cells`" @click="copy.start(copySrc)">
+          <span class="material-icons" aria-hidden="true">content_copy</span>Copy formatting
+        </button>
 
         <!-- sizes of the selected panel(s) / row(s) (per-panel overrides, flagged as non-standard) -->
         <div v-if="sp && (lvl === 'panel' || singleRow)" class="sizes">
@@ -1424,6 +1492,86 @@ const collapsed = ref(false)
 }
 .act {
   margin: 6px 0 2px;
+}
+
+/* ---- copy formatting mode: normal handles off, apply marks on ---- */
+.elev.copying svg {
+  pointer-events: none;
+}
+.elev.copying .tab,
+.elev.copying .grip,
+.elev.copying .wbadge,
+.elev.copying .bubble {
+  display: none;
+}
+.elev.copying .panel.dim {
+  opacity: 1;
+}
+.copy-src {
+  fill: none;
+  stroke: var(--acc-ink);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+  pointer-events: none;
+}
+.copy-mark {
+  pointer-events: all;
+  cursor: pointer;
+}
+.copy-mark circle {
+  fill: #2e7d32;
+  stroke: #fff;
+  stroke-width: 2;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+.copy-mark:hover circle {
+  fill: #1b5e20;
+}
+.copy-mark path,
+.copy-last path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.copy-mark.off {
+  cursor: not-allowed;
+}
+.copy-mark.off circle {
+  fill: rgba(110, 110, 110, 0.6);
+  stroke-width: 1;
+  filter: none;
+}
+.copy-last {
+  pointer-events: none;
+  animation: copy-fade 1.6s ease-out forwards;
+}
+.copy-last circle {
+  fill: #2e7d32;
+}
+@keyframes copy-fade {
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.copy-lead,
+.copy-act {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.copy-lead .material-icons,
+.copy-act .material-icons {
+  font-size: 16px;
+}
+.copy-inline {
+  font-size: 14px;
+  vertical-align: -3px;
+  color: #2e7d32;
 }
 
 /* phone: stack the drawing above the side controls */

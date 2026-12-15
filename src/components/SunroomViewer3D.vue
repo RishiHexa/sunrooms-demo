@@ -45,6 +45,8 @@ import {
   up as drillUp,
 } from '../sunroom/drill.js'
 import { ModelBatches, STATE, disposeMerged, highlightMaterial, mergeStatic } from '../sunroom/renderBatch.js'
+import { copySourceOf } from '../sunroom/copyFormat.js'
+import { useCopyFormat } from '../sunroom/useCopyFormat.js'
 import { useIsPhone } from '../useMedia.js'
 import { ALL_LAYERS_ON, LAYERS, PEEL_MAX, layerOf, peel, peelLevel, solo } from '../sunroom/layers.js'
 
@@ -621,6 +623,7 @@ function onPointerUp(e) {
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y)
   down = null
   if (moved > CLICK_SLOP_PX) return // orbit drag, not a click
+  if (copy.state.active) return // copy formatting mode: only its apply buttons act
   if (e.shiftKey) {
     const mesh = pickComponent(e)
     if (mesh) isolate(componentKey(mesh), { frame: true })
@@ -631,7 +634,7 @@ function onPointerUp(e) {
 }
 // Double-click drills down: wall -> panel -> row (see sunroom/drill.js)
 function onDoubleClick(e) {
-  if (e.shiftKey || isolated.value) return
+  if (e.shiftKey || isolated.value || copy.state.active) return
   applyDrill(drillDoubleClick(selection.value, drillHitAt(e)))
 }
 // ---------------------------------------------------------------------------
@@ -650,6 +653,7 @@ function setHover(key) {
 }
 function updateHover() {
   if (!renderer || !lastPointer) return
+  if (copy.state.active) return clearHoverForCopy() // copy formatting mode: no hover tints / tabs / grips
   const mesh = shiftDown ? pickComponent(lastPointer) : null
   setHover(mesh ? componentKey(mesh) : null)
   setHoverCell(shiftDown || isolated.value ? null : hoverCellAt(lastPointer))
@@ -1001,7 +1005,138 @@ watch(rz.readout, (r) => {
   }
   updateGrips()
 })
+// ---------------------------------------------------------------------------
+// ---- copy formatting mode (sunroom/copyFormat.js + useCopyFormat.js; UI only) ----
+// Normal mode: a "Copy" button at the centre of the selected cell when the selection is copyable
+// (one main cell, or one panel = its main cell). Copy mode: the normal selection is off (clicks,
+// double-clicks, hover tints, selection tabs, resize grips) and every cell the copied type can go
+// on, on every wall, gets an apply button at its centre; a click pastes it (one undo step).
+// Cells that cannot take it get a faded button whose tooltip says why. The copied cell shows a
+// "Copied" badge, a pasted cell a brief "Applied" check. Done (top bar) or Esc ends the mode.
+// Positions are cell centres from the layout openings and panelRows, like the tabs; nothing is
+// read from the 3D geometry.
+// ---------------------------------------------------------------------------
+const copy = useCopyFormat()
+const copyState = copy.state
+const copyOk = computed(() => copy.targets.value.filter((t) => t.ok).length)
+/** What the selection would copy, or null (sunroom/copyFormat.js). */
+const copySrc = computed(() => (copyState.active ? null : copySourceOf(selection.value, plan.value, props.layout, props.layout.spec)))
+let copyMarks = null // THREE.Group: one child group of CSS2D buttons per wall (travels with its wall)
+const copyOffset = new THREE.Vector3()
+
+function clearHoverForCopy() {
+  setHover(null)
+  setHoverCell(null)
+  if (tabPreview) setTabPreview(null)
+  if (renderer) renderer.domElement.style.cursor = ''
+}
+/** Wall-local centre (s, z) of cell { panel k, role } of laid-out wall lw (panelRows), or null. */
+function cellCentre(lw, k, role) {
+  const p = lw?.panels[k]
+  const row = p && panelRows(lw, p, props.layout.spec).rows.find((r) => r.role === role)
+  return row ? { s: (p.s0 + p.s1) / 2, z: (row.z0 + (row.top0 + row.top1) / 2) / 2 } : null
+}
+function copyButton(kind, icon, text, title) {
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = `copy3d ${kind}`
+  el.title = title
+  el.setAttribute('aria-label', title)
+  el.innerHTML = `<span class="material-icons" aria-hidden="true">${icon}</span>`
+  if (text) {
+    const t = document.createElement('span')
+    t.textContent = text
+    el.appendChild(t)
+  }
+  el.addEventListener('pointerdown', (e) => e.stopPropagation())
+  el.addEventListener('dblclick', (e) => e.stopPropagation())
+  return el
+}
+function disposeCopyMarks() {
+  if (copyMarks) {
+    scene.remove(copyMarks)
+    copyMarks.traverse((o) => o.isCSS2DObject && o.element.remove())
+  }
+  copyMarks = null
+}
+/** Rebuild the copy buttons / apply marks (selection, layout or mode changed). */
+function syncCopyMarks() {
+  if (!scene) return
+  disposeCopyMarks()
+  const root = new THREE.Group()
+  root.name = 'copy-format'
+  const byWall = new Map()
+  const wallName = (i) => props.layout.walls.find((w) => w.index === i)?.name ?? ''
+  const add = (cell, el, onClick) => {
+    const lw = props.layout.walls.find((w) => w.index === cell.wall)
+    const c = cellCentre(lw, cell.panel, cell.role)
+    if (!c) return
+    if (!byWall.has(cell.wall)) {
+      const g = new THREE.Group()
+      g.userData.wallIndex = cell.wall
+      byWall.set(cell.wall, g)
+      root.add(g)
+    }
+    if (onClick) {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation()
+        onClick()
+      })
+    }
+    const o = new CSS2DObject(el)
+    outsidePoint(lw, c.s, c.z, o.position)
+    byWall.get(cell.wall).add(o)
+  }
+  const src = copyState.source
+  if (!copyState.active) {
+    const s = copySrc.value
+    if (s) add(s, copyButton('start', 'content_copy', 'Copy', `Copy this cell's formatting (${s.label}) and paste it on other cells`), () => copy.start(s))
+  } else if (src) {
+    add(src, copyButton('src', 'content_copy', 'Copied', `${src.label} copied from here`))
+    for (const t of copy.targets.value) {
+      const where = `${wallName(t.wall)} wall, panel ${t.panel + 1}`
+      const el = copyButton(t.ok ? 'apply' : 'apply off', t.ok ? 'check' : 'block', '', t.ok ? `Paste ${src.label} here (${where})` : `${where}: ${t.reason}`)
+      if (!t.ok) el.setAttribute('aria-disabled', 'true')
+      add(t, el, t.ok ? () => copy.paste(t) : null)
+    }
+    if (copyState.last) add(copyState.last, copyButton('done', 'check_circle', 'Applied', 'Pasted'))
+  }
+  scene.add(root)
+  copyMarks = root
+  updateOverlays()
+}
+/** Called from updateOverlays: hide the normal tabs / grips in copy mode; marks follow their walls. */
+function updateCopyOverlay() {
+  if (copyState.active) {
+    if (tabs) tabs.visible = false
+    if (grips) grips.visible = false
+  }
+  if (!copyMarks) return
+  copyMarks.visible = !isolated.value && !!layers.value.walls
+  if (model) for (const g of copyMarks.children) g.position.copy(wallExplodeOffset(model, g.userData.wallIndex, explodeT, copyOffset))
+}
+watch(
+  () => copyState.active,
+  (on) => {
+    if (on) clearHoverForCopy()
+    else if (lastPointer) updateHover()
+  },
+)
+watch([() => props.layout, copySrc, () => copyState.active, () => copyState.last, copy.targets], syncCopyMarks)
+// the mode belongs to this view: leaving the 3D view or unmounting ends it
+watch(
+  () => props.active,
+  (a) => {
+    if (!a && copyState.active) copy.stop()
+  },
+)
+onBeforeUnmount(() => {
+  if (copyState.active) copy.stop()
+  if (scene) disposeCopyMarks()
+})
+
 function onKeyDown(e) {
+  if (e.key === 'Escape' && props.active && copy.state.active) return copy.stop() // ends copy formatting mode, nothing else
   if (e.key === 'Escape' && props.active) {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')
     if (isolated.value) exitIsolation()
@@ -1603,6 +1738,7 @@ function updateOverlays() {
     grips.visible = !isolated.value && !!layers.value.walls
     if (model) grips.position.copy(wallExplodeOffset(model, gripWall, explodeT, gripOffset))
   }
+  updateCopyOverlay()
 }
 
 // ---------------------------------------------------------------------------
@@ -2176,6 +2312,25 @@ defineExpose({ fit })
       <span>{{ resizeMsg }}</span>
       <button type="button" aria-label="Dismiss" @click="sayResize('')"><span class="material-icons" aria-hidden="true">close</span></button>
     </div>
+    <!-- ---- copy formatting mode: what is held, the last paste's result, Done ---- -->
+    <div v-if="copyState.active && copyState.source" class="copy-bar" role="status">
+      <div class="copy-row">
+        <span class="material-icons copy-ico" aria-hidden="true">content_copy</span>
+        <span class="copy-what">
+          Copying <b>{{ copyState.source.label }}</b> —
+          <template v-if="copyOk">click <span class="material-icons copy-check" aria-hidden="true">check</span> on cells to paste</template>
+          <template v-else>no other cell can take it</template>
+        </span>
+        <span v-if="copyState.applied.length" class="copy-n">{{ copyState.applied.length }} applied</span>
+        <button class="copy-done" type="button" title="Back to normal mode (Esc)" @click="copy.stop()">
+          Done applying
+          <kbd>Esc</kbd>
+        </button>
+      </div>
+      <p v-if="copyState.message" class="copy-msg" :class="copyState.message.kind" :role="copyState.message.kind === 'error' ? 'alert' : null">
+        {{ copyState.message.text }}
+      </p>
+    </div>
     <WallElevation
       v-if="showElevation && !isolated && !showParts && !(isPhone && dimsOpen)"
       class="elev-dock"
@@ -2725,6 +2880,151 @@ kbd {
   font: 12px/1.4 Roboto, 'Segoe UI', system-ui, sans-serif;
   color: var(--text-muted);
   pointer-events: none;
+}
+
+/* ---- copy formatting mode: Copy button, apply marks, top bar ---- */
+.viewer :deep(.copy3d) {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(34, 34, 34, 0.92);
+  color: #fff;
+  font: 600 12px/1 var(--font);
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.viewer :deep(.copy3d .material-icons) {
+  font-size: 16px;
+}
+.viewer :deep(.copy3d.start:hover) {
+  background: #000;
+}
+.viewer :deep(.copy3d.apply) {
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #2e7d32;
+}
+.viewer :deep(.copy3d.apply:hover) {
+  background: #1b5e20;
+  box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.35), 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.viewer :deep(.copy3d.apply.off) {
+  width: 22px;
+  height: 22px;
+  border-width: 1px;
+  background: rgba(110, 110, 110, 0.6);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.viewer :deep(.copy3d.apply.off .material-icons) {
+  font-size: 13px;
+}
+.viewer :deep(.copy3d.src) {
+  background: var(--acc-fill);
+  cursor: default;
+}
+.viewer :deep(.copy3d.done) {
+  background: #2e7d32;
+  pointer-events: none;
+}
+.copy-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  max-width: min(640px, calc(100% - 160px));
+  padding: 3px 4px 3px 12px;
+  border-radius: 8px;
+  background: var(--canvas-btn);
+  color: #fff;
+  font: 13px/1.3 var(--font);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+.copy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.copy-ico {
+  font-size: 18px;
+  color: #ffd770;
+}
+.copy-what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.copy-check {
+  font-size: 16px;
+  vertical-align: -3px;
+  color: #7ee08a;
+}
+.copy-n {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+}
+.copy-done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-left: 4px;
+  padding: 0 8px 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.copy-done:hover {
+  filter: brightness(1.1);
+}
+.copy-msg {
+  margin: 2px 0 4px;
+  font-size: 12px;
+  white-space: normal;
+}
+.copy-msg.error {
+  color: #ffb4a8;
+}
+.copy-msg.notice {
+  color: #b9f0c0;
+}
+.copy-done kbd {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+@media (max-width: 768px) {
+  .copy-bar {
+    top: 52px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    max-width: none;
+  }
+  .copy-row {
+    white-space: normal;
+    flex-wrap: wrap;
+  }
+  .copy-done kbd {
+    display: none;
+  }
 }
 
 /* ---- phone: full-width docks; one bottom dock at a time (see showDims / toggleParts) ---- */

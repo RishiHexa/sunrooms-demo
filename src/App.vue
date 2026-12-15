@@ -3,6 +3,7 @@ import { ref, watch, onBeforeUnmount } from 'vue'
 import FloorPlanEditor from './components/FloorPlanEditor.vue'
 import SunroomViewer3D from './components/SunroomViewer3D.vue'
 import BuildSummary from './components/BuildSummary.vue'
+import CopyCursorChip from './components/CopyCursorChip.vue'
 import { useFloorPlan } from './floorplan/useFloorPlan.js'
 import { useSunroom } from './sunroom/useSunroom.js'
 import { setPanelCount } from './floorplan/geometry.js'
@@ -161,6 +162,8 @@ function onCount(wallIndex, count) {
         </div>
       </div>
     </main>
+    <!-- copy-formatting mode: the copied cell follows the mouse (display only) -->
+    <CopyCursorChip />
   </div>
 </template>
 
