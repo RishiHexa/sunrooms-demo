@@ -9,14 +9,16 @@ import {
   choosePanelProducts,
   choosePanelSize,
   choosePanelSizes,
+  chooseAcrossWalls,
   typeAvailability,
+  typeAvailabilityAcrossWalls,
   typeAvailabilityMany,
 } from '../sunroom/panelOptions.js'
 import LengthField from './LengthField.vue'
 import { formatMm } from '../floorplan/units.js'
 import { panelOption, panelTopAt } from '../sunroom/layout.js'
 import { MAIN_ROLES, ROW_LABELS, mainRoleOf, mergeRows, panelRows, rowBands, setRowType, splitRow } from '../sunroom/rows.js'
-import { click, doubleClick, isCellSelected, level, makeSelection, rolesOf, selectColumn, selectRow, selectedPanels } from '../sunroom/drill.js'
+import { click, doubleClick, isCellSelected, isMultiWall, level, makeSelection, rolesOf, selectColumn, selectRow, selectedPanels, wallParts } from '../sunroom/drill.js'
 import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
 
 /**
@@ -35,11 +37,18 @@ import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrip
  * (the two panels' widths change together and lock); the grip on a knee / transom rail moves the
  * rail. They set the same per-panel size overrides as the fields in the side panel, through the
  * same validation, with a live preview while dragging (one undo step per drag, Esc cancels).
+ *
+ * Several walls (selection.others, from Ctrl + click in the 3D view): the primary wall is drawn and
+ * a line names the other walls' panels / rows. The panel type and the width / rail fields apply to
+ * every selected wall through chooseAcrossWalls (each wall through its own per-wall function, all
+ * or nothing, no wall's panel count may change). Wall-specific actions (merge / split rows and
+ * the transom alignment of a split, lock at the current width, the resize grips, the slider) are
+ * off until the selection is on one wall again.
  */
 const props = defineProps({
   layout: { type: Object, required: true },
   unit: { type: String, default: 'in' },
-  selection: { type: Object, required: true }, // { wall, panels, cells } (sunroom/drill.js)
+  selection: { type: Object, required: true }, // { wall, panels, cells, others } (sunroom/drill.js)
   slidable: { type: Array, default: () => [] }, // `${wall}:${panel}` of sliders the 3D view can open
   slideGoals: { type: Object, default: () => ({}) }, // key -> open
 })
@@ -158,11 +167,36 @@ const selKs = computed(() => selectedPanels(props.selection))
 const colOn = (k) => lvl.value === 'panel' && props.selection.panels.includes(k)
 const rowOn = (band) => lvl.value === 'row' && band.cells.every((c) => isSel(c.panel, c.role))
 
+// ---- several walls (selection.others) ---------------------------------------------------------
+const multiWall = computed(() => isMultiWall(props.selection))
+const others = computed(() => props.selection.others ?? [])
+const layoutWall = (i) => props.layout.walls.find((w) => w.index === i) ?? null
+const wallName = (i) => layoutWall(i)?.name ?? `${i + 1}`
+/** "+ 3 panels on Left, Right walls" (what is selected besides the drawn wall). */
+const othersSummary = computed(() => {
+  const os = others.value
+  if (!os.length) return ''
+  const names = os.map((o) => wallName(o.wall))
+  const walls = `${names.join(', ')} wall${names.length > 1 ? 's' : ''}`
+  if (lvl.value === 'wall') return `+ ${walls}`
+  const rows = lvl.value === 'row'
+  const n = os.reduce((a, o) => a + (rows ? o.cells.length : o.panels.length), 0)
+  return `+ ${n} ${rows ? 'row' : 'panel'}${n === 1 ? '' : 's'} on ${walls}`
+})
+/** Keep only the drawn wall's part of the selection. */
+const dropOthers = () => emit('select', makeSelection(props.selection.wall, props.selection.panels, props.selection.cells))
+/** Every wall's part brought up to level lv ('wall' | 'panel'), for the breadcrumbs. */
+function allAt(lv) {
+  const keep = (p) => (lv === 'panel' ? selectedPanels(p) : [])
+  return makeSelection(props.selection.wall, keep(props.selection), [], others.value.map((o) => ({ wall: o.wall, panels: keep(o) })))
+}
+const ONE_WALL = (what) => `Select ${what} on one wall to use this (several walls are selected).`
+
 // ---- the selected panel(s) / rows ---------------------------------------------------------------
 const selPanels = computed(() => selKs.value.map((k) => panels.value[k]).filter(Boolean))
-const multi = computed(() => selPanels.value.length > 1)
-/** The one selected panel; null when none or several are selected. */
-const selPanel = computed(() => (selPanels.value.length === 1 ? selPanels.value[0] : null))
+const multi = computed(() => selPanels.value.length > 1 || multiWall.value)
+/** The one selected panel; null when none or several (also on several walls) are selected. */
+const selPanel = computed(() => (!multiWall.value && selPanels.value.length === 1 ? selPanels.value[0] : null))
 const option = computed(() => (selPanel.value ? panelOption(planWall.value, selPanel.value.k, spec.value) : null))
 const selRoles = computed(() => (selPanel.value ? rolesOf(props.selection, selPanel.value.k) : []))
 const selRows = computed(() => (selPanel.value ? selPanel.value.rows.filter((r) => selRoles.value.includes(r.role)) : []))
@@ -222,21 +256,43 @@ function doType(type) {
 }
 
 // ---- several panels: rows grouped by panel, all-or-nothing edits ------------------------------
-/** [{ pp, option, rows }] per selected panel (rows = its selected rows, bottom -> top). */
-const groups = computed(() =>
-  selPanels.value.map((pp) => ({
-    pp,
-    option: panelOption(planWall.value, pp.k, spec.value),
-    rows: pp.rows.filter((r) => isSel(pp.k, r.role)),
-  })),
-)
-const pList = (ks) => ks.map((k) => `P${k + 1}`).join(', ')
-/** "Main: P1, P2 · Knee: P3" */
-const cellSummary = computed(() => {
-  const byRole = new Map()
-  for (const c of props.selection.cells) byRole.set(c.role, [...(byRole.get(c.role) ?? []), c.panel])
-  return [...byRole].map(([role, ks]) => `${ROW_LABELS[role] ?? role}: ${pList(ks)}`).join(' · ')
+/**
+ * [{ wall, pp, option, rows }] per selected panel (rows = its selected rows, bottom -> top), on every
+ * selected wall in wall order. pp is the drawn panel on the drawn wall; on another wall it is
+ * { k, p, rows } from that wall's layout (layout values only, nothing measured).
+ */
+const groups = computed(() => {
+  const out = []
+  for (const part of wallParts(props.selection)) {
+    const mine = part.wall === props.selection.wall
+    const lw = layoutWall(part.wall)
+    const pw = plan.value.walls[part.wall]
+    if (!lw || !pw) continue
+    for (const k of selectedPanels(part)) {
+      const pp = mine ? panels.value[k] : lw.panels[k] ? { k, p: lw.panels[k], rows: panelRows(lw, lw.panels[k], spec.value).rows } : null
+      if (!pp) continue
+      out.push({ wall: part.wall, pp, option: panelOption(pw, k, spec.value), rows: pp.rows.filter((r) => isCellSelected(part, k, r.role)) })
+    }
+  }
+  return out
 })
+const pList = (ks) => ks.map((k) => `P${k + 1}`).join(', ')
+/** Selected panels per wall: "Front: P1, P2 · Left: P3" (several walls) or "P1, P2". */
+const panelsList = computed(() =>
+  multiWall.value ? wallParts(props.selection).map((p) => `${wallName(p.wall)}: ${pList(selectedPanels(p))}`).join(' · ') : pList(selKs.value),
+)
+const rowsByRole = (cells) => {
+  const byRole = new Map()
+  for (const c of cells) byRole.set(c.role, [...(byRole.get(c.role) ?? []), c.panel])
+  return [...byRole].map(([role, ks]) => `${ROW_LABELS[role] ?? role}: ${pList(ks)}`).join(' · ')
+}
+/** "Main: P1, P2 · Knee: P3" (several walls: "Front: Main: P1 · Left: Main: P2") */
+const cellSummary = computed(() =>
+  multiWall.value
+    ? wallParts(props.selection).map((p) => `${wallName(p.wall)}: ${rowsByRole(p.cells)}`).join(' · ')
+    : rowsByRole(props.selection.cells),
+)
+const cellCount = computed(() => wallParts(props.selection).reduce((a, p) => a + p.cells.length, 0))
 /** "Fixed ×2 · Slider ×1" */
 const typeSummary = computed(() => {
   const n = new Map()
@@ -250,15 +306,18 @@ const typeSummary = computed(() => {
 const multiMain = computed(() => multi.value && lvl.value === 'row' && groups.value.every((g) => g.rows.length === 1 && MAIN_ROLES.includes(g.rows[0].role)))
 /** Several panels with a type picker: panel level, or their main rows. */
 const multiTypes = computed(() => multiMain.value || (multi.value && lvl.value === 'panel'))
-const multiAvailability = computed(() =>
-  multiTypes.value ? typeAvailabilityMany(plan.value, props.selection.wall, selKs.value, spec.value) : {},
-)
+const multiAvailability = computed(() => {
+  if (!multiTypes.value) return {}
+  if (multiWall.value) return typeAvailabilityAcrossWalls(plan.value, wallParts(props.selection).map((p) => ({ wall: p.wall, ks: selectedPanels(p) })), spec.value)
+  return typeAvailabilityMany(plan.value, props.selection.wall, selKs.value, spec.value)
+})
 const multiType = computed(() => {
   const ts = new Set(groups.value.map((g) => g.option.type))
   return ts.size === 1 ? [...ts][0] : null
 })
 /** Merge on several panels: two or more rows on every one of them, each a documented merge. */
 const multiMerge = computed(() => {
+  if (multiWall.value) return null // one wall only (see multiWallRowTools)
   if (!multi.value || lvl.value !== 'row' || !groups.value.some((g) => g.rows.length >= 2)) return null
   if (groups.value.some((g) => g.rows.length < 2)) return { ok: false, error: 'To merge rows on several panels, select two or more rows on each of them.' }
   const edits = []
@@ -271,6 +330,7 @@ const multiMerge = computed(() => {
 })
 /** Split (add transom) on several main rows; panels that already have a transom are left as they are. */
 const multiSplit = computed(() => {
+  if (multiWall.value) return null // one wall only: a split also lines the transoms up across the wall (see multiWallRowTools)
   if (!multi.value || lvl.value !== 'row' || !groups.value.every((g) => g.rows.length === 1 && g.rows[0].role === 'main')) return null
   const edits = []
   const skipped = []
@@ -285,12 +345,24 @@ const multiSplit = computed(() => {
   }
   return edits.length ? { ok: true, edits, skipped } : null
 })
+/** Several walls at row level: merge / split are per wall, so they are shown disabled with the reason. */
+const multiWallRowTools = computed(() => {
+  if (!multiWall.value || lvl.value !== 'row') return null
+  return {
+    merge: groups.value.some((g) => g.rows.length >= 2),
+    split: groups.value.every((g) => g.rows.length === 1 && g.rows[0].role === 'main'),
+  }
+})
 
 /**
  * @param nextCells rows to select afterwards; null = keep the panels selected (panel level)
  * @param choose choosePanelOptions (merge / split) or choosePanelProducts (types chosen: widths lock)
  */
 function applyMany(res, nextCells, choose = choosePanelOptions, align = false) {
+  if (multiWall.value) {
+    actionError.value = ONE_WALL('panels') // safeguard: the per-wall edits below would only touch the drawn wall
+    return
+  }
   if (!res.ok) {
     actionError.value = res.error
     return
@@ -307,8 +379,45 @@ function applyMany(res, nextCells, choose = choosePanelOptions, align = false) {
   if (al.plan !== plan.value) commit(al.plan)
   emit('select', nextCells ? makeSelection(props.selection.wall, [], nextCells) : makeSelection(props.selection.wall, selKs.value))
 }
+/**
+ * Several walls: one chooseAcrossWalls change (every wall through its own per-wall function, all or
+ * nothing, counts kept), then the same parts selected again.
+ * @param steps one per selected wall, in wall order (see chooseAcrossWalls)
+ * @param next selection afterwards; null = keep it
+ */
+function applyAcross(steps, next = null) {
+  const out = chooseAcrossWalls(plan.value, steps, spec.value)
+  if (!out.ok) {
+    actionError.value = out.error
+    return
+  }
+  actionError.value = ''
+  notice.value = out.notice && out.plan !== plan.value ? { text: out.notice, plan: out.plan, wall: props.selection.wall } : null
+  if (out.plan !== plan.value) commit(out.plan)
+  if (next) emit('select', next)
+}
+/** groups of one wall, in wall order: [[wall, groups]] */
+const groupsByWall = () => {
+  const m = new Map()
+  for (const g of groups.value) m.set(g.wall, [...(m.get(g.wall) ?? []), g])
+  return [...m]
+}
 /** Each panel gets the same edit as on its main row (setRowType); their widths lock (choosePanelProducts). */
 function doTypeMany(type) {
+  if (multiWall.value) {
+    const steps = groupsByWall().map(([wall, gs]) => ({
+      wall,
+      kind: 'products',
+      edits: gs.map((g) => ({ k: g.pp.k, option: setRowType(g.option, mainRoleOf(g.option.type), type).option })),
+    }))
+    let next = null
+    if (lvl.value === 'row') {
+      const cellsOf = (w) => groups.value.filter((g) => g.wall === w).map((g) => ({ panel: g.pp.k, role: mainRoleOf(type) }))
+      next = makeSelection(props.selection.wall, [], cellsOf(props.selection.wall), others.value.map((o) => ({ wall: o.wall, cells: cellsOf(o.wall) })))
+    }
+    applyAcross(steps, next)
+    return
+  }
   const edits = groups.value.map((g) => ({ k: g.pp.k, option: setRowType(g.option, mainRoleOf(g.option.type), type).option }))
   const next = lvl.value === 'panel' ? null : groups.value.map((g) => ({ panel: g.pp.k, role: mainRoleOf(type) }))
   applyMany({ ok: true, edits }, next, choosePanelProducts)
@@ -318,9 +427,12 @@ const doSplitMany = () => applyMany(multiSplit.value, groups.value.map((g) => ({
 
 const crumbs = computed(() => {
   const w = props.selection.wall
-  const out = [{ label: wall.value ? `${wall.value.name} wall` : 'Wall', to: makeSelection(w) }]
+  // several walls: the crumbs are the drawn wall's; going up keeps the other walls (every wall goes up)
+  const mw = multiWall.value
+  const out = [{ label: wall.value ? `${wall.value.name} wall` : 'Wall', to: mw ? allAt('wall') : makeSelection(w) }]
   if (selPanel.value) out.push({ label: `Panel ${selPanel.value.k + 1}`, to: makeSelection(w, [selPanel.value.k]) })
-  else if (multi.value) out.push({ label: `${selPanels.value.length} panels`, to: makeSelection(w, selKs.value) })
+  else if (mw && selPanels.value.length === 1) out.push({ label: `Panel ${selPanels.value[0].k + 1}`, to: allAt('panel') })
+  else if (multi.value && selPanels.value.length) out.push({ label: `${selPanels.value.length} panels`, to: mw ? allAt('panel') : makeSelection(w, selKs.value) })
   const n = props.selection.cells.length
   if (n) out.push({ label: n === 1 ? `${ROW_LABELS[props.selection.cells[0].role]} row` : `${n} rows`, to: null })
   return out
@@ -330,6 +442,10 @@ const crumbs = computed(() => {
 // Stored as per-panel overrides (plan.walls[i].sizes) through choosePanelSize(s), which refuse a
 // change that would break the wall. Not supplier standards: the layout flags every override.
 function setSize(patch) {
+  if (multiWall.value) {
+    // every selected wall, all or nothing (choosePanelSizes per wall)
+    return applyAcross(wallParts(props.selection).map((p) => ({ wall: p.wall, kind: 'sizes', ks: selectedPanels(p), patch })))
+  }
   const out = choosePanelSizes(plan.value, props.selection.wall, selKs.value, patch, spec.value)
   if (!out.ok) {
     actionError.value = out.error
@@ -340,8 +456,8 @@ function setSize(patch) {
   if (out.plan !== plan.value) commit(out.plan)
 }
 const sp = computed(() => selPanel.value?.p ?? null)
-/** Layout panels of the selection (one or several). */
-const sps = computed(() => selPanels.value.map((pp) => pp.p))
+/** Layout panels of the selection (one or several, on every selected wall). */
+const sps = computed(() => groups.value.map((g) => g.pp.p))
 /** Lock at the current width: for an unlocked panel that is the shared size X itself. */
 const lockNow = () => setSize({ width: wall.value.panelSize ?? sp.value.width })
 /** The value every selected panel shares, or null when they differ (shown as an empty field). */
@@ -400,7 +516,8 @@ function toggleWidthLock(pp) {
 
 // ---- resize handles (shared with the 3D view: sunroom/useResizeGrips.js) ----------------------------
 const rz = useResizeGrips({
-  wall: () => wall.value,
+  // no grips while several walls are selected: a drag resizes one wall only (see the 3D view)
+  wall: () => (multiWall.value ? null : wall.value),
   spec: () => spec.value,
   unit: () => props.unit,
   selected: () => selKs.value,
@@ -418,7 +535,7 @@ const ARROW_D = 'M0,-7 V7 M-4,-3 L0,-7 L4,-3 M-4,3 L0,7 L4,3'
 const jointGrips = computed(() => {
   const w = wall.value
   const v = view.value
-  if (!w || !v) return []
+  if (!w || !v || multiWall.value) return []
   const out = []
   for (let k = 0; k < panels.value.length - 1; k++) {
     const a = panels.value[k]
@@ -431,7 +548,7 @@ const jointGrips = computed(() => {
 })
 /** Grip on every knee / transom rail that is drawn, at the middle of its panel. */
 const railGrips = computed(() =>
-  panels.value.flatMap((pp) => pp.rails.filter((r) => r.name in RAIL_FIELD).map((r) => ({ k: pp.k, name: r.name, x: pp.cx, y: r.y + Math.max(r.h, 1.5) / 2, w: Math.min(32, pp.x1 - pp.x0) }))),
+  multiWall.value ? [] : panels.value.flatMap((pp) => pp.rails.filter((r) => r.name in RAIL_FIELD).map((r) => ({ k: pp.k, name: r.name, x: pp.cx, y: r.y + Math.max(r.h, 1.5) / 2, w: Math.min(32, pp.x1 - pp.x0) }))),
 )
 
 /** How far the pointer has moved since pointerdown, in wall inches (screen y grows downward). */
@@ -622,6 +739,12 @@ const collapsed = ref(false)
       </div>
 
       <aside class="side">
+        <!-- several walls (Ctrl + click in the 3D view): the drawn wall is the primary one -->
+        <div v-if="multiWall" class="others">
+          <span class="material-icons" aria-hidden="true">library_add</span>
+          <span class="others-text">{{ othersSummary }}</span>
+          <button class="mini dv-act sm" :title="`Keep only the ${wall ? wall.name + ' wall' : 'drawn wall'} selected`" @click="dropOthers">Only this wall</button>
+        </div>
         <p v-if="lvl === 'wall' && !wall?.panels.length" class="hint">Fix this wall's width, panel count or panel types first; panels and rows need a valid layout.</p>
         <template v-else-if="lvl === 'wall'">
           <div class="stats">
@@ -637,7 +760,9 @@ const collapsed = ref(false)
           <ul class="tips">
             <li>
               <span class="material-icons" aria-hidden="true">touch_app</span>
-              <span><b>Double-click</b> a panel to select it. <span class="key">Ctrl</span> + click to select several.</span>
+              <span>
+                <b>Double-click</b> a panel to select it. <span class="key">Ctrl</span> + click to select several; in the 3D view also on other walls.
+              </span>
             </li>
             <li>
               <span class="material-icons" aria-hidden="true">drag_indicator</span>
@@ -676,9 +801,9 @@ const collapsed = ref(false)
           <p class="hint">Double-click a row to select it. Ctrl + click other panels to add them.</p>
         </template>
 
-        <!-- several panels -->
+        <!-- several panels (on one wall or on several walls) -->
         <template v-else-if="lvl === 'panel' && multi">
-          <p class="lead">{{ selPanels.length }} panels · {{ pList(selKs) }}</p>
+          <p class="lead">{{ groups.length }} panels · {{ panelsList }}</p>
           <div class="types dv-choice">
             <button
               v-for="t in spec.panelTypes"
@@ -692,7 +817,10 @@ const collapsed = ref(false)
             </button>
           </div>
           <p class="sub">{{ multiType ? '' : 'Mixed types: ' }}{{ typeSummary }}</p>
-          <p class="hint">Type and size changes apply to every selected panel, or to none if one of them cannot take it.</p>
+          <p v-if="multiWall" class="hint">
+            Type and size changes apply to every selected panel on every selected wall, or to none if one of them cannot take it. Panel counts are kept.
+          </p>
+          <p v-else class="hint">Type and size changes apply to every selected panel, or to none if one of them cannot take it.</p>
         </template>
 
         <template v-else-if="lvl === 'row' && selPanel">
@@ -726,7 +854,7 @@ const collapsed = ref(false)
 
         <!-- rows on several panels -->
         <template v-else-if="lvl === 'row' && multi">
-          <p class="lead">{{ selection.cells.length }} rows · {{ selPanels.length }} panels</p>
+          <p class="lead">{{ cellCount }} rows · {{ groups.length }} panels</p>
           <p class="sub">{{ cellSummary }}</p>
           <template v-if="multiMain">
             <div class="types dv-choice">
@@ -754,6 +882,12 @@ const collapsed = ref(false)
           <template v-if="multiMerge">
             <button class="act dv-act" :disabled="!multiMerge.ok" @click="doMergeMany">Merge rows on {{ selPanels.length }} panels</button>
             <p v-if="!multiMerge.ok" class="why">{{ multiMerge.error }}</p>
+          </template>
+          <!-- several walls: merge / split (and the transom alignment of a split) are per wall -->
+          <template v-if="multiWallRowTools">
+            <button v-if="multiWallRowTools.split" class="act dv-act" disabled :title="ONE_WALL('main rows')">Split: add transom</button>
+            <button v-if="multiWallRowTools.merge" class="act dv-act" disabled :title="ONE_WALL('rows')">Merge rows</button>
+            <p v-if="multiWallRowTools.split || multiWallRowTools.merge" class="why">Select rows on one wall to merge or split them.</p>
           </template>
           <p class="sub">Each change applies to every selected panel, or to none if one of them cannot take it.</p>
         </template>
@@ -809,8 +943,8 @@ const collapsed = ref(false)
                 anyDoor
                   ? `A door is selected: its width is fixed ${exact(spec.doorWidth)} (supplier). Select windows only to set a width.`
                   : common('width') == null
-                    ? `Mixed · type a width to lock all ${selPanels.length}`
-                    : `Type a width to lock all ${selPanels.length} · unlocked panels share the rest`
+                    ? `Mixed · type a width to lock all ${sps.length}`
+                    : `Type a width to lock all ${sps.length} · unlocked panels share the rest`
               "
               @change="(v) => setSize({ width: v })"
             />
@@ -850,9 +984,10 @@ const collapsed = ref(false)
           <p v-else class="sub">Not animated: the main opening is raked, and a sliding sash needs a level-topped opening. Add a transom to give it a level top.</p>
           <p class="sub">Motion follows the supplier's 225 slider macro (interior sash slides, stops 1/8" short); not confirmed for 4-Season.</p>
         </template>
-        <template v-for="pp in selPanels" :key="'err' + pp.k">
-          <p v-for="(e, i) in pp.p.errors" :key="'e' + i" class="error">{{ multi ? `P${pp.k + 1}: ` : '' }}{{ e }}</p>
+        <template v-for="g in groups" :key="'err' + g.wall + ':' + g.pp.k">
+          <p v-for="(e, i) in g.pp.p.errors" :key="'e' + i" class="error">{{ multiWall ? `${wallName(g.wall)} P${g.pp.k + 1}: ` : multi ? `P${g.pp.k + 1}: ` : '' }}{{ e }}</p>
         </template>
+        <p v-if="multiWall" class="sub">Resize grips, merge / split and lock at the current width work on one wall: select panels on one wall to use them.</p>
         <p v-if="actionError" class="error">{{ actionError }}</p>
         <p v-if="noticeText" class="notice">{{ noticeText }}</p>
         <p class="foot"><span class="key">Esc</span> goes up a level. Glass, sashes and door leaf are visual only.</p>
@@ -906,6 +1041,24 @@ const collapsed = ref(false)
 }
 .crumb:hover {
   background: var(--brand-tint-06);
+}
+.others {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 5px 6px 5px 8px;
+  border-radius: 8px;
+  background: var(--brand-tint-06);
+  color: var(--text);
+}
+.others .material-icons {
+  font-size: 15px;
+  color: var(--brand-ink);
+}
+.others-text {
+  flex: 1;
+  min-width: 0;
 }
 .crumb.cur {
   color: var(--text);

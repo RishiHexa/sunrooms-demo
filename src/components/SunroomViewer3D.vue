@@ -35,14 +35,17 @@ import {
   click as drillClick,
   doubleClick as drillDoubleClick,
   isCellSelected,
+  isMultiWall,
   level as drillLevel,
   makeSelection,
+  partOf,
   reconcile,
   rolesOf,
   selectColumn,
   selectRow,
   selectedPanels,
   up as drillUp,
+  wallParts,
 } from '../sunroom/drill.js'
 import { ModelBatches, STATE, disposeMerged, highlightMaterial, mergeStatic } from '../sunroom/renderBatch.js'
 import { useIsPhone } from '../useMedia.js'
@@ -60,6 +63,8 @@ const { editor, open: selectWall, close: deselectWall, setLength, orientation, l
 
 // Drill-down selection wall -> panel(s) -> row(s) (UI only, sunroom/drill.js). The wall part is the
 // wall editor's open wall; panels / rows are kept per wall, so changing the wall resets them.
+// Ctrl + click adds parts on other walls (selection.others); the primary wall stays the wall
+// editor's open wall, the elevation's wall and the resize grips' wall.
 const drill = ref(NO_SELECTION)
 const selection = computed(() => {
   const wall = editor.open ? editor.wall : -1
@@ -73,7 +78,7 @@ function applyDrill(next) {
     if (next.wall >= 0) selectWall(next.wall)
     else deselectWall()
   }
-  drill.value = makeSelection(next.wall, next.panels, next.cells)
+  drill.value = makeSelection(next.wall, next.panels, next.cells, next.others)
 }
 
 const root = ref(null)
@@ -499,12 +504,13 @@ function clearHighlightMats() {
 }
 
 /**
- * Mesh-name test for the drilled panels / rows of the selected wall (names from build3d.js:
+ * Mesh-name test for the drilled panels / rows of a selected wall (names from build3d.js:
  * p<n>-..., lite j glass p<n>-glass-<j+1>[a|b], the main lite's sash / door leaf / solid infill).
- * Several panels, or rows on several panels, can be selected (sunroom/drill.js).
+ * Several panels, or rows on several panels, can be selected (sunroom/drill.js). `part` is one
+ * wall's part of the selection (default: the primary wall's).
  */
-function drillMatcher() {
-  return selectionMatcher(selection.value)
+function drillMatcher(part = selection.value) {
+  return selectionMatcher(part)
 }
 /** Mesh-name test for any selection-shaped object (the selection itself, or a hover preview). */
 function selectionMatcher(s) {
@@ -533,12 +539,21 @@ function panelMatcher(lw, k, roles) {
   }
 }
 
-/** Tint the selected wall's members (or the house wall), the hovered component, and show the wall's pick surface. */
+/**
+ * Tint the selected walls' members (or the house wall), the hovered component, and show the
+ * selected walls' pick surfaces. Every wall of a multi-wall selection (sunroom/drill.js
+ * wallParts) gets the same looks as a single selected wall.
+ */
 function applySelection() {
   if (!model || !picks) return
   const sel = editor.open ? editor.wall : -1
   const houseSelected = sel >= 0 && !!plan.value.walls[sel]?.house
-  const drilled = drillMatcher()
+  // wall group name -> mesh-name test of that wall's drilled panels / rows (null: the wall alone)
+  const parts = new Map()
+  if (sel >= 0) parts.set(`wall-${sel}`, drillMatcher())
+  for (const p of wallParts(selection.value)) {
+    if (p.wall !== sel) parts.set(`wall-${p.wall}`, drillMatcher(p))
+  }
   const previewed = previewMatcher()
   model.traverse((o) => {
     if (!o.isMesh) return
@@ -547,7 +562,8 @@ function applySelection() {
     for (let q = o.parent; q && q !== model; q = q.parent) {
       if (q.name.startsWith('wall-')) wallGroup = q
     }
-    const on = (wallGroup && wallGroup.name === `wall-${sel}`) || (houseSelected && o.name === 'house-wall')
+    const on = (!!wallGroup && parts.has(wallGroup.name)) || (houseSelected && o.name === 'house-wall')
+    const drilled = wallGroup ? parts.get(wallGroup.name) : null
     const hovered = hoverKey !== null && !o.userData.context && componentKey(o) === hoverKey
     const base = o.userData.baseMaterial
     // a wall selected alone (no panels / rows drilled) has the same yellow look as a selected panel
@@ -559,7 +575,7 @@ function applySelection() {
   })
   statesDirty = true
   for (const m of picks.children) {
-    m.material = m.userData.wallIndex === sel ? pickSelected : m.userData.unbuilt ? pickUnbuilt : pickHidden
+    m.material = parts.has(`wall-${m.userData.wallIndex}`) ? pickSelected : m.userData.unbuilt ? pickUnbuilt : pickHidden
     // a hidden pick surface draws nothing (colour and depth writes off): keep it off the drawn layer
     m.layers.set(LOGICAL_LAYER)
     if (m.material !== pickHidden) m.layers.enable(0)
@@ -683,9 +699,10 @@ function onPointerLeave() {
 // panel layout has hover tabs: one above each panel (selects it) and one left of the wall per
 // row band (selects that row on every panel). They appear while their panel / row is hovered,
 // on any wall: a tab on a wall that is not selected selects that wall and the panel / row in
-// one click. Ctrl + click adds / removes on the selected wall. On the selected wall the panel /
-// row under the pointer is also previewed (what a click would select: the row at row level,
-// otherwise the panel). Tab positions come from the layout openings and rails, like the elevation.
+// one click. Ctrl + click adds / removes, on the selected walls or on another wall (which joins
+// the selection, drill.js). On every selected wall the panel / row under the pointer is also
+// previewed (what a click would select: the row at row level, otherwise the panel). Tab
+// positions come from the layout openings and rails, like the elevation.
 // ---------------------------------------------------------------------------
 let hoverCell = null // { wall, panel, role } under the pointer (any wall with panels)
 let tabPreview = null // selection-shaped: what the hovered tab would select
@@ -713,17 +730,19 @@ function setTabPreview(sel) {
   applySelection()
 }
 /**
- * Preview: { wall, test } — the hovered tab's selection (any wall), else, on the selected wall,
- * what a click on the hovered cell would act on. null = nothing previewed.
+ * Preview: { wall, test } — the hovered tab's selection (any wall), else, on a selected wall (any
+ * wall of a multi-wall selection), what a click on the hovered cell would act on. null = nothing
+ * previewed.
  */
 function previewMatcher() {
   if (isolated.value) return null
   if (tabPreview) return { wall: tabPreview.wall, test: selectionMatcher(tabPreview) }
   const s = selection.value
-  if (s.wall < 0 || !hoverCell || hoverCell.wall !== s.wall) return null
+  if (s.wall < 0 || !hoverCell || !partOf(s, hoverCell.wall)) return null
+  const w = hoverCell.wall
   const cell = { panel: hoverCell.panel, role: hoverCell.role }
-  const sel = drillLevel(s) === 'row' && cell.role ? makeSelection(s.wall, [], [cell]) : makeSelection(s.wall, [cell.panel])
-  return { wall: s.wall, test: selectionMatcher(sel) }
+  const sel = drillLevel(s) === 'row' && cell.role ? makeSelection(w, [], [cell]) : makeSelection(w, [cell.panel])
+  return { wall: w, test: selectionMatcher(sel) }
 }
 
 function disposeTabs() {
@@ -749,10 +768,14 @@ function tabButton(kind, label) {
   return el
 }
 const tabAdditive = (e) => e.ctrlKey || e.metaKey || e.shiftKey
-/** Selection a tab click starts from: the current one on the selected wall (Ctrl adds to it), else that wall alone. */
+/**
+ * Selection a tab click starts from: the current one (Ctrl adds to it, on this wall or, from
+ * another wall, as a new part of a multi-wall selection; drill.js selectColumn / selectRow take the
+ * tab's wall); without Ctrl, that wall alone.
+ */
 function tabBase(wall, e) {
   const s = selection.value
-  return s.wall === wall ? { base: s, additive: tabAdditive(e) } : { base: makeSelection(wall), additive: false }
+  return tabAdditive(e) || s.wall === wall ? { base: s, additive: tabAdditive(e) } : { base: makeSelection(wall), additive: false }
 }
 /** Build the tabs of every wall with panels (only when the layout changed); otherwise refresh their state. */
 function syncTabs() {
@@ -781,7 +804,7 @@ function syncTabs() {
       const el = tabButton('col', `${lw.name} wall · select panel ${k + 1} · Ctrl + click to add or remove it`)
       el.addEventListener('click', (e) => {
         const { base, additive } = tabBase(wi, e)
-        applyDrill(selectColumn(base, k, additive))
+        applyDrill(selectColumn(base, k, additive, wi))
       })
       el.addEventListener('pointerenter', () => setTabPreview(makeSelection(wi, [k])))
       const top = Math.max(panelTopAt(lw, p.s0, spec), panelTopAt(lw, p.s1, spec))
@@ -799,7 +822,7 @@ function syncTabs() {
       const el = tabButton('row', `${lw.name} wall · select every ${b.label.toLowerCase()} row (${b.cells.length}) · Ctrl + click to add or remove them`)
       el.addEventListener('click', (e) => {
         const { base, additive } = tabBase(wi, e)
-        applyDrill(selectRow(base, b.cells, additive))
+        applyDrill(selectRow(base, b.cells, additive, wi))
       })
       el.addEventListener('pointerenter', () => setTabPreview(makeSelection(wi, [], b.cells)))
       add(el, at(TAB_ROW_S_IN, b.z), { kind: 'row', band: b })
@@ -810,19 +833,19 @@ function syncTabs() {
   updateTabs()
   updateOverlays()
 }
-/** Tab states: shown while their panel / row is hovered, highlighted while all of it is selected. */
+/** Tab states: shown while their panel / row is hovered, highlighted while all of it is selected (on any selected wall). */
 function updateTabs() {
   if (!tabs) return
   const s = selection.value
   const lv = drillLevel(s)
   const h = hoverCell
   for (const t of tabEls) {
-    const mine = s.wall === t.wall
+    const mine = partOf(s, t.wall) // this tab's wall's part of the selection, or null
     const on =
-      mine &&
+      !!mine &&
       (t.kind === 'col'
-        ? lv === 'panel' && s.panels.includes(t.k)
-        : lv === 'row' && t.band.cells.every((c) => isCellSelected(s, c.panel, c.role)))
+        ? lv === 'panel' && mine.panels.includes(t.k)
+        : lv === 'row' && t.band.cells.every((c) => isCellSelected(mine, c.panel, c.role)))
     const over = !!h && h.wall === t.wall
     const show = over && (t.kind === 'col' ? h.panel === t.k : h.role === t.band.role)
     t.el.classList.toggle('on', on)
@@ -850,6 +873,11 @@ function sayResize(msg) {
 function gripWallLayout() {
   const w = selection.value.wall
   if (w < 0 || plan.value.walls[w]?.house) return null
+  // Several walls selected: no grips. A grip drag resizes one wall (a joint, or a rail on that
+  // wall's selected panels); with other walls in the selection it would look as if the drag
+  // applied to all of them, and it cannot (each wall's sizes come from its own run). Select
+  // panels on one wall to drag; the fields in the elevation apply to every selected wall.
+  if (isMultiWall(selection.value)) return null
   const lw = props.layout.walls.find((x) => x.index === w)
   return lw && lw.panels.length ? lw : null
 }
