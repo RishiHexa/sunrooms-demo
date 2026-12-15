@@ -238,7 +238,7 @@ describe('multi-select: Ctrl + click', () => {
     expect(doubleClick(s, hit(0, 'main'))).toEqual(R([0, 'main']))
   })
   it('makeSelection never mixes panels and rows and drops duplicates', () => {
-    expect(makeSelection(2, [3, 1, 3], [])).toEqual({ wall: 2, panels: [1, 3], cells: [] })
+    expect(makeSelection(2, [3, 1, 3], [])).toEqual({ wall: 2, panels: [1, 3], cells: [], others: [] })
     expect(makeSelection(2, [1], [{ panel: 3, role: 'main' }, { panel: 0, role: 'knee' }, { panel: 3, role: 'main' }])).toEqual({
       wall: 2,
       panels: [],
@@ -246,6 +246,7 @@ describe('multi-select: Ctrl + click', () => {
         { panel: 0, role: 'knee' },
         { panel: 3, role: 'main' },
       ],
+      others: [],
     })
   })
 })

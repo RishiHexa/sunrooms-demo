@@ -328,3 +328,88 @@ export function typeAvailability(plan, i, k, spec) {
   }
   return out
 }
+
+// ---- several walls at once (multi-wall selection in the 3D view / elevation) -------------------
+// Additive wrapper over the per-wall functions above: each wall's edit goes through exactly the
+// function a selection on that one wall uses (choosePanelOptions / choosePanelProducts /
+// choosePanelSizes), wall by wall, each on the plan the previous wall produced. It stops at the
+// first refusal and returns nothing to store, so a change applies to every selected wall or to
+// none. Nothing is recomputed here: sizes, counts and options are whatever those functions store.
+
+/** One wall's step through its per-wall function. */
+function chooseOnWall(plan, step, spec) {
+  if (step.kind === 'options') return choosePanelOptions(plan, step.wall, step.edits, spec)
+  if (step.kind === 'products') return choosePanelProducts(plan, step.wall, step.edits, spec)
+  if (step.kind === 'sizes') return choosePanelSizes(plan, step.wall, step.ks, step.patch, spec)
+  return { ok: false, error: `Unknown edit "${step.kind}".` }
+}
+
+/**
+ * Apply one edit to the selected panels of several walls, all or nothing.
+ * A change across several walls must not change any wall's panel count (that would add or remove
+ * panels that are not selected, as for several panels of one wall): such a change is refused,
+ * naming the wall. A single step is exactly its per-wall function.
+ * @param steps in wall order, one per wall:
+ *   { wall, kind: 'options' | 'products', edits: [{ k, option }] }   (choosePanelOptions / choosePanelProducts)
+ *   { wall, kind: 'sizes', ks: number[], patch }                     (choosePanelSizes)
+ * @returns {{ ok: true, plan, notice: string|null } | { ok: false, error: string, wall: number }}
+ *   plan is the input object when nothing needed to change; notices of the walls are joined.
+ */
+export function chooseAcrossWalls(plan, steps, spec) {
+  if (steps.length === 1) return chooseOnWall(plan, steps[0], spec)
+  const lay = computeLayout(plan, spec)
+  const name = (i) => {
+    const w = wallOf(lay, i)
+    return w ? `${w.name} wall` : `Wall ${i + 1}`
+  }
+  // a wall's panel count: the stored count, else the automatic one the layout chose
+  const countOf = (p, l, i) => p.walls[i]?.panels ?? wallOf(l, i)?.count ?? null
+  const before = plan.walls.map((_, i) => countOf(plan, lay, i))
+  const countError = (i, after) =>
+    `${name(i)}: this would change the wall's panel count from ${before[i]} to ${after}, adding or removing panels that are not selected. ` +
+    'A change to several walls keeps every panel count: set the panel count first, or change one wall at a time.'
+  let cur = plan
+  const notices = []
+  for (const step of steps) {
+    const r = chooseOnWall(cur, step, spec)
+    if (!r.ok) return { ok: false, wall: step.wall, error: `${name(step.wall)}: ${r.error}` }
+    if (r.plan !== cur) {
+      const after = countOf(r.plan, computeLayout(r.plan, spec), step.wall)
+      if (after !== before[step.wall]) return { ok: false, wall: step.wall, error: countError(step.wall, after) }
+    }
+    if (r.notice) notices.push(`${name(step.wall)}: ${r.notice}`)
+    cur = r.plan
+  }
+  if (cur === plan) return { ok: true, plan, notice: null }
+  // no wall's count may change, the walls that were not edited included
+  const layAfter = computeLayout(cur, spec)
+  for (let i = 0; i < plan.walls.length; i++) {
+    const after = countOf(cur, layAfter, i)
+    if (after !== before[i]) return { ok: false, wall: i, error: countError(i, after) }
+  }
+  return { ok: true, plan: cur, notice: notices.join(' ') || null }
+}
+
+/**
+ * typeAvailabilityMany across several walls: can every selected panel of every wall take the type
+ * (transom kept where the type supports it), as one chooseAcrossWalls change?
+ * @param parts [{ wall, ks }] in wall order
+ * @returns {{ [typeId]: { ok, reason } }}
+ */
+export function typeAvailabilityAcrossWalls(plan, parts, spec) {
+  if (parts.length === 1) return typeAvailabilityMany(plan, parts[0].wall, parts[0].ks, spec)
+  const out = {}
+  for (const t of spec.panelTypes) {
+    const steps = parts.map(({ wall, ks }) => ({
+      wall,
+      kind: 'options',
+      edits: ks.map((k) => {
+        const cur = panelOption(plan.walls[wall], k, spec)
+        return { k, option: { type: t.id, transom: supportsTransom(t.id) ? cur.transom : false } }
+      }),
+    }))
+    const r = chooseAcrossWalls(plan, steps, spec)
+    out[t.id] = { ok: r.ok, reason: r.ok ? '' : r.error }
+  }
+  return out
+}
