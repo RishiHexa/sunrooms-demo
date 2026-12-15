@@ -1,6 +1,5 @@
 import { ref, watch } from 'vue'
 import { DEFAULT_LOOK, normalizeLook } from './finishes.js'
-import { PHONE_QUERY } from '../useMedia.js'
 
 const LOOK_KEY = 'sunroom3d.look'
 
@@ -11,12 +10,11 @@ function loadLook() {
   } catch {
     // unreadable / blocked storage: defaults
   }
-  const phone = typeof window !== 'undefined' && !!window.matchMedia?.(PHONE_QUERY).matches
-  return normalizeLook({ ...DEFAULT_LOOK, ao: !phone }) // AO is costly on phones
+  return normalizeLook(DEFAULT_LOOK)
 }
 
 /**
- * The 3D finish choice (frame / roof colour, ambient occlusion). Module-level singleton like
+ * The 3D finish choice (frame / roof colour). Module-level singleton like
  * useFloorPlan, so the save / load code can reach it whether or not the 3D viewer has been
  * opened yet. Remembered per browser; the colours are also written into saved configurations.
  */

@@ -3,8 +3,8 @@
  *
  * A configuration is the floor plan (corners, wall constraints, panel counts / types / sizes,
  * heights, roof style, roof panel settings), the display unit and the frame / roof colour chosen in
- * the 3D viewer. Lengths are always stored in inches. The light / dark theme and ambient occlusion
- * are viewer preferences, not part of the build, so they are not saved.
+ * the 3D viewer. Lengths are always stored in inches. The light / dark theme is a viewer
+ * preference, not part of the build, so it is not saved.
  *
  * File shape:
  *   { "format": "sunroom-config", "version": 1, "savedAt": "<ISO time>", "unit": "in" | "mm",
