@@ -16,7 +16,10 @@ export const TABS = Object.freeze([
   Object.freeze({ id: 'floor', label: 'Floor', icon: 'crop_square' }),
 ])
 
-/** Tabs whose work happens on a selected wall: the wall elevation dock is shown on these. */
+/**
+ * Tabs whose work happens on a selected wall. No longer used to show the elevation dock: the dock
+ * is independent of the tabs and shows whenever a wall is selected in the 3D view.
+ */
 export const WALL_TABS = Object.freeze(['wall', 'panel', 'cells'])
 
 const tab = ref('structure') // one shared value for the app shell, the sidebar and the viewer

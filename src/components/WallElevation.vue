@@ -572,6 +572,7 @@ const bubble = computed(() => {
 })
 
 const collapsed = ref(false)
+const showTips = ref(false) // the how-to tips live behind the ? button
 
 // ---- copy formatting mode (sunroom/copyFormat.js + useCopyFormat.js; UI only) -----------------
 // Normal mode: "Copy formatting" in the side panel when the selection is copyable (one panel, or
@@ -612,10 +613,46 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
       </nav>
       <span class="spacer" />
       <span class="view-note"><span class="material-icons" aria-hidden="true">visibility</span>Outside view · left → right</span>
+      <button class="icon help" :class="{ on: showTips }" title="Tips: selecting, resizing, locking" aria-label="Show tips" :aria-expanded="showTips" @click="showTips = !showTips">
+        <span class="material-icons" aria-hidden="true">help_outline</span>
+      </button>
       <button class="icon" :title="collapsed ? 'Show elevation' : 'Hide elevation'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
         <span class="material-icons" aria-hidden="true">keyboard_arrow_down</span>
       </button>
+      <button class="icon close" title="Close elevation (deselect the wall)" aria-label="Close elevation" @click="emit('select', makeSelection(-1))">
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
     </header>
+
+    <div v-if="showTips && !collapsed" class="tips-pop" role="dialog" aria-label="Elevation tips" @wheel.stop @touchmove.stop>
+      <div class="tips-head">
+        <b>Tips</b>
+        <button class="icon" aria-label="Close tips" @click="showTips = false"><span class="material-icons" aria-hidden="true">close</span></button>
+      </div>
+      <ul class="tips">
+          <li>
+            <span class="material-icons" aria-hidden="true">touch_app</span>
+            <span>
+              <b>Double-click</b> a panel to select it. <span class="key">Ctrl</span> + click to select several; in the 3D view also on other walls.
+            </span>
+          </li>
+          <li>
+            <span class="material-icons" aria-hidden="true">drag_indicator</span>
+            <span>Hover a panel or row for its <b>tab</b> (above the panel / left of the wall): it selects the whole panel, or that row on every panel.</span>
+          </li>
+          <li>
+            <span class="material-icons" aria-hidden="true">open_in_full</span>
+            <span>
+              <b>Drag a grip</b> to resize: the one on a joint between panels moves it, the one on a rail moves the rail. <span class="key">Esc</span> cancels,
+              double-click resets.
+            </span>
+          </li>
+          <li>
+            <span class="material-icons" aria-hidden="true">lock</span>
+            <span>Choosing a panel type <b>locks</b> its width. Hover a panel to see its lock under it; click to lock or unlock.</span>
+          </li>
+        </ul>
+    </div>
 
     <div v-show="!collapsed" class="body">
       <div ref="box" class="canvas">
@@ -828,29 +865,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               <span>panel size</span>
             </div>
           </div>
-          <ul class="tips">
-            <li>
-              <span class="material-icons" aria-hidden="true">touch_app</span>
-              <span>
-                <b>Double-click</b> a panel to select it. <span class="key">Ctrl</span> + click to select several; in the 3D view also on other walls.
-              </span>
-            </li>
-            <li>
-              <span class="material-icons" aria-hidden="true">drag_indicator</span>
-              <span>Hover a panel or row for its <b>tab</b> (above the panel / left of the wall): it selects the whole panel, or that row on every panel.</span>
-            </li>
-            <li>
-              <span class="material-icons" aria-hidden="true">open_in_full</span>
-              <span>
-                <b>Drag a grip</b> to resize: the one on a joint between panels moves it, the one on a rail moves the rail. <span class="key">Esc</span> cancels,
-                double-click resets.
-              </span>
-            </li>
-            <li>
-              <span class="material-icons" aria-hidden="true">lock</span>
-              <span>Choosing a panel type <b>locks</b> its width. Hover a panel to see its lock under it; click to lock or unlock.</span>
-            </li>
-          </ul>
         </template>
 
         <!-- one panel -->
@@ -1081,8 +1095,8 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 .elev {
   display: flex;
   flex-direction: column;
-  height: 290px;
-  font: 11px/1.4 var(--font);
+  height: 320px;
+  font: 12px/1.45 var(--font);
   color: var(--text-2);
   overflow: hidden;
 }
@@ -1093,9 +1107,19 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 0 6px 0 14px;
+  min-height: 44px;
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--border-soft);
+  background: var(--surface);
+}
+.title {
+  letter-spacing: 0.08em;
+  padding-right: 10px;
+  border-right: 1px solid var(--border-soft);
+}
+.icon.close:hover {
+  background: var(--danger-bg, var(--border-soft));
+  color: var(--danger-ink-2);
 }
 .collapsed .bar {
   border-bottom: none;
@@ -1220,10 +1244,10 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   user-select: none;
 }
 .side {
-  flex: 0 0 270px;
+  flex: 0 0 300px;
   border-left: 1px solid var(--border-soft);
   background: var(--surface);
-  padding: 12px 14px;
+  padding: 14px 16px 16px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -1258,6 +1282,33 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-faint);
+}
+.tips-pop {
+  position: absolute;
+  top: 48px;
+  right: 12px;
+  width: 310px;
+  max-height: 250px; /* the dock is 320px tall: the card scrolls inside it */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  z-index: 6;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.tips-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+.icon.help.on {
+  background: var(--brand-tint-06);
+  color: var(--brand-ink);
 }
 .tips {
   list-style: none;
@@ -1534,7 +1585,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 }
 .lead {
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text);
 }
@@ -1543,8 +1594,9 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 .foot,
 .why,
 .error {
-  margin: 4px 0;
-  font-size: 11px;
+  margin: 6px 0;
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 .sub,
 .hint,

@@ -14,8 +14,8 @@ import { downloadConfig, readConfigFile } from './floorplan/saveLoadFile.js'
 import { useLook } from './sunroom/useLook.js'
 import { useWallEditor } from './floorplan/useWallEditor.js'
 import { useDrillSelection } from './sunroom/useDrillSelection.js'
+import { level as drillLevel, makeSelection } from './sunroom/drill.js'
 import { ALL_LAYERS_ON } from './sunroom/layers.js'
-import { WALL_TABS, useConfigTab } from './useConfigTab.js'
 
 const { isDark, toggleTheme } = useTheme()
 const { plan, unit, commit, loadConfig } = useFloorPlan()
@@ -31,7 +31,8 @@ const notes = ref([])
 // wall editor's geometry operations (useWallEditor.js). The 2D plan keeps its own editor popup.
 const wall3d = useWallEditor()
 provide('wall3d', wall3d)
-provide('select3d', useDrillSelection(wall3d, layout))
+const drill3d = useDrillSelection(wall3d, layout)
+provide('select3d', drill3d)
 provide('layers3d', ref({ ...ALL_LAYERS_ON }))
 
 // Phones: the sidebar (tab controls + build summary) is a slide-in drawer instead of a fixed sidebar.
@@ -102,13 +103,28 @@ function show(v) {
 }
 
 // ---- configurator tabs (layout only: selecting a tab scrolls the sidebar; it never changes the 2D / 3D view) ----
-const { tab } = useConfigTab()
 const sidebar = ref(null)
 function onSelectTab(id) {
   if (isPhone.value) summaryOpen.value = true // the sections live in the drawer
+  // a tab click also steps the selection UP to that level (it never invents a deeper one)
+  const sel = drill3d.selection.value
+  const lvl = drillLevel(sel)
+  if (id === 'wall' && (lvl === 'panel' || lvl === 'row')) drill3d.applyDrill(makeSelection(sel.wall))
+  else if (id === 'panel' && lvl === 'row') {
+    const ks = [...new Set(sel.cells.map((c) => c.panel))]
+    drill3d.applyDrill(makeSelection(sel.wall, ks))
+  }
   nextTick(() => sidebar.value?.goTo(id))
 }
-const showElevation = computed(() => WALL_TABS.includes(tab.value))
+// The selection level drives the tab: click a wall -> Wall, double-click a panel -> Panel, double-click a row -> Cells.
+const LEVEL_TAB = { wall: 'wall', panel: 'panel', row: 'cells' }
+watch(
+  () => drillLevel(drill3d.selection.value),
+  (lvl) => {
+    const id = LEVEL_TAB[lvl]
+    if (id) nextTick(() => sidebar.value?.goTo(id)) // no drawer opening on phones: only an explicit tab tap does that
+  },
+)
 
 // ---- save / load a configuration as a JSON file ----
 const fileInput = ref(null)
@@ -280,7 +296,6 @@ function onCount(wallIndex, count) {
           v-show="view === '3d'"
           :layout="layout"
           :active="view === '3d'"
-          :elevation="showElevation"
           @notes="notes = $event"
         />
         <div class="view-toggle dv-seg lg">

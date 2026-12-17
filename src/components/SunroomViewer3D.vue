@@ -51,7 +51,7 @@ import { ALL_LAYERS_ON, LAYERS, PEEL_MAX, layerOf, peel, peelLevel, solo } from 
 const props = defineProps({
   layout: { type: Object, required: true },
   active: { type: Boolean, default: true },
-  elevation: { type: Boolean, default: true }, // show the wall elevation dock (App: Wall / Panel / Cells tabs)
+  elevation: { type: Boolean, default: true }, // allow the wall elevation dock; independent of the config tabs (shows whenever a wall is selected)
 })
 const emit = defineEmits(['notes'])
 
@@ -256,6 +256,7 @@ let wheelPending = 0
 let wheelAt = { x: 0, y: 0 }
 function onWheelCapture(e) {
   if (e.__smooth) return // our own event on its way to OrbitControls
+  if (e.target instanceof Element && e.target.closest('.elev-dock')) return // the elevation dock scrolls itself (tips card, side panel)
   e.preventDefault()
   e.stopPropagation()
   const unitPx = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
@@ -2274,6 +2275,9 @@ defineExpose({ fit })
   position: absolute;
   inset: 0;
   pointer-events: none;
+  /* own stacking context: CSS2DRenderer gives each label a depth-based z-index (can be in the
+     thousands), which must never rise above the dock, popovers and bars (z-index 5 and up) */
+  z-index: 1;
 }
 .viewer :deep(.dim3d) {
   pointer-events: auto;
