@@ -41,17 +41,17 @@ const emit = defineEmits(['orientation', 'lock'])
 <style scoped>
 .toggles {
   display: flex;
-  gap: 4px;
+  gap: 6px;
 }
 .toggles.column {
   flex-direction: column;
 }
 .tg {
-  width: 16px;
-  height: 16px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: none;
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--tg-off);
   color: #fff;
   cursor: pointer;
@@ -73,14 +73,14 @@ const emit = defineEmits(['orientation', 'lock'])
   border-radius: 1px;
 }
 .bar.h {
-  width: 9px;
-  height: 2px;
+  width: 18px;
+  height: 3px;
 }
 .bar.v {
-  width: 2px;
-  height: 9px;
+  width: 3px;
+  height: 18px;
 }
 .tg .material-icons {
-  font-size: 12px;
+  font-size: 24px;
 }
 </style>
