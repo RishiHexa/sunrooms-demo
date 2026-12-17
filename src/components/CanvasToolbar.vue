@@ -72,7 +72,7 @@ const { showDimensions } = useViewPrefs()
 .dv-btn[data-tip]:focus-visible::after {
   transform: scale(1);
 }
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .toolbar {
     top: 8px;
     right: 8px;

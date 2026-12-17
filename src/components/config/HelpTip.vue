@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
   top: calc(100% + 6px);
   right: 0;
   z-index: 20;
-  width: 250px;
+  width: min(250px, calc(100vw - 32px));
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;

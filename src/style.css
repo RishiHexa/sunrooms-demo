@@ -544,3 +544,22 @@ button {
   background: var(--surface-2);
   color: var(--text-faint);
 }
+
+/* ---- touch screens: tap targets near 36-40px (sizes only; no behaviour or values change) ---- */
+@media (pointer: coarse) {
+  .dv-act,
+  .dv-choice > button,
+  .dv-input {
+    height: 36px;
+  }
+  .dv-act.sm {
+    height: 30px;
+  }
+  .dv-stepper > button {
+    width: 32px;
+    height: 32px;
+  }
+  .dv-stepper .dv-value {
+    min-width: 36px;
+  }
+}

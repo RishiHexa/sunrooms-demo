@@ -1,8 +1,8 @@
 import { onBeforeUnmount, ref } from 'vue'
 
 // Phone breakpoint shared by the app shell and the 3D viewer. Keep in sync with the
-// `@media (max-width: 768px)` blocks in the component styles.
-export const PHONE_QUERY = '(max-width: 768px)'
+// phone `@media` blocks in the component styles (same condition).
+export const PHONE_QUERY = '(max-width: 768px), (pointer: coarse) and (max-height: 500px)' // narrow screens + landscape phones
 
 /** Reactive `matchMedia` result; UI layout only, never used for any calculation. */
 export function useMedia(query) {

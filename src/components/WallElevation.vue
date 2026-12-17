@@ -1332,7 +1332,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   position: absolute;
   top: 48px;
   right: 12px;
-  width: 310px;
+  width: min(310px, calc(100% - 24px));
   max-height: 250px; /* the dock is 320px tall: the card scrolls inside it */
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1830,7 +1830,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 }
 
 /* phone: stack the drawing above the side controls */
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .elev {
     height: min(340px, calc(100dvh - 210px));
   }

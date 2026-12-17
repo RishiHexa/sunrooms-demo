@@ -2869,7 +2869,7 @@ kbd {
   border-color: rgba(255, 255, 255, 0.3);
   color: #fff;
 }
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .copy-bar {
     top: 52px;
     left: 8px;
@@ -2887,7 +2887,7 @@ kbd {
 }
 
 /* ---- phone: full-width docks ---- */
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .tools {
     top: 8px;
     left: 8px;
