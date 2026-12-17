@@ -78,6 +78,9 @@
   gap: 6px;
   padding: 6px 10px;
 }
+.cfg .prow.knee-col {
+  grid-template-columns: 18px minmax(92px, 1fr) 44px 44px 62px; /* + Solid knee column (Panel tab list) */
+}
 .cfg .prow + .prow {
   border-top: 1px solid var(--border-soft);
 }

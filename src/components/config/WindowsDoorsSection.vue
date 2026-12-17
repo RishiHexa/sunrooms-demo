@@ -37,7 +37,7 @@ const panelRows = computed(() => {
   return Array.from({ length: w.count }, (_, k) => {
     const o = panelOption(planWall.value, k, spec.value)
     const p = w.panels[k]
-    return { k, type: o.type, transom: o.transom, width: p ? p.width : null, locked: !!p?.locked, errors: p?.errors ?? [] }
+    return { k, type: o.type, transom: o.transom, kneeSolid: o.kneeSolid, width: p ? p.width : null, locked: !!p?.locked, errors: p?.errors ?? [] }
   })
 })
 // notice from the last option change (e.g. panel count changed); shown while that plan is current
@@ -50,6 +50,7 @@ const availability = computed(() => panelRows.value.map((r) => typeAvailability(
 function setOption(k, patch) {
   const cur = panelRows.value[k]
   if (!cur) return
+  // kneeSolid is only sent when it is the thing being changed: otherwise the stored fill is kept (setPanelOption)
   const next = { type: cur.type, transom: cur.transom, ...patch }
   if (!supportsTransom(next.type)) next.transom = false
   // choosePanelOption: an automatic count moves to the nearest buildable count; a type with no
@@ -94,10 +95,10 @@ function resetOptions() {
     <p v-else-if="planWall.house" class="empty">The house wall has no panels. Pick another wall.</p>
     <template v-else-if="panelRows.length">
       <div class="plist">
-        <div class="prow head">
-          <span>#</span><span>Type</span><span>Transom</span><span class="pw">Opening</span>
+        <div class="prow knee-col head">
+          <span>#</span><span>Type</span><span>Transom</span><span title="Knee opening filled solid instead of glass (SK-1, assumed)">Solid knee</span><span class="pw">Opening</span>
         </div>
-        <div v-for="r in panelRows" :key="r.k" class="prow">
+        <div v-for="r in panelRows" :key="r.k" class="prow knee-col">
           <span class="pnum">{{ r.k + 1 }}</span>
           <select class="dv-input" :value="r.type" :aria-label="`Panel ${r.k + 1} type`" @change="setOption(r.k, { type: $event.target.value })">
             <option
@@ -116,6 +117,15 @@ function resetOptions() {
               :checked="r.transom"
               :disabled="r.type === 'door' || r.type === 'solid'"
               @change="setOption(r.k, { transom: $event.target.checked })"
+            />
+          </label>
+          <label class="tr" :title="r.type === 'door' || r.type === 'solid' ? 'No knee opening on a door or solid panel' : 'Fill the knee opening solid instead of glass (SK-1, assumed: no glass stops there)'">
+            <input
+              type="checkbox"
+              :checked="r.kneeSolid"
+              :disabled="!supportsTransom(r.type)"
+              :aria-label="`Panel ${r.k + 1} solid knee`"
+              @change="setOption(r.k, { kneeSolid: $event.target.checked })"
             />
           </label>
           <span class="pw" :class="{ locked: r.locked }" :title="r.locked ? 'Width locked: other panels take up wall changes' : ''">
