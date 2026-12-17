@@ -20,7 +20,12 @@ function loadLook() {
  */
 const look = ref(loadLook())
 
+let skipPersist = false // set by a shared link: its colours are shown but not remembered
 watch(look, (v) => {
+  if (skipPersist) {
+    skipPersist = false
+    return
+  }
   try {
     localStorage.setItem(LOOK_KEY, JSON.stringify(v))
   } catch {
@@ -28,7 +33,8 @@ watch(look, (v) => {
   }
 })
 
-function setLook(patch) {
+function setLook(patch, { persist = true } = {}) {
+  skipPersist = !persist
   look.value = { ...look.value, ...patch }
 }
 

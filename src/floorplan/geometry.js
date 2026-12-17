@@ -14,9 +14,11 @@
  *   locked:      true = wall length is fixed
  *   house:       true = this side is the existing house wall (no sunroom wall is built there)
  *   panels:      requested panel count for this wall, or null = automatic
- *   windows:     per-panel options, or null. windows[k] = { type, transom } for panel k (0-based,
+ *   windows:     per-panel options, or null. windows[k] = { type, transom, kneeSolid? } for panel k (0-based,
  *                left -> right seen from outside), or null = system default type, no transom.
  *                type: 'fixed' | 'slider' | 'casement' | 'solid' | 'door' (see spec panelTypes).
+ *                kneeSolid: true = the knee opening is filled solid instead of glass (window types
+ *                only; stored only when true, so a plan without it is byte-identical to before).
  *   sizes:       per-panel size overrides, or null. sizes[k] = { width, kneeTop, transomClear } for
  *                panel k, each a number (inches) or null = the supplier value (layout.js):
  *                  width        locked opening width; unlocked panels share the rest of the run
@@ -84,7 +86,7 @@ export function clonePlan(plan) {
       locked: w.locked,
       house: !!w.house,
       panels: w.panels ?? null,
-      windows: w.windows ? w.windows.map((e) => (e ? { type: e.type, transom: !!e.transom } : null)) : null,
+      windows: w.windows ? w.windows.map((e) => (e ? { type: e.type, transom: !!e.transom, ...(e.kneeSolid ? { kneeSolid: true } : {}) } : null)) : null,
       sizes: w.sizes ? w.sizes.map((e) => (e ? { width: e.width ?? null, kneeTop: e.kneeTop ?? null, transomClear: e.transomClear ?? null } : null)) : null,
     })),
     heights: {
@@ -729,7 +731,9 @@ export const PANEL_OPTION_TYPES = Object.freeze(['fixed', 'slider', 'casement', 
 
 /**
  * Set the option of panel k on wall i. `option` = { type, transom }, or null to clear it back to
- * the default. `currentCount` is the wall's panel count as laid out now: if the count is still
+ * the default. `option.kneeSolid`: true / false sets the solid knee fill; left out (undefined) it keeps
+ * the panel's stored value, so callers that only know type / transom never drop it (it is cleared
+ * when the new type has no knee opening: solid, door). `currentCount` is the wall's panel count as laid out now: if the count is still
  * automatic it is pinned to that value, so the chosen options stay on the panels they were set
  * for (an automatic count could otherwise change and move or drop them). Only one door per wall.
  */
@@ -751,7 +755,12 @@ export function setPanelOption(plan, i, k, option, currentCount) {
   nw.panels = count
   const list = nw.windows ? [...nw.windows] : []
   while (list.length <= k) list.push(null)
-  list[k] = option === null ? null : { type: option.type, transom: !!option.transom }
+  if (option === null) list[k] = null
+  else {
+    const kneeType = option.type === 'fixed' || option.type === 'slider' || option.type === 'casement'
+    const keep = option.kneeSolid === undefined ? !!list[k]?.kneeSolid : !!option.kneeSolid
+    list[k] = { type: option.type, transom: !!option.transom, ...(kneeType && keep ? { kneeSolid: true } : {}) }
+  }
   // trailing nulls carry no information
   while (list.length && list[list.length - 1] === null) list.pop()
   nw.windows = list.length ? list : null

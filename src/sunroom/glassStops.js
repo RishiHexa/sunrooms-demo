@@ -69,6 +69,7 @@ export function panelOpenings(panel) {
 /** Whether an opening gets glass stops, and the assumption behind it (null = supplier rule). */
 export function openingGetsStops(panel, role) {
   if (role === 'door' || role === 'solid') return { stops: false, assumption: null }
+  if (role === 'knee' && panel.kneeSolid) return { stops: false, assumption: null } // solid knee fill (SK-1): no glass in that opening
   if (role === 'main' && (panel.type === 'slider' || panel.type === 'casement')) return { stops: true, assumption: ASSUMED_SASH_STOPS }
   return { stops: true, assumption: null }
 }

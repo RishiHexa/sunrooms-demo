@@ -110,9 +110,9 @@ export function wallSheet(page, ctx, wall) {
   for (const p of wall.panels) {
     const { rows } = panelRows(wall, p, spec)
     for (const r of rows) {
-      const fill = r.role === 'solid' ? C.solid : r.role === 'door' ? C.door : C.glass
+      const fill = r.solid ? C.solid : r.role === 'door' ? C.door : C.glass
       const poly = [[X(p.s0), Y(r.z0)], [X(p.s1), Y(r.z0)], [X(p.s1), Y(r.top1)], [X(p.s0), Y(r.top0)]]
-      page.polygon(poly, { fill, stroke: r.role === 'door' || r.role === 'solid' ? C.frameEdge : C.glassEdge, width: 0.4 })
+      page.polygon(poly, { fill, stroke: r.role === 'door' || r.solid ? C.frameEdge : C.glassEdge, width: 0.4 })
       const cx = (X(p.s0) + X(p.s1)) / 2
       const yb = Y(r.z0)
       const yt = Math.max(Y(r.top0), Y(r.top1))

@@ -12,11 +12,12 @@ import { computeRoof, resetRoofPanels, setRoofFill, setRoofLength, setRoofOverha
  * fixed, so the span is cut into whole panels plus one partial panel, which the user puts at either
  * end or splits between both. Panel type, width, length and depth are editable. All of it is stored
  * on the plan (plan.roofPanels) through sunroom/roofPanels.js, so undo, save and load cover it.
- * The wall-by-wall overhang is edited from the selected wall (DimensionsPanel).
+ * The wall-by-wall overhang is edited from the selected wall (Roof tab, WallOverhangSection).
  */
 const props = defineProps({
   layout: { type: Object, required: true },
   unit: { type: String, default: 'in' },
+  closable: { type: Boolean, default: true }, // false when shown inline (Roof tab), not in a popup
 })
 const emit = defineEmits(['close'])
 
@@ -122,7 +123,7 @@ const countText = computed(() => {
           <span class="material-icons" aria-hidden="true">restart_alt</span>
           Reset
         </button>
-        <button class="close" title="Close (Esc)" aria-label="Close roof panels" @click="emit('close')">
+        <button v-if="closable" class="close" title="Close (Esc)" aria-label="Close roof panels" @click="emit('close')">
           <span class="material-icons" aria-hidden="true">close</span>
         </button>
       </span>

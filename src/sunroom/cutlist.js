@@ -62,11 +62,17 @@ import { ASSUMED_SASH_STOPS, computeGlassStops, GLASS_STOP_PART } from './glassS
  *                  AF-2, AF-3 with the same values, and its row and note texts say "A-frame". Lengths,
  *                  angles, quantities and parts are the same as v6 for every room; lean-to rooms
  *                  (the supplier's "Studio") give the same rows as v6.
+ *   8  2026-12-17  + solid knee fill (stored option kneeSolid, assumption SK-1): the knee opening of
+ *                  that panel is filled solid and gets no glass stops. ONLY a plan with at least one
+ *                  solid knee is labelled v8 (CUTLIST_RULES_VERSION_SOLID_KNEE); every other plan gives
+ *                  the same rows AND the same v7 label as before. Frame members are unchanged.
  *   (no new version for per-plan panel width limit overrides, plan.panelLimits: a plan without an
  *   override gives the same rows AND the same version label as before; a plan with one carries a
  *   "CHANGED PANEL WIDTH LIMIT" note in the cut list notes instead.)
  */
 export const CUTLIST_RULES_VERSION = 7
+/** Label of a cut list whose plan has a solid knee fill (see the version table). */
+export const CUTLIST_RULES_VERSION_SOLID_KNEE = 8
 
 /** Part id of the 45° corner's inside clip: the supplier drawing gives it no die number. */
 export const CLIP45_PART = 'Clip45'
@@ -253,6 +259,12 @@ export function computeCutList(layout, sections) {
   )
   for (const o of overrideNotes(spec)) notes.push(`CHANGED PANEL WIDTH LIMIT, not the supplier value: ${o}. Panel counts and widths in this list follow from it; confirm with the supplier.`)
   if (stops.members.some((m) => m.assumption)) notes.push(`${ASSUMED_SASH_STOPS} Rows marked "assumed".`)
+  const solidKnees = layout.walls.flatMap((w) => w.panels.filter((p) => p.kneeSolid).map((p) => `${w.name} wall panel ${p.number}`))
+  if (solidKnees.length) {
+    notes.push(
+      `SK-1 (assumed): the knee opening of ${solidKnees.join(', ')} is filled solid, as a Solid panel is, and gets no glass stops. The supplier files have no part or price for a solid knee fill; confirm with the supplier. Frame members are unchanged. Cut list rules v${CUTLIST_RULES_VERSION_SOLID_KNEE}.`,
+    )
+  }
   for (const pr of stops.problems) notes.push(`${layout.walls.find((w) => w.index === pr.wall)?.name ?? 'Wall'} wall, ${pr.message}`)
   const provisional = layout.provisional ?? []
   if (layout.corners.some((c) => c.kind === '45')) {
@@ -560,7 +572,7 @@ export function computeCutList(layout, sections) {
       : stops.problems.length
         ? `Some openings are too small for their glass stops: ${stops.problems.map((p) => p.message).join(' ')}`
         : null
-  return { ok: layout.ok && !provisional.length && !stops.problems.length, blocked, rows, notes, rulesVersion: CUTLIST_RULES_VERSION }
+  return { ok: layout.ok && !provisional.length && !stops.problems.length, blocked, rows, notes, rulesVersion: solidKnees.length ? CUTLIST_RULES_VERSION_SOLID_KNEE : CUTLIST_RULES_VERSION }
 }
 
 function wallOrder(name) {

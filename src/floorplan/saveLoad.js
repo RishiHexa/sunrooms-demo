@@ -74,6 +74,7 @@ function checkWall(w, i) {
       if (e == null) continue
       if (!isObj(e) || !PANEL_TYPES.includes(e.type)) return `${at}: unknown panel type "${isObj(e) ? e.type : e}".`
       if (e.transom != null && typeof e.transom !== 'boolean') return `${at}: "transom" must be true or false.`
+      if (e.kneeSolid != null && typeof e.kneeSolid !== 'boolean') return `${at}: "kneeSolid" must be true or false.`
     }
   }
   if (w.sizes != null) {

@@ -5,9 +5,11 @@
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { formatAngle, formatMm } from '../floorplan/units.js'
+import { wallLabel, wallNumbers } from '../sunroom/wallNumbers.js'
 
 const props = defineProps({
   cutList: { type: Object, required: true },
+  walls: { type: Array, default: () => [] }, // layout walls, for the wall numbers (display only)
   unit: { type: String, default: 'in' },
   activeKey: { type: String, default: null }, // meshKey of the isolated part
   error: { type: String, default: '' }, // export / view failure from the viewer
@@ -19,14 +21,22 @@ const len = (v) => (props.unit === 'mm' ? formatMm(v) : `${v.toFixed(4)}"`)
 const ang = (v) => (v == null ? '' : formatAngle(v))
 
 const filter = ref('')
+// Group headings use the same wall names as the rest of the app ("Wall 2 (Front)", see
+// wallNumbers.js). Display only: the part marks and names below come from the cut list untouched.
+const numbers = computed(() => wallNumbers(props.walls))
+const groupName = (r) => {
+  if (r.wall == null) return 'Corners'
+  const n = numbers.value.get(r.wall)
+  return n ? wallLabel(n, r.wallName) : `${r.wallName} wall`
+}
 const groups = computed(() => {
   const q = filter.value.trim().toLowerCase()
   const rows = q
-    ? props.cutList.rows.filter((r) => [r.mark, r.part, r.partName, r.wallName, r.orientation, r.detail].some((s) => s?.toLowerCase().includes(q)))
+    ? props.cutList.rows.filter((r) => [r.mark, r.part, r.partName, r.wallName, groupName(r), r.orientation, r.detail].some((s) => s?.toLowerCase().includes(q)))
     : props.cutList.rows
   const out = []
   for (const r of rows) {
-    const key = r.wall == null ? 'Corners' : `${r.wallName} wall`
+    const key = groupName(r)
     let g = out.find((x) => x.key === key)
     if (!g) out.push((g = { key, rows: [] }))
     g.rows.push(r)
@@ -59,7 +69,7 @@ watch(
 <template>
   <aside class="parts dv-panel" @pointerdown.stop @dblclick.stop>
     <header class="head">
-      <span class="dv-title">Parts list</span>
+      <h2>Parts list</h2>
       <span class="dv-badge">{{ pieces }} pcs</span>
       <span class="grow" />
       <button
@@ -151,8 +161,16 @@ watch(
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 10px 8px 12px;
-  border-bottom: 1px solid var(--border-soft);
+  height: 44px;
+  padding: 0 10px 0 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
 }
 .grow {
   flex: 1;
@@ -181,7 +199,7 @@ watch(
   color: var(--danger-ink-5);
 }
 .filter {
-  margin: 8px 12px;
+  margin: 10px 16px;
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--border);
@@ -190,7 +208,7 @@ watch(
 }
 .scroll {
   overflow: auto;
-  padding: 0 12px 12px;
+  padding: 0 16px 12px;
 }
 table {
   width: 100%;
@@ -222,8 +240,11 @@ td {
   text-align: right;
 }
 tr.group td {
-  padding-top: 10px;
+  padding: 8px 10px;
   border-top: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
   font-weight: 700;
   color: var(--text);
   text-align: left;

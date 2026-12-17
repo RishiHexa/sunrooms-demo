@@ -154,7 +154,8 @@ export function choosePanelSizeEdits(plan, i, edits, spec) {
 // the other on the plan the previous one produced, and nothing is returned for storing unless all
 // of them succeed. A list of one panel is exactly the single-panel function.
 
-const sameOption = (a, b) => a.type === b.type && !!a.transom === !!b.transom
+// kneeSolid left out (undefined) on either side = "no opinion": the stored knee fill is kept (setPanelOption)
+const sameOption = (a, b) => a.type === b.type && !!a.transom === !!b.transom && (a.kneeSolid === undefined || b.kneeSolid === undefined || !!a.kneeSolid === !!b.kneeSolid)
 
 /**
  * Set the options of several panels of wall i in one change.

@@ -96,7 +96,7 @@ export function panelSizeWithDoors(run, total, doors, doorWidth, joint) {
 export function panelOption(planWall, k, spec) {
   const e = planWall?.windows?.[k]
   const type = e?.type ?? spec.defaultPanelType
-  return { type, transom: !!e?.transom && supportsTransom(type), stored: !!e }
+  return { type, transom: !!e?.transom && supportsTransom(type), kneeSolid: !!e?.kneeSolid && supportsTransom(type), stored: !!e }
 }
 
 /** Transom (3V) applies to window panels; doors get their header from the door rule; solid none. */
@@ -626,6 +626,7 @@ function panelMembers(wall, o0, o1, k, opt, N, spec, errors, size = { width: nul
     width: o1 - o0,
     type: opt.type,
     transom: opt.transom,
+    kneeSolid: hasKnee && !!opt.kneeSolid, // the knee opening is filled solid, not glass (stored option kneeSolid)
     door,
     left: 'T02',
     // last panel of a run is M-M; at a straight joint the run carries on into the next wall, so
@@ -644,6 +645,9 @@ function panelMembers(wall, o0, o1, k, opt, N, spec, errors, size = { width: nul
         ? `panel ${k + 1}: knee rail at ${fmt(kneeTop)} above the panel bottom (supplier standard ${fmt(spec.kneeRailTopAbovePanelBottom)}); not a supplier standard height, confirm with the supplier.`
         : `panel ${k + 1}: the stored knee rail height is not used (a ${door ? 'door' : 'solid panel'} has no knee rail).`,
     )
+  }
+  if (hasKnee && opt.kneeSolid) {
+    wall.notes.push(`panel ${k + 1}: knee opening filled solid (assumption SK-1: solid infill as for a Solid panel, no glass stops in that opening; confirm with the supplier).`)
   }
   if (size.transomClear != null) {
     wall.notes.push(

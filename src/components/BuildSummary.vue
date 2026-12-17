@@ -7,6 +7,7 @@ const props = defineProps({
   layout: { type: Object, required: true },
   unit: { type: String, default: 'in' },
   notes: { type: Array, default: () => [] },
+  headless: { type: Boolean, default: false }, // inside the sidebar, which has its own title bar
 })
 const emit = defineEmits(['count'])
 
@@ -41,7 +42,7 @@ function step(w, delta) {
 
 <template>
   <aside class="summary">
-    <header class="top">
+    <header v-if="!headless" class="top">
       <h2>Build summary</h2>
       <span class="badge">{{ layout.spec.name }}</span>
     </header>
