@@ -296,8 +296,8 @@ function loop(now = performance.now()) {
   stepFlight(now)
   stepWheel(dt)
   // frame-rate independent damping: same glide at 60, 120 or 144 Hz, and with uneven frame times
-  // (0.08 per frame at 60 Hz, the value used before)
-  controls.dampingFactor = 1 - Math.exp(-dt * 5)
+  // (about 0.10 per frame at 60 Hz: a short glide; lower the 6.5 for a longer one)
+  controls.dampingFactor = 1 - Math.exp(-dt * 6.5)
   controls.update()
   syncBatches()
   // renderer.info is reset once per frame (autoReset off) so the stats count the whole frame,
@@ -645,6 +645,7 @@ function onPointerUp(e) {
   if (moved > CLICK_SLOP_PX) return // orbit drag, not a click
   if (copy.state.active) return // copy formatting mode: only its apply buttons act
   if (e.shiftKey) {
+    if (isolated.value) return exitIsolation() // Shift+click again leaves the isolation, like Esc
     const mesh = pickComponent(e)
     if (mesh) isolate(componentKey(mesh), { frame: true })
     return
