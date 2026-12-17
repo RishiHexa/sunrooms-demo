@@ -583,7 +583,7 @@ function onCount(wallIndex, count) {
 .side.drawer.open {
   transform: none;
 }
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .header {
     padding: 0 8px 0 12px;
     gap: 8px;
@@ -599,6 +599,41 @@ function onCount(wallIndex, count) {
   }
   .file-btn {
     padding: 0 6px;
+  }
+}
+/* small portrait phones: the app name makes way for the buttons */
+@media (max-width: 480px) {
+  .brand {
+    display: none;
+  }
+  .file-actions {
+    gap: 0;
+  }
+  .header {
+    gap: 4px;
+  }
+}
+/* touch: bigger tap targets in the header; keep clear of notches in landscape */
+@media (pointer: coarse) {
+  .header {
+    height: 44px;
+    padding-left: max(8px, env(safe-area-inset-left, 0px));
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+  }
+  .file-btn,
+  .theme-btn,
+  .summary-btn {
+    height: 36px;
+  }
+  .theme-btn {
+    width: 36px;
+  }
+  .file-btn {
+    min-width: 36px;
+    justify-content: center;
+  }
+  .status {
+    top: 96px;
   }
 }
 </style>
