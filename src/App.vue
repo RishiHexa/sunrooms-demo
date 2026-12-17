@@ -1,8 +1,9 @@
 <script setup>
-import { computed, provide, ref, watch, onBeforeUnmount } from 'vue'
+import { computed, nextTick, provide, ref, watch, onBeforeUnmount } from 'vue'
 import FloorPlanEditor from './components/FloorPlanEditor.vue'
 import SunroomViewer3D from './components/SunroomViewer3D.vue'
 import ConfigSidebar from './components/ConfigSidebar.vue'
+import ConfigTabs from './components/ConfigTabs.vue'
 import CopyCursorChip from './components/CopyCursorChip.vue'
 import { useFloorPlan } from './floorplan/useFloorPlan.js'
 import { useSunroom } from './sunroom/useSunroom.js'
@@ -37,6 +38,61 @@ watch(isPhone, (p) => {
   if (!p) summaryOpen.value = false
 })
 
+// ---- resizable sidebar (layout only; remembered per browser) ----
+const SIDE_MIN = 240
+const SIDE_MAX = 560
+const SIDE_DEFAULT = 320
+const clampSide = (w) => Math.min(Math.max(Math.round(w), SIDE_MIN), SIDE_MAX)
+function loadSide() {
+  try {
+    const v = Number(localStorage.getItem('sunroom.sideWidth'))
+    return Number.isFinite(v) && v > 0 ? clampSide(v) : SIDE_DEFAULT
+  } catch {
+    return SIDE_DEFAULT
+  }
+}
+const sideWidth = ref(loadSide())
+const resizingSide = ref(false)
+function saveSide() {
+  try {
+    localStorage.setItem('sunroom.sideWidth', String(sideWidth.value))
+  } catch {
+    /* private mode: the width just is not remembered */
+  }
+}
+function onSplitDown(e) {
+  if (e.button !== 0) return
+  e.preventDefault()
+  const start = { x: e.clientX, w: sideWidth.value }
+  resizingSide.value = true
+  // listen on the window, not the handle: the pointer leaves the handle as soon as the panel moves
+  const move = (ev) => (sideWidth.value = clampSide(start.w + ev.clientX - start.x))
+  const up = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    window.removeEventListener('pointercancel', up)
+    resizingSide.value = false
+    saveSide()
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+  window.addEventListener('pointercancel', up)
+}
+function onSplitKey(e) {
+  const step = e.shiftKey ? 40 : 10
+  if (e.key === 'ArrowLeft') sideWidth.value = clampSide(sideWidth.value - step)
+  else if (e.key === 'ArrowRight') sideWidth.value = clampSide(sideWidth.value + step)
+  else if (e.key === 'Home') sideWidth.value = SIDE_MIN
+  else if (e.key === 'End') sideWidth.value = SIDE_MAX
+  else return
+  e.preventDefault()
+  saveSide()
+}
+function resetSide() {
+  sideWidth.value = SIDE_DEFAULT
+  saveSide()
+}
+
 function show(v) {
   view.value = v
   if (v === '3d') viewerMounted.value = true
@@ -44,6 +100,11 @@ function show(v) {
 
 // ---- configurator tabs (layout only: the sidebar slider selects a section; the stage follows) ----
 const { tab, TABS } = useConfigTab()
+const sidebar = ref(null)
+function onSelectTab(id) {
+  if (isPhone.value) summaryOpen.value = true // the sections live in the drawer
+  nextTick(() => sidebar.value?.goTo(id))
+}
 const showElevation = computed(() => WALL_TABS.includes(tab.value))
 watch(
   tab,
@@ -155,6 +216,7 @@ function onCount(wallIndex, count) {
         Options
       </button>
     </header>
+    <ConfigTabs @select="onSelectTab" />
     <div v-if="status" class="status" :class="status.kind" :role="status.kind === 'error' ? 'alert' : 'status'">
       <span class="material-icons" aria-hidden="true">{{ status.kind === 'error' ? 'error_outline' : 'check_circle' }}</span>
       <span class="status-text">{{ status.text }}</span>
@@ -162,18 +224,36 @@ function onCount(wallIndex, count) {
         <span class="material-icons" aria-hidden="true">close</span>
       </button>
     </div>
-    <main class="workspace">
+    <main class="workspace" :class="{ resizing: resizingSide }">
       <div v-if="isPhone && summaryOpen" class="scrim" @click="summaryOpen = false"></div>
       <ConfigSidebar
         id="config-sidebar"
+        ref="sidebar"
         class="side"
         :class="{ drawer: isPhone, open: summaryOpen }"
         :inert="isPhone && !summaryOpen ? true : undefined"
+        :style="isPhone ? undefined : { flexBasis: sideWidth + 'px' }"
         :layout="layout"
         :unit="unit"
         :notes="view === '3d' ? notes : []"
         @count="onCount"
       />
+      <div
+        v-if="!isPhone"
+        class="splitter"
+        :class="{ on: resizingSide }"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the options panel"
+        :aria-valuemin="SIDE_MIN"
+        :aria-valuemax="SIDE_MAX"
+        :aria-valuenow="sideWidth"
+        tabindex="0"
+        title="Drag to resize (double-click to reset)"
+        @pointerdown="onSplitDown"
+        @keydown="onSplitKey"
+        @dblclick="resetSide"
+      ></div>
       <div class="stage">
         <FloorPlanEditor v-show="view === '2d'" />
         <SunroomViewer3D
@@ -230,7 +310,40 @@ function onCount(wallIndex, count) {
   display: flex;
 }
 .side {
-  flex: 0 0 320px;
+  flex: 0 0 320px; /* the real width is set inline from sideWidth */
+}
+.workspace.resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+.splitter {
+  position: relative;
+  z-index: 30;
+  flex: 0 0 12px;
+  margin: 0 -6px; /* a 12px grab area centred on the panel's border, taking no layout width */
+  cursor: col-resize;
+  touch-action: none;
+}
+.splitter::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 56px;
+  transform: translate(-50%, -50%);
+  border-radius: 3px;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--surface);
+  transition: background-color 0.15s;
+}
+.splitter:hover::after,
+.splitter.on::after,
+.splitter:focus-visible::after {
+  background: var(--brand-hover);
+}
+.splitter:focus-visible {
+  outline: none;
 }
 
 
@@ -290,7 +403,7 @@ function onCount(wallIndex, count) {
 }
 .status {
   position: absolute;
-  top: 46px;
+  top: 90px; /* under the header and the tab bar */
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
