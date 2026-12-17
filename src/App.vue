@@ -1,8 +1,8 @@
 <script setup>
-import { ref, watch, onBeforeUnmount } from 'vue'
+import { computed, provide, ref, watch, onBeforeUnmount } from 'vue'
 import FloorPlanEditor from './components/FloorPlanEditor.vue'
 import SunroomViewer3D from './components/SunroomViewer3D.vue'
-import BuildSummary from './components/BuildSummary.vue'
+import ConfigSidebar from './components/ConfigSidebar.vue'
 import CopyCursorChip from './components/CopyCursorChip.vue'
 import { useFloorPlan } from './floorplan/useFloorPlan.js'
 import { useSunroom } from './sunroom/useSunroom.js'
@@ -11,6 +11,9 @@ import { useIsPhone } from './useMedia.js'
 import { useTheme } from './useTheme.js'
 import { downloadConfig, readConfigFile } from './floorplan/saveLoadFile.js'
 import { useLook } from './sunroom/useLook.js'
+import { useWallEditor } from './floorplan/useWallEditor.js'
+import { ALL_LAYERS_ON } from './sunroom/layers.js'
+import { WALL_TABS, useConfigTab } from './useConfigTab.js'
 
 const { isDark, toggleTheme } = useTheme()
 const { plan, unit, commit, loadConfig } = useFloorPlan()
@@ -21,7 +24,13 @@ const view = ref('2d')
 const viewerMounted = ref(false) // create the WebGL context only once 3D is first opened
 const notes = ref([])
 
-// Phones: the build summary is a slide-in drawer instead of a fixed sidebar.
+// The 3D view's wall selection (its wall editor) and layer toggles, shared with the sidebar tabs
+// so their controls act on the wall selected in 3D. UI state only; edits still go through the
+// wall editor's geometry operations (useWallEditor.js). The 2D plan keeps its own editor popup.
+provide('wall3d', useWallEditor())
+provide('layers3d', ref({ ...ALL_LAYERS_ON }))
+
+// Phones: the sidebar (tab controls + build summary) is a slide-in drawer instead of a fixed sidebar.
 const isPhone = useIsPhone()
 const summaryOpen = ref(false)
 watch(isPhone, (p) => {
@@ -32,6 +41,26 @@ function show(v) {
   view.value = v
   if (v === '3d') viewerMounted.value = true
 }
+
+// ---- configurator tabs (layout only: each tab shows existing controls, opens on its view) ----
+const { tab, TABS } = useConfigTab()
+const showElevation = computed(() => WALL_TABS.includes(tab.value))
+function chooseTab(id) {
+  if (isPhone.value && id === tab.value) {
+    summaryOpen.value = !summaryOpen.value
+    return
+  }
+  tab.value = id
+  if (isPhone.value) summaryOpen.value = true
+}
+watch(
+  tab,
+  (id) => {
+    const t = TABS.find((x) => x.id === id)
+    if (t) show(t.view)
+  },
+  { immediate: true },
+)
 
 // ---- save / load a configuration as a JSON file ----
 const fileInput = ref(null)
@@ -127,13 +156,27 @@ function onCount(wallIndex, count) {
         class="summary-btn"
         :class="{ on: summaryOpen, alert: layout.errors.length > 0 }"
         :aria-expanded="summaryOpen"
-        aria-controls="build-summary"
+        aria-controls="config-sidebar"
         @click="summaryOpen = !summaryOpen"
       >
-        <span class="material-icons" aria-hidden="true">{{ summaryOpen ? 'close' : 'summarize' }}</span>
-        Summary
+        <span class="material-icons" aria-hidden="true">{{ summaryOpen ? 'close' : 'tune' }}</span>
+        Options
       </button>
     </header>
+    <nav class="tabs" aria-label="Configurator steps">
+      <button
+        v-for="(t, i) in TABS"
+        :key="t.id"
+        class="tab"
+        :class="{ on: tab === t.id }"
+        :aria-current="tab === t.id ? 'step' : undefined"
+        @click="chooseTab(t.id)"
+      >
+        <span class="tab-num">{{ i + 1 }}</span>
+        <span class="material-icons tab-ico" aria-hidden="true">{{ t.icon }}</span>
+        <span class="tab-label">{{ t.label }}</span>
+      </button>
+    </nav>
     <div v-if="status" class="status" :class="status.kind" :role="status.kind === 'error' ? 'alert' : 'status'">
       <span class="material-icons" aria-hidden="true">{{ status.kind === 'error' ? 'error_outline' : 'check_circle' }}</span>
       <span class="status-text">{{ status.text }}</span>
@@ -143,8 +186,8 @@ function onCount(wallIndex, count) {
     </div>
     <main class="workspace">
       <div v-if="isPhone && summaryOpen" class="scrim" @click="summaryOpen = false"></div>
-      <BuildSummary
-        id="build-summary"
+      <ConfigSidebar
+        id="config-sidebar"
         class="side"
         :class="{ drawer: isPhone, open: summaryOpen }"
         :inert="isPhone && !summaryOpen ? true : undefined"
@@ -155,7 +198,14 @@ function onCount(wallIndex, count) {
       />
       <div class="stage">
         <FloorPlanEditor v-show="view === '2d'" />
-        <SunroomViewer3D v-if="viewerMounted" v-show="view === '3d'" :layout="layout" :active="view === '3d'" @notes="notes = $event" />
+        <SunroomViewer3D
+          v-if="viewerMounted"
+          v-show="view === '3d'"
+          :layout="layout"
+          :active="view === '3d'"
+          :elevation="showElevation"
+          @notes="notes = $event"
+        />
         <div class="view-toggle dv-seg lg">
           <button :class="{ on: view === '2d' }" title="2D floor plan" @click="show('2d')">2D</button>
           <button :class="{ on: view === '3d' }" title="3D view" @click="show('3d')">3D</button>
@@ -202,7 +252,64 @@ function onCount(wallIndex, count) {
   display: flex;
 }
 .side {
-  flex: 0 0 290px;
+  flex: 0 0 320px;
+}
+
+/* ---- configurator tabs ---- */
+.tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+.tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.tab:hover:not(.on) {
+  background: var(--surface-2);
+  border-color: var(--text-faint);
+}
+.tab.on {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.tab:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 1px;
+}
+.tab-num {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font: 600 11px var(--font-mono);
+}
+.tab-ico {
+  font-size: 18px;
 }
 .stage {
   position: relative;
@@ -260,7 +367,7 @@ function onCount(wallIndex, count) {
 }
 .status {
   position: absolute;
-  top: 46px;
+  top: 96px; /* under the header and the tab bar */
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
@@ -400,6 +507,16 @@ function onCount(wallIndex, count) {
   }
   .file-btn {
     padding: 0 6px;
+  }
+  .tabs {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .tab {
+    padding: 0 10px 0 5px;
+  }
+  .tab-ico {
+    display: none; /* number + label on phones, so more tabs fit */
   }
 }
 </style>

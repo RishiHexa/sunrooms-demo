@@ -1,0 +1,164 @@
+/* Shared styles of the sidebar tab sections (components/config/*). Carried over from the former
+   Dimensions panel (DaVinci side-panel language). Scoped under .cfg so nothing else is affected. */
+.cfg section {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.cfg section:last-child {
+  border-bottom: none;
+}
+.cfg .sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 0;
+}
+.cfg .note,
+.cfg .empty,
+.cfg .error,
+.cfg .notice,
+.cfg .warn {
+  margin: 6px 0 0;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.cfg .note,
+.cfg .empty {
+  color: var(--text-muted);
+}
+.cfg .empty {
+  font-size: 11px;
+  margin: 0;
+}
+.cfg .error {
+  color: var(--danger-ink);
+}
+.cfg .notice {
+  color: var(--ok-ink);
+}
+.cfg .warn {
+  color: var(--amber-ink);
+}
+.cfg .roof-style {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.cfg .roof-style .dv-act {
+  flex: 1;
+}
+.cfg .wall-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+.cfg .house-btn {
+  flex: 1;
+}
+.cfg .count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* panel list: rounded-lg border gray-200 rows */
+.cfg .plist {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.cfg .prow {
+  display: grid;
+  grid-template-columns: 18px minmax(92px, 1fr) 44px 62px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+}
+.cfg .prow + .prow {
+  border-top: 1px solid var(--border-soft);
+}
+.cfg .prow.head {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  background: var(--surface-2);
+  font-family: var(--font-title);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.cfg .prow .pnum {
+  font-family: var(--font-mono);
+  color: var(--text);
+  text-align: center;
+}
+.cfg .prow select {
+  height: 28px;
+  min-width: 0;
+  padding: 0 4px;
+}
+.cfg .prow .tr {
+  display: flex;
+  justify-content: center;
+}
+.cfg .prow .tr input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--brand);
+}
+.cfg .prow .pw {
+  text-align: right;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.cfg .prow .pw.locked {
+  color: var(--lock-ink);
+}
+.cfg .prow .pw .lock {
+  font-size: 12px;
+  vertical-align: -2px;
+  margin-right: 2px;
+}
+.cfg .prow.head .pw {
+  font-family: var(--font-title);
+  color: var(--text-faint);
+}
+.cfg .prow .full {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* finish swatches (Model tab) */
+.cfg .look-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+}
+.cfg .look-label {
+  color: var(--text-2);
+}
+.cfg .swatches {
+  display: flex;
+  gap: 6px;
+}
+.cfg .swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.cfg .swatch:hover {
+  border-color: var(--text-faint);
+}
+.cfg .swatch.on {
+  border-color: var(--surface);
+  box-shadow: 0 0 0 2px var(--brand);
+}

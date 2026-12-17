@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
@@ -7,7 +7,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { buildSunroom, disposeGroup } from '../sunroom/build3d.js'
 import { CEILING_PROPS, PROP_IDS, planFurniture } from '../sunroom/furnish.js'
-import { FRAME_FINISHES, ROOF_FINISHES, applyFinish, dressGround, dressModel } from '../sunroom/look.js'
+import { applyFinish, dressGround, dressModel } from '../sunroom/look.js'
 import { useLook } from '../sunroom/useLook.js'
 import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
 import { computeCutList } from '../sunroom/cutlist.js'
@@ -19,7 +19,6 @@ import { interiorAngle, outwardNormal, wallEndpoints, wallLength } from '../floo
 import { formatAngle, formatInches, formatMm } from '../floorplan/units.js'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
-import DimensionsPanel from './DimensionsPanel.vue'
 import WallElevation from './WallElevation.vue'
 import { buildArModel } from '../sunroom/arExport.js'
 const ArPanel = defineAsyncComponent(() => import('./ArPanel.vue')) // AR code loads on first use
@@ -46,18 +45,19 @@ import {
 import { ModelBatches, STATE, disposeMerged, highlightMaterial, mergeStatic } from '../sunroom/renderBatch.js'
 import { copySourceOf } from '../sunroom/copyFormat.js'
 import { useCopyFormat } from '../sunroom/useCopyFormat.js'
-import { useIsPhone } from '../useMedia.js'
 import { ALL_LAYERS_ON, LAYERS, PEEL_MAX, layerOf, peel, peelLevel, solo } from '../sunroom/layers.js'
 
 const props = defineProps({
   layout: { type: Object, required: true },
   active: { type: Boolean, default: true },
+  elevation: { type: Boolean, default: true }, // show the wall elevation dock (App: Wall / Panel / Rows tabs)
 })
 const emit = defineEmits(['notes'])
 
 const { plan, unit } = useFloorPlan()
-// The wall editor's open wall is the 3D selection (edited in the Dimensions panel).
-const { editor, open: selectWall, close: deselectWall, setLength, orientation, lock, house } = useWallEditor()
+// The wall editor's open wall is the 3D selection (edited in the sidebar tabs). App.vue provides
+// the instance so the sidebar acts on the same selection; standalone, the viewer makes its own.
+const { editor, open: selectWall, close: deselectWall } = inject('wall3d', null) ?? useWallEditor()
 
 // Drill-down selection wall -> panel(s) -> row(s) (UI only, sunroom/drill.js). The wall part is the
 // wall editor's open wall; panels / rows are kept per wall, so changing the wall resets them.
@@ -1305,7 +1305,8 @@ function exitIsolation() {
 // Layers (sunroom/layers.js) — show / hide roof, walls, floor track, floor. Visual only. An
 // isolated component (Shift+click, parts list "View in 3D") is shown even if its layer is hidden.
 // ---------------------------------------------------------------------------
-const layers = ref({ ...ALL_LAYERS_ON })
+// shared with the sidebar's Floor tab when App.vue provides it
+const layers = inject('layers3d', null) ?? ref({ ...ALL_LAYERS_ON })
 const showLayers = ref(false)
 const layersHidden = computed(() => LAYERS.some((l) => !layers.value[l.key]))
 const peelValue = computed(() => peelLevel(layers.value))
@@ -1322,7 +1323,6 @@ function toggleLayersPanel() {
   showLayers.value = !showLayers.value
   if (showLayers.value) {
     showParts.value = false
-    showLook.value = false
     showAr.value = false
   }
 }
@@ -1586,43 +1586,21 @@ function syncFurnitureVisibility() {
 const showParts = ref(false)
 const partsError = ref('')
 
-// Phones: the Dimensions panel is a bottom sheet toggled from the toolbar, and only one bottom
-// dock (Dimensions / Parts list / wall elevation) is shown at a time. Layout only.
-const isPhone = useIsPhone()
-const dimsOpen = ref(false)
-const showDims = computed(() => !isPhone.value || dimsOpen.value)
-function toggleDims() {
-  dimsOpen.value = !dimsOpen.value
-  if (dimsOpen.value) showParts.value = false
-}
 function toggleParts() {
   showParts.value = !showParts.value
   if (showParts.value) {
     showLayers.value = false
-    showLook.value = false
     showAr.value = false
   }
-  if (showParts.value && isPhone.value) dimsOpen.value = false
 }
 
 // ---------------------------------------------------------------------------
 // Look (sunroom/look.js): finish colour preview. A viewer preference only —
 // not part of the plan, the estimate, the parts list or pricing. State lives in useLook (shared
-// with App.vue): remembered per browser, and the colours are saved in configuration files.
+// with App.vue): remembered per browser, and the colours are saved in configuration files. The
+// swatches are on the sidebar's Model tab (config/LookSection.vue); the viewer applies them.
 // ---------------------------------------------------------------------------
-const { look, setLook } = useLook()
-const showLook = ref(false)
-const frameFinishes = FRAME_FINISHES
-const roofFinishes = ROOF_FINISHES
-const swatch = (c) => '#' + c.toString(16).padStart(6, '0')
-function toggleLookPanel() {
-  showLook.value = !showLook.value
-  if (showLook.value) {
-    showLayers.value = false
-    showParts.value = false
-    showAr.value = false
-  }
-}
+const { look } = useLook()
 
 // AR view (ArPanel.vue + sunroom/arExport.js / arSession.js). VISUAL ONLY: a metre-scaled copy of
 // the shown model; nothing is stored or fed back. Built from the assembled model only.
@@ -1635,7 +1613,6 @@ function toggleArPanel() {
   if (showAr.value) {
     showLayers.value = false
     showParts.value = false
-    showLook.value = false
   }
 }
 function makeArModel(opts) {
@@ -1660,10 +1637,6 @@ watch(look, (v, old) => {
   }
 })
 
-function closeDims() {
-  if (isPhone.value) dimsOpen.value = false
-  deselectWall()
-}
 const cutList = computed(() => {
   try {
     return computeCutList(props.layout, SECTIONS_4SEASON)
@@ -2089,19 +2062,6 @@ defineExpose({ fit })
 
 <template>
   <div ref="root" class="viewer">
-    <DimensionsPanel
-      v-show="showDims"
-      class="panel"
-      :layout="layout"
-      :unit="unit"
-      :wall="editor.open ? editor.wall : -1"
-      :wall-error="editor.error"
-      @width="setLength"
-      @orientation="orientation"
-      @lock="lock"
-      @house="house"
-      @close="closeDims"
-    />
     <div class="tools dv-bar">
       <button class="dv-btn" data-tip="Fit to view" aria-label="Fit to view" @click="fit">
         <span class="material-icons" aria-hidden="true">restart_alt</span>
@@ -2136,16 +2096,6 @@ defineExpose({ fit })
         @click="toggleLayersPanel"
       >
         <span class="material-icons" aria-hidden="true">layers</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: showLook }"
-        data-tip="Finish &amp; look"
-        aria-label="Finish and look"
-        :aria-expanded="showLook"
-        @click="toggleLookPanel"
-      >
-        <span class="material-icons" aria-hidden="true">palette</span>
       </button>
       <button
         class="dv-btn"
@@ -2188,16 +2138,6 @@ defineExpose({ fit })
       >
         <span class="material-icons" aria-hidden="true">speed</span>
       </button>
-      <button
-        v-if="isPhone"
-        class="dv-btn"
-        :class="{ on: dimsOpen }"
-        aria-label="Dimensions"
-        :aria-pressed="dimsOpen"
-        @click="toggleDims"
-      >
-        <span class="material-icons" aria-hidden="true">straighten</span>
-      </button>
     </div>
 
     <ArPanel
@@ -2209,7 +2149,7 @@ defineExpose({ fit })
       @session="onArSession"
     />
 
-    <div v-if="showStats && !showLayers && !showLook && !showParts && !showAr" class="layers-pop stats-pop" role="status" aria-label="Render stats">
+    <div v-if="showStats && !showLayers && !showParts && !showAr" class="layers-pop stats-pop" role="status" aria-label="Render stats">
       <div class="layers-head"><span>Render stats</span></div>
       <dl class="stats-rows dv-mono">
         <div><dt>Frame rate</dt><dd>{{ stats.fps.toFixed(0) }} fps <small>{{ stats.ms.toFixed(1) }} ms</small></dd></div>
@@ -2262,45 +2202,6 @@ defineExpose({ fit })
           <span class="layer-note">{{ furnitureState === 'loading' ? 'loading' : furnitureState === 'error' ? 'unavailable' : 'staging' }}</span>
         </li>
       </ul>
-    </div>
-
-    <div v-if="showLook" class="layers-pop look-pop" role="group" aria-label="Finish and look">
-      <div class="layers-head"><span>Finish preview</span></div>
-      <div class="look-row">
-        <span class="look-label">Frame</span>
-        <div class="swatches" role="radiogroup" aria-label="Frame colour">
-          <button
-            v-for="f in frameFinishes"
-            :key="f.key"
-            class="swatch"
-            :class="{ on: look.frame === f.key }"
-            :style="{ background: swatch(f.color) }"
-            role="radio"
-            :aria-checked="look.frame === f.key"
-            :aria-label="f.label"
-            :title="f.label"
-            @click="setLook({ frame: f.key })"
-          />
-        </div>
-      </div>
-      <div class="look-row">
-        <span class="look-label">Roof</span>
-        <div class="swatches" role="radiogroup" aria-label="Roof colour">
-          <button
-            v-for="f in roofFinishes"
-            :key="f.key"
-            class="swatch"
-            :class="{ on: look.roof === f.key }"
-            :style="{ background: swatch(f.color) }"
-            role="radio"
-            :aria-checked="look.roof === f.key"
-            :aria-label="f.label"
-            :title="f.label"
-            @click="setLook({ roof: f.key })"
-          />
-        </div>
-      </div>
-      <p class="look-note">Preview only — kept in the saved file, not in the plan or parts list.</p>
     </div>
 
     <PartsList
@@ -2360,7 +2261,7 @@ defineExpose({ fit })
       </p>
     </div>
     <WallElevation
-      v-if="showElevation && !isolated && !showParts && !(isPhone && dimsOpen)"
+      v-if="elevation && showElevation && !isolated && !showParts"
       class="elev-dock"
       :layout="layout"
       :unit="unit"
@@ -2577,13 +2478,6 @@ defineExpose({ fit })
   color: inherit;
   cursor: pointer;
 }
-.panel {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  max-height: calc(100% - 80px); /* clear the 2D/3D toggle row */
-  z-index: 6;
-}
 .tools {
   position: absolute;
   top: 12px;
@@ -2749,9 +2643,6 @@ defineExpose({ fit })
   font-size: 11px;
   color: rgba(255, 255, 255, 0.45);
 }
-.look-pop {
-  width: 220px;
-}
 .stats-pop {
   z-index: 6; /* under the Layers / Look popovers */
   width: 190px;
@@ -2782,36 +2673,6 @@ defineExpose({ fit })
 .stats-rows small {
   color: rgba(255, 255, 255, 0.55);
 }
-.look-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 34px;
-  padding: 0 4px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.18);
-}
-.look-label {
-  color: rgba(255, 255, 255, 0.85);
-}
-.swatches {
-  display: flex;
-  gap: 6px;
-}
-.swatch {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  border-radius: 50%;
-  cursor: pointer;
-}
-.swatch:hover {
-  border-color: rgba(255, 255, 255, 0.7);
-}
-.swatch.on {
-  border-color: #fff;
-  box-shadow: 0 0 0 2px var(--brand);
-}
 .look-note {
   margin: 8px 4px 0;
   font-size: 11px;
@@ -2822,7 +2683,7 @@ defineExpose({ fit })
   top: 60px;
   left: 12px;
   bottom: 68px; /* clear the 2D/3D toggle */
-  width: min(600px, calc(100% - 336px)); /* clear the Dimensions panel */
+  width: min(600px, calc(100% - 24px));
   z-index: 6;
 }
 .viewer :deep(.iso-dim) {
@@ -2882,7 +2743,7 @@ kbd {
 .elev-dock {
   position: absolute;
   left: 12px;
-  right: 324px; /* clear the Dimensions panel (300px + gutters) */
+  right: 12px;
   bottom: 68px; /* clear the 2D/3D toggle at the bottom centre (44px + gutters) */
   max-width: 740px; /* a wall is a few hundred px wide at most; keep the dock from stretching across the screen */
   z-index: 5;
@@ -3030,7 +2891,7 @@ kbd {
   }
 }
 
-/* ---- phone: full-width docks; one bottom dock at a time (see showDims / toggleParts) ---- */
+/* ---- phone: full-width docks ---- */
 @media (max-width: 768px) {
   .tools {
     top: 8px;
@@ -3038,14 +2899,6 @@ kbd {
     right: 8px;
     gap: 6px; /* 9 buttons fit a 390px-wide phone; narrower ones wrap */
     flex-wrap: wrap;
-  }
-  .viewer > .panel {
-    top: auto;
-    left: 8px;
-    right: 8px;
-    bottom: 64px; /* above the 2D/3D toggle */
-    width: auto;
-    max-height: min(60%, calc(100% - 124px)); /* keep the toolbar row free */
   }
   .layers-pop {
     top: 52px;
