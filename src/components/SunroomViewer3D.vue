@@ -11,8 +11,11 @@ import { applyFinish, dressGround, dressModel } from '../sunroom/look.js'
 import { useLook } from '../sunroom/useLook.js'
 import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
 import { computeCutList } from '../sunroom/cutlist.js'
-import { buildCutListWorkbook } from '../sunroom/cutlistExport.js'
 import PartsList from './PartsList.vue'
+import CanvasToolbar from './CanvasToolbar.vue'
+import { useViewPrefs } from '../useViewPrefs.js'
+import { useDrillSelection } from '../sunroom/useDrillSelection.js'
+import { downloadPartsList } from '../sunroom/downloadParts.js'
 import { applyExplode, prepareExplode, wallExplodeOffset } from '../sunroom/explode.js'
 import { SECTIONS_4SEASON } from '../sunroom/spec4season.js'
 import { interiorAngle, outwardNormal, wallEndpoints, wallLength } from '../floorplan/geometry.js'
@@ -26,7 +29,6 @@ import { panelAt, panelRows, rowAt, rowBands, MAIN_ROLES } from '../sunroom/rows
 import { panelTopAt } from '../sunroom/layout.js'
 import { SLIDER_MOTION, easeSlide } from '../sunroom/slider.js'
 import {
-  NO_SELECTION,
   click as drillClick,
   doubleClick as drillDoubleClick,
   isCellSelected,
@@ -34,7 +36,6 @@ import {
   level as drillLevel,
   makeSelection,
   partOf,
-  reconcile,
   rolesOf,
   selectColumn,
   selectRow,
@@ -50,34 +51,22 @@ import { ALL_LAYERS_ON, LAYERS, PEEL_MAX, layerOf, peel, peelLevel, solo } from 
 const props = defineProps({
   layout: { type: Object, required: true },
   active: { type: Boolean, default: true },
-  elevation: { type: Boolean, default: true }, // show the wall elevation dock (App: Wall / Panel / Rows tabs)
+  elevation: { type: Boolean, default: true }, // show the wall elevation dock (App: Wall / Panel / Cells tabs)
 })
 const emit = defineEmits(['notes'])
 
-const { plan, unit } = useFloorPlan()
+const { plan, unit, undo, redo } = useFloorPlan()
+const { showDimensions } = useViewPrefs()
 // The wall editor's open wall is the 3D selection (edited in the sidebar tabs). App.vue provides
 // the instance so the sidebar acts on the same selection; standalone, the viewer makes its own.
-const { editor, open: selectWall, close: deselectWall } = inject('wall3d', null) ?? useWallEditor()
+const wallEditor = inject('wall3d', null) ?? useWallEditor()
+const { editor, open: selectWall } = wallEditor
 
-// Drill-down selection wall -> panel(s) -> row(s) (UI only, sunroom/drill.js). The wall part is the
-// wall editor's open wall; panels / rows are kept per wall, so changing the wall resets them.
-// Ctrl + click adds parts on other walls (selection.others); the primary wall stays the wall
-// editor's open wall, the elevation's wall and the resize grips' wall.
-const drill = ref(NO_SELECTION)
-const selection = computed(() => {
-  const wall = editor.open ? editor.wall : -1
-  const d = drill.value
-  return reconcile(d.wall === wall && wall >= 0 ? d : makeSelection(wall), props.layout)
-})
+// Drill-down selection wall -> panel(s) -> row(s) (UI only, sunroom/drill.js). App.vue provides one
+// shared instance, so the sidebar's Cells tab selects the same cells; standalone, the viewer makes
+// its own (sunroom/useDrillSelection.js).
+const { selection, applyDrill } = inject('select3d', null) ?? useDrillSelection(wallEditor, computed(() => props.layout))
 const showElevation = computed(() => selection.value.wall >= 0 && !plan.value.walls[selection.value.wall]?.house)
-function applyDrill(next) {
-  const cur = selection.value
-  if (next.wall !== cur.wall) {
-    if (next.wall >= 0) selectWall(next.wall)
-    else deselectWall()
-  }
-  drill.value = makeSelection(next.wall, next.panels, next.cells, next.others)
-}
 
 const root = ref(null)
 let renderer, labelRenderer, scene, camera, controls, sun, ground, model, dims, picks, resizeObserver, frame
@@ -386,6 +375,7 @@ function buildDims() {
     chip.title = e.message
     const label = new CSS2DObject(chip)
     label.position.copy(at(p.vertices[e.vertex], props.layout.spec.lowWallHeight + 12))
+    label.userData.keep = true // the reason a wall is missing stays up when the dimensions are hidden
     dims.add(label)
   }
   p.walls.forEach((w, i) => {
@@ -413,7 +403,15 @@ function buildDims() {
   })
   dims.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), dimMaterial))
   scene.add(dims)
+  applyDimsVisible()
 }
+
+/** Show / hide the wall dimensions (lines and length labels); the unbuilt-corner chips stay. */
+function applyDimsVisible() {
+  if (!dims) return
+  for (const c of dims.children) c.visible = showDimensions.value || c.userData.keep === true
+}
+watch(showDimensions, applyDimsVisible)
 
 // ---------------------------------------------------------------------------
 // Wall selection (visual only). Each plan wall gets an invisible pick surface on its exterior
@@ -1598,7 +1596,7 @@ function toggleParts() {
 // Look (sunroom/look.js): finish colour preview. A viewer preference only —
 // not part of the plan, the estimate, the parts list or pricing. State lives in useLook (shared
 // with App.vue): remembered per browser, and the colours are saved in configuration files. The
-// swatches are on the sidebar's Model tab (config/LookSection.vue); the viewer applies them.
+// swatches are on the sidebar's Color tab (config/LookSection.vue); the viewer applies them.
 // ---------------------------------------------------------------------------
 const { look } = useLook()
 
@@ -1656,18 +1654,7 @@ function viewPart(row) {
 function exportParts() {
   partsError.value = ''
   try {
-    const now = new Date()
-    const bytes = buildCutListWorkbook(cutList.value, { layout: props.layout, generatedAt: now })
-    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-    const url = URL.createObjectURL(blob)
-    const p = (n) => String(n).padStart(2, '0')
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `sunroom-parts-list-${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}.xlsx`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    downloadPartsList(cutList.value, props.layout)
   } catch (e) {
     partsError.value = e.message
   }
@@ -2062,10 +2049,8 @@ defineExpose({ fit })
 
 <template>
   <div ref="root" class="viewer">
+    <CanvasToolbar @undo="undo" @redo="redo" @fit="fit()" />
     <div class="tools dv-bar">
-      <button class="dv-btn" data-tip="Fit to view" aria-label="Fit to view" @click="fit">
-        <span class="material-icons" aria-hidden="true">restart_alt</span>
-      </button>
       <button
         class="dv-btn"
         :class="{ on: exploded }"
@@ -2208,6 +2193,7 @@ defineExpose({ fit })
       v-if="showParts"
       class="parts-dock"
       :cut-list="cutList"
+      :walls="layout.walls"
       :unit="unit"
       :active-key="isolatedRow ? isolated.key : null"
       :error="partsError"

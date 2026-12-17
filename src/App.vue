@@ -13,6 +13,7 @@ import { useTheme } from './useTheme.js'
 import { downloadConfig, readConfigFile } from './floorplan/saveLoadFile.js'
 import { useLook } from './sunroom/useLook.js'
 import { useWallEditor } from './floorplan/useWallEditor.js'
+import { useDrillSelection } from './sunroom/useDrillSelection.js'
 import { ALL_LAYERS_ON } from './sunroom/layers.js'
 import { WALL_TABS, useConfigTab } from './useConfigTab.js'
 
@@ -28,7 +29,9 @@ const notes = ref([])
 // The 3D view's wall selection (its wall editor) and layer toggles, shared with the sidebar tabs
 // so their controls act on the wall selected in 3D. UI state only; edits still go through the
 // wall editor's geometry operations (useWallEditor.js). The 2D plan keeps its own editor popup.
-provide('wall3d', useWallEditor())
+const wall3d = useWallEditor()
+provide('wall3d', wall3d)
+provide('select3d', useDrillSelection(wall3d, layout))
 provide('layers3d', ref({ ...ALL_LAYERS_ON }))
 
 // Phones: the sidebar (tab controls + build summary) is a slide-in drawer instead of a fixed sidebar.
@@ -98,22 +101,14 @@ function show(v) {
   if (v === '3d') viewerMounted.value = true
 }
 
-// ---- configurator tabs (layout only: the sidebar slider selects a section; the stage follows) ----
-const { tab, TABS } = useConfigTab()
+// ---- configurator tabs (layout only: selecting a tab scrolls the sidebar; it never changes the 2D / 3D view) ----
+const { tab } = useConfigTab()
 const sidebar = ref(null)
 function onSelectTab(id) {
   if (isPhone.value) summaryOpen.value = true // the sections live in the drawer
   nextTick(() => sidebar.value?.goTo(id))
 }
 const showElevation = computed(() => WALL_TABS.includes(tab.value))
-watch(
-  tab,
-  (id) => {
-    const t = TABS.find((x) => x.id === id)
-    if (t) show(t.view)
-  },
-  { immediate: true },
-)
 
 // ---- save / load a configuration as a JSON file ----
 const fileInput = ref(null)
@@ -163,6 +158,21 @@ async function onPdf() {
   }
 }
 
+// ---- parts list (Excel): the same file as the Export button of the 3D parts list ----
+async function onParts() {
+  try {
+    const [{ computeCutList }, { SECTIONS_4SEASON }, { downloadPartsList }] = await Promise.all([
+      import('./sunroom/cutlist.js'),
+      import('./sunroom/spec4season.js'),
+      import('./sunroom/downloadParts.js'),
+    ])
+    const name = downloadPartsList(computeCutList(layout.value, SECTIONS_4SEASON), layout.value)
+    say('ok', `Saved ${name}`)
+  } catch (e) {
+    say('error', `Could not export the parts list: ${e.message}`)
+  }
+}
+
 function onCount(wallIndex, count) {
   const res = setPanelCount(plan.value, wallIndex, count)
   if (res.ok) commit(res.plan)
@@ -192,6 +202,15 @@ function onCount(wallIndex, count) {
         >
           <span class="material-icons" aria-hidden="true">picture_as_pdf</span>
           <span class="file-label">{{ exporting ? 'PDF…' : 'PDF' }}</span>
+        </button>
+        <button
+          class="file-btn"
+          type="button"
+          title="Download the parts list (cut list) as an Excel workbook"
+          @click="onParts"
+        >
+          <span class="material-icons" aria-hidden="true">list_alt</span>
+          <span class="file-label">Parts</span>
         </button>
         <input ref="fileInput" class="file-input" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" @change="onFileChosen" />
       </div>

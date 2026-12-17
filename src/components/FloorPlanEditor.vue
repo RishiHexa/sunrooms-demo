@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
 import {
@@ -20,10 +20,13 @@ import {
 import { editValue, formatAngle, formatInches, formatMm, parseLength, toFractionParts } from '../floorplan/units.js'
 import DimensionEditor from './DimensionEditor.vue'
 import ConstraintToggles from './ConstraintToggles.vue'
+import CanvasToolbar from './CanvasToolbar.vue'
+import { useViewPrefs } from '../useViewPrefs.js'
 import { useSunroom } from '../sunroom/useSunroom.js'
 import { wallLabel, wallNumbers } from '../sunroom/wallNumbers.js'
 
-const { plan, unit, canUndo, canRedo, commit, preview, commitFrom, undo, redo } = useFloorPlan()
+const { plan, unit, commit, preview, commitFrom, undo, redo } = useFloorPlan()
+const { showDimensions } = useViewPrefs()
 const { layout } = useSunroom()
 // "Wall 2 (Front)": same numbering as the build summary (display only; see wallNumbers.js)
 const wallNames = computed(() => {
@@ -514,6 +517,10 @@ const {
 } = useWallEditor()
 
 const editorWall = computed(() => (editor.open ? walls.value[editor.wall] : null))
+// hiding the dimensions also closes a length editor that was open on one of them
+watch(showDimensions, (on) => {
+  if (!on) closeEditor()
+})
 
 // ---------------------------------------------------------------------------
 // Keyboard
@@ -565,7 +572,7 @@ function onFit() {
       <rect x="0" y="0" :width="size.w" :height="size.h" fill="url(#plan-grid)" />
 
       <!-- dimension lines -->
-      <g class="dims">
+      <g v-if="showDimensions" class="dims">
         <g v-for="w in walls" :key="'d' + w.index">
           <line :x1="w.extA[0].x" :y1="w.extA[0].y" :x2="w.extA[1].x" :y2="w.extA[1].y" />
           <line :x1="w.extB[0].x" :y1="w.extB[0].y" :x2="w.extB[1].x" :y2="w.extB[1].y" />
@@ -632,6 +639,7 @@ function onFit() {
         </button>
 
         <button
+          v-if="showDimensions"
           class="dim-label"
           :class="{ active: editor.wall === w.index }"
           title="Edit length"
@@ -648,6 +656,7 @@ function onFit() {
         </button>
 
         <ConstraintToggles
+          v-if="showDimensions"
           class="wall-toggles"
           :style="{ left: w.toggles.x + 'px', top: w.toggles.y + 'px' }"
           :layout="w.togglesLayout"
@@ -717,23 +726,7 @@ function onFit() {
     </div>
 
     <!-- toolbar -->
-    <div class="toolbar dv-bar" @pointerdown.stop>
-      <div class="dv-bar">
-        <button class="dv-btn" data-tip="Undo (Ctrl+Z)" aria-label="Undo" :disabled="!canUndo" @click="onUndo">
-          <span class="material-icons" aria-hidden="true">undo</span>
-        </button>
-        <button class="dv-btn" data-tip="Redo (Ctrl+Y)" aria-label="Redo" :disabled="!canRedo" @click="onRedo">
-          <span class="material-icons" aria-hidden="true">redo</span>
-        </button>
-        <button class="dv-btn" data-tip="Fit to Zoom" aria-label="Fit to Zoom" @click="onFit">
-          <span class="material-icons" aria-hidden="true">restart_alt</span>
-        </button>
-      </div>
-      <div class="dv-seg">
-        <button :class="{ on: unit === 'in' }" title="Inches" @click="unit = 'in'">in.</button>
-        <button :class="{ on: unit === 'mm' }" title="Millimeters" @click="unit = 'mm'">mm</button>
-      </div>
-    </div>
+    <CanvasToolbar @undo="onUndo" @redo="onRedo" @fit="onFit" />
 
     <transition name="fade">
       <div v-if="message" class="message">{{ message }}</div>
@@ -823,12 +816,6 @@ function onFit() {
     padding: 6px 10px;
   }
 }
-@media (max-width: 768px) {
-  .toolbar {
-    top: 8px;
-    left: 8px;
-  }
-}
 
 .overlay {
   position: absolute;
@@ -911,12 +898,6 @@ function onFit() {
   transform: translate(-50%, -50%);
 }
 
-.toolbar {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  gap: 8px;
-}
 
 .chamfer-btn {
   position: absolute;

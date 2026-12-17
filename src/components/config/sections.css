@@ -133,7 +133,7 @@
   margin: 0;
 }
 
-/* finish swatches (Model tab) */
+/* finish swatches (Color tab) */
 .cfg .look-row {
   display: flex;
   align-items: center;
@@ -221,4 +221,11 @@
   font-weight: 400;
   font-size: 10px;
   opacity: 0.8;
+}
+
+/* a section header's buttons (e.g. Reset + help) */
+.cfg .head-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }

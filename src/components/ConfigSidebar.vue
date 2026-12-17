@@ -3,15 +3,15 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import BuildSummary from './BuildSummary.vue'
 import PanelLimitsSection from './PanelLimitsSection.vue'
 import RoofPanelsSection from './RoofPanelsSection.vue'
-import ModelSection from './config/ModelSection.vue'
 import RoofStyleSection from './config/RoofStyleSection.vue'
 import LookSection from './config/LookSection.vue'
 import HeightsSection from './config/HeightsSection.vue'
 import WallSection from './config/WallSection.vue'
 import WindowsDoorsSection from './config/WindowsDoorsSection.vue'
-import RowsSection from './config/RowsSection.vue'
+import CellsSection from './config/CellsSection.vue'
 import WallOverhangSection from './config/WallOverhangSection.vue'
 import FloorSection from './config/FloorSection.vue'
+import HelpTip from './config/HelpTip.vue'
 import { SECTIONS_4SEASON } from '../sunroom/spec4season.js'
 import { computeRoof } from '../sunroom/roofPanels.js'
 import { useConfigTab } from '../useConfigTab.js'
@@ -127,17 +127,19 @@ onBeforeUnmount(() => {
         <div v-show="open[t.id]" class="blk-body">
           <template v-if="t.id === 'structure'">
             <section>
-              <div class="sec-head"><span class="dv-title">Floor plan</span></div>
-              <ul class="tips">
-                <li>Drag a corner to reshape the room; corners near 90° / 45° snap (hold Alt to drag freely).</li>
-                <li>Click a wall's dimension to type its length, set its orientation, or make it the house wall.</li>
-                <li><span class="material-icons" aria-hidden="true">add</span> on a wall adds a corner; <b>45°</b> at a square corner makes a corner wall.</li>
-              </ul>
+              <div class="sec-head">
+                <span class="dv-title">Floor plan</span>
+                <HelpTip label="How to edit the floor plan">
+                  <ul>
+                    <li>Drag a corner to reshape the room; corners near 90° / 45° snap (hold Alt to drag freely).</li>
+                    <li>Click a wall's dimension to type its length, set its orientation, or make it the house wall.</li>
+                    <li><span class="material-icons" aria-hidden="true">add</span> on a wall adds a corner; <b>45°</b> at a square corner makes a corner wall.</li>
+                  </ul>
+                </HelpTip>
+              </div>
             </section>
             <HeightsSection :layout="layout" :unit="unit" />
           </template>
-
-          <ModelSection v-else-if="t.id === 'model'" :layout="layout" />
 
           <template v-else-if="t.id === 'wall'">
             <WallSection :layout="layout" :unit="unit" @count="(i, n) => emit('count', i, n)" />
@@ -146,7 +148,7 @@ onBeforeUnmount(() => {
 
           <WindowsDoorsSection v-else-if="t.id === 'panel'" :layout="layout" :unit="unit" />
 
-          <RowsSection v-else-if="t.id === 'rows'" :layout="layout" />
+          <CellsSection v-else-if="t.id === 'cells'" :layout="layout" />
 
           <template v-else-if="t.id === 'roof'">
             <RoofStyleSection :layout="layout" />
@@ -243,18 +245,6 @@ onBeforeUnmount(() => {
 }
 .blk-body {
   padding: 8px 16px 12px;
-}
-.tips {
-  margin: 0;
-  padding-left: 16px;
-  line-height: 1.5;
-}
-.tips li + li {
-  margin-top: 4px;
-}
-.tips .material-icons {
-  font-size: 13px;
-  vertical-align: -2px;
 }
 
 /* build summary, folded under the tab content */

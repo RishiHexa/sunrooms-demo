@@ -1,6 +1,7 @@
 <script setup>
 import { computed, inject, ref, shallowRef, watch } from 'vue'
 import WallPicker from './WallPicker.vue'
+import HelpTip from './HelpTip.vue'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
 import { clearPanelOptions } from '../../floorplan/geometry.js'
 import { choosePanelOption, choosePanelProduct, typeAvailability } from '../../sunroom/panelOptions.js'
@@ -74,10 +75,19 @@ function resetOptions() {
   <section>
     <div class="sec-head">
       <span class="dv-title">Windows &amp; doors</span>
+      <span class="head-btns">
+        <HelpTip label="How to edit panels">
+          <p>
+            In the wall elevation under the 3D view: double-click a panel to select it (Ctrl + click for several) and change
+            its type or width there; drag the joint between two panels to resize them. With one panel selected, "Copy
+            formatting" copies it to other panels.
+          </p>
+        </HelpTip>
       <button class="dv-act sm" :disabled="!planWall || planWall.house || !planWall.windows" title="All panels back to Fixed, no transom" @click="resetOptions">
         <span class="material-icons" aria-hidden="true">restart_alt</span>
         Reset
       </button>
+      </span>
     </div>
     <WallPicker :layout="layout" />
     <p v-if="!planWall" class="empty">Pick a wall above, or click a wall in the 3D view.</p>
@@ -120,11 +130,6 @@ function resetOptions() {
         Panels numbered left → right, seen from outside. Width limits:
         {{ layoutWall.limits.label.toLowerCase() }} {{ exact(layoutWall.limits.min) }}–{{ exact(layoutWall.limits.max) }}.
         A door is a fixed {{ exact(spec.doorWidth) }} opening, one per wall. Glass, sashes and the door leaf are visual only.
-      </p>
-      <p class="note">
-        In the wall elevation under the 3D view: double-click a panel to select it (Ctrl + click for several) and change
-        its type or width there; drag the joint between two panels to resize them. With one panel selected, "Copy
-        formatting" copies it to other panels.
       </p>
     </template>
     <p v-else class="empty">Fix this wall's width or panel count first; panel options need a valid layout.</p>
