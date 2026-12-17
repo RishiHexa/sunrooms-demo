@@ -582,6 +582,9 @@ function addInfill(wg, wall, p, ctx) {
     const isMain = j === main
     if (p.type === 'solid') {
       face(a, b, L.z0, L.top, gd, VIS.glassThickness, mats.solidPanel, `p${n}-solid-infill`, { part: 'solid-infill' })
+    } else if (p.kneeSolid && j === 0 && main === 1) {
+      // solid knee fill (SK-1): the lite below the knee rail is solid, like a Solid panel's infill (visual only)
+      face(a, b, L.z0, L.top, gd, VIS.glassThickness, mats.solidPanel, `p${n}-solid-infill-knee`, { part: 'solid-infill' })
     } else if (isMain && p.door) {
       // door leaf stand-in: stile ring + glass, handle on the latch (right) side
       const dd = VIS.sashDepth + 0.5

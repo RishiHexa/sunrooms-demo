@@ -55,7 +55,7 @@ import { choosePanelOption, choosePanelSize } from './panelOptions.js'
 import { formatInches } from '../floorplan/units.js'
 
 const wallOf = (layout, i) => layout.walls.find((w) => w.index === i) ?? null
-const sameOption = (a, b) => a.type === b.type && !!a.transom === !!b.transom
+const sameOption = (a, b) => a.type === b.type && !!a.transom === !!b.transom && !!a.kneeSolid === !!b.kneeSolid
 const typeLabelOf = (spec, id) => spec.panelTypes.find((t) => t.id === id)?.label ?? null
 const SIZE_FIELDS = ['width', 'kneeTop', 'transomClear']
 /**
@@ -112,7 +112,7 @@ export function copySourceOf(selection, plan, layout, spec) {
   if (!row) return null // stale cell: the panel has no such row now
 
   const o = panelOption(plan.walls[i], k, spec)
-  const option = { type: o.type, transom: !!o.transom }
+  const option = { type: o.type, transom: !!o.transom, kneeSolid: !!o.kneeSolid }
   const typeLabel = typeLabelOf(spec, option.type)
   if (!typeLabel) return null // not a documented panel type: nothing to copy
   const stored = panelSizeOverride(plan.walls[i], k)
@@ -136,6 +136,7 @@ export function copySourceOf(selection, plan, layout, spec) {
 
   const parts = [typeLabel]
   if (option.transom) parts.push('transom')
+  if (option.kneeSolid) parts.push('solid knee')
   parts.push(door ? 'door width fixed' : formatInches(width))
   if (sizes.kneeTop != null) parts.push(`knee ${formatInches(sizes.kneeTop)}`)
   if (sizes.transomClear != null) parts.push(`transom ${formatInches(sizes.transomClear)} below top`)
@@ -161,6 +162,7 @@ function describeChanges(planWall, lp, source, spec) {
   const out = []
   if (cur.type !== source.option.type) out.push(`${typeLabelOf(spec, cur.type) ?? cur.type} → ${source.typeLabel}`)
   if (supportsTransom(source.option.type) && !!cur.transom !== !!source.option.transom) out.push(source.option.transom ? 'add transom' : 'remove transom')
+  if (supportsTransom(source.option.type) && !!cur.kneeSolid !== !!source.option.kneeSolid) out.push(source.option.kneeSolid ? 'solid knee' : 'glass knee')
   const s = source.sizes
   if ('width' in s && !sameSize(st.width, s.width)) {
     const from = formatInches(lp.width)
@@ -209,7 +211,7 @@ function pasteOn(plan, lay0, target, source, spec) {
   let cur = plan
   let notice = null
   if (!optionSame) {
-    const r = choosePanelOption(plan, i, k, { type: source.option.type, transom: source.option.transom }, spec)
+    const r = choosePanelOption(plan, i, k, { type: source.option.type, transom: source.option.transom, kneeSolid: !!source.option.kneeSolid }, spec)
     if (!r.ok) return { ok: false, error: r.error }
     cur = r.plan
     notice = r.notice

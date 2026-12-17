@@ -65,6 +65,7 @@ export function panelRows(wall, panel, spec) {
     row.index = j
     row.role = role
     row.label = ROW_LABELS[role]
+    row.solid = role === 'solid' || (role === 'knee' && !!panel.kneeSolid) // filled solid, not glass (display only)
   })
   return { rows, rails }
 }
@@ -142,8 +143,16 @@ export function splitRow(option, role) {
   return { ok: false, error: why[role] ?? 'This row cannot be split.' }
 }
 
-/** Change what fills a row. Only the main lite has documented types (the panel type). */
+/** Fills a knee row can take (the panel type has no say in it): glass (default) or solid (stored kneeSolid). */
+export const KNEE_FILLS = Object.freeze(['glass', 'solid'])
+
+/** Change what fills a row. The main lite takes the panel type; the knee row takes glass or solid (SK-1, assumed). */
 export function setRowType(option, role, type) {
+  if (role === 'knee') {
+    if (!KNEE_FILLS.includes(type)) return { ok: false, error: 'The knee row can be glass or solid.' }
+    if (!supportsTransom(option.type)) return { ok: false, error: 'Only window panels (fixed, slider, casement) have a knee row to fill.' }
+    return { ok: true, option: { type: option.type, transom: !!option.transom, kneeSolid: type === 'solid' } }
+  }
   if (!MAIN_ROLES.includes(role)) {
     return { ok: false, error: `The ${ROW_LABELS[role]?.toLowerCase() ?? role} row's fill is not defined in the 4-Season supplier files; only the main row has a type.` }
   }

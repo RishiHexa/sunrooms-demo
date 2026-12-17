@@ -121,8 +121,8 @@ const panels = computed(() => {
           cx: (x0 + x1) / 2,
           cy: (yb + (ytL + ytR) / 2) / 2,
           hPx: yb - Math.max(ytL, ytR),
-          fill: r.role === 'solid' ? 'solid' : r.role === 'door' ? 'door' : 'glass',
-          text: MAIN_ROLES.includes(r.role) ? typeLabel(p.type) : r.label,
+          fill: r.solid ? 'solid' : r.role === 'door' ? 'door' : 'glass',
+          text: MAIN_ROLES.includes(r.role) ? typeLabel(p.type) : r.role === 'knee' && r.solid ? 'Knee · Solid' : r.label,
           yb,
           yt: Math.min(ytL, ytR),
         }
@@ -257,6 +257,16 @@ function doType(type) {
   else apply(setRowType(option.value, singleRow.value.role, type), [mainRoleOf(type)], choosePanelProduct)
 }
 
+/** Knee row fill (glass / solid, stored kneeSolid; no width lock: the panel type is unchanged). */
+const KNEE_CHOICES = [
+  { id: 'glass', label: 'Glass' },
+  { id: 'solid', label: 'Solid' },
+]
+const kneeFill = computed(() => (option.value?.kneeSolid ? 'solid' : 'glass'))
+function doKneeFill(fill) {
+  apply(setRowType(option.value, 'knee', fill), ['knee'], choosePanelOption)
+}
+
 // ---- several panels: rows grouped by panel, all-or-nothing edits ------------------------------
 /**
  * [{ wall, pp, option, rows }] per selected panel (rows = its selected rows, bottom -> top), on every
@@ -306,6 +316,12 @@ const typeSummary = computed(() => {
 })
 /** Every selected row is a main lite (one per panel): the panel type can be set for all of them. */
 const multiMain = computed(() => multi.value && lvl.value === 'row' && groups.value.every((g) => g.rows.length === 1 && MAIN_ROLES.includes(g.rows[0].role)))
+/** Every selected row is a knee row (one per panel): their fill (glass / solid) can be set for all of them. */
+const multiKnee = computed(() => multi.value && lvl.value === 'row' && groups.value.every((g) => g.rows.length === 1 && g.rows[0].role === 'knee'))
+const multiKneeFill = computed(() => {
+  const s = new Set(groups.value.map((g) => (g.option.kneeSolid ? 'solid' : 'glass')))
+  return s.size === 1 ? [...s][0] : null
+})
 /** Several panels with a type picker: panel level, or their main rows. */
 const multiTypes = computed(() => multiMain.value || (multi.value && lvl.value === 'panel'))
 const multiAvailability = computed(() => {
@@ -423,6 +439,20 @@ function doTypeMany(type) {
   const edits = groups.value.map((g) => ({ k: g.pp.k, option: setRowType(g.option, mainRoleOf(g.option.type), type).option }))
   const next = lvl.value === 'panel' ? null : groups.value.map((g) => ({ panel: g.pp.k, role: mainRoleOf(type) }))
   applyMany({ ok: true, edits }, next, choosePanelProducts)
+}
+function doKneeFillMany(fill) {
+  const rs = groups.value.map((g) => ({ g, r: setRowType(g.option, 'knee', fill) }))
+  const bad = rs.find((x) => !x.r.ok)
+  if (bad) {
+    actionError.value = `Panel ${bad.g.pp.k + 1}: ${bad.r.error}`
+    return
+  }
+  if (multiWall.value) {
+    const steps = groupsByWall().map(([wall, gs]) => ({ wall, kind: 'options', edits: rs.filter((x) => gs.includes(x.g)).map((x) => ({ k: x.g.pp.k, option: x.r.option })) }))
+    applyAcross(steps)
+    return
+  }
+  applyMany({ ok: true, edits: rs.map((x) => ({ k: x.g.pp.k, option: x.r.option })) }, groups.value.map((g) => ({ panel: g.pp.k, role: 'knee' })), choosePanelOptions)
 }
 const doMergeMany = () => applyMany(multiMerge.value, groups.value.map((g) => ({ panel: g.pp.k, role: 'main' })))
 const doSplitMany = () => applyMany(multiSplit.value, groups.value.map((g) => ({ panel: g.pp.k, role: 'main' })), choosePanelOptions, true)
@@ -925,7 +955,14 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
                 </button>
               </div>
             </template>
-            <p v-else class="sub">The fill of this row is not defined in the 4-Season supplier files; only the main row has a type.</p>
+            <template v-else-if="singleRow.role === 'knee'">
+              <p class="sub">Knee row fill</p>
+              <div class="types dv-choice">
+                <button v-for="f in KNEE_CHOICES" :key="f.id" :class="{ on: kneeFill === f.id }" @click="doKneeFill(f.id)">{{ f.label }}</button>
+              </div>
+              <p v-if="kneeFill === 'solid'" class="hint">Solid knee: no glass stops in this opening. Assumed (SK-1): same solid infill as a Solid panel; confirm with the supplier.</p>
+            </template>
+            <p v-else class="sub">The fill of this row is not defined in the 4-Season supplier files; only the main and knee rows can be changed.</p>
             <button v-if="splitCheck?.ok" class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplit">Split: add transom</button>
             <p class="hint">Ctrl + click another row to merge, or rows of other panels to select several.</p>
           </template>
@@ -956,7 +993,15 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
             </div>
             <p v-if="!multiType" class="sub">Mixed types: {{ typeSummary }}</p>
           </template>
-          <p v-else-if="groups.every((g) => g.rows.length === 1)" class="sub">Only main rows have a type. Select main rows only to change the panel type.</p>
+          <template v-else-if="multiKnee">
+            <p class="sub">Knee row fill</p>
+            <div class="types dv-choice">
+              <button v-for="f in KNEE_CHOICES" :key="f.id" :class="{ on: multiKneeFill === f.id }" @click="doKneeFillMany(f.id)">{{ f.label }}</button>
+            </div>
+            <p v-if="!multiKneeFill" class="sub">Mixed: some knees are glass, some solid.</p>
+            <p v-else-if="multiKneeFill === 'solid'" class="hint">Solid knees: no glass stops in those openings. Assumed (SK-1); confirm with the supplier.</p>
+          </template>
+          <p v-else-if="groups.every((g) => g.rows.length === 1)" class="sub">Only main rows have a type, and knee rows a glass / solid fill. Select main rows only, or knee rows only.</p>
           <p v-if="multiSplit && !multiSplit.ok" class="why">{{ multiSplit.error }}</p>
           <template v-else-if="multiSplit">
             <button class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplitMany">
