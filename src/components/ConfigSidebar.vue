@@ -1,8 +1,9 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import BuildSummary from './BuildSummary.vue'
 import PanelLimitsSection from './PanelLimitsSection.vue'
 import RoofPanelsSection from './RoofPanelsSection.vue'
+import ModelSection from './config/ModelSection.vue'
 import RoofStyleSection from './config/RoofStyleSection.vue'
 import LookSection from './config/LookSection.vue'
 import HeightsSection from './config/HeightsSection.vue'
@@ -16,9 +17,10 @@ import { computeRoof } from '../sunroom/roofPanels.js'
 import { useConfigTab } from '../useConfigTab.js'
 
 /**
- * Left sidebar: the controls of the current configurator tab, and the build summary folded
- * underneath. Layout only: every control is an existing one, applying its edits through the
- * same plan operations as before (see each section).
+ * Left sidebar. A tab slider on top, then ONE scrolling column holding every tab's section, then
+ * the build summary folded underneath. Clicking a tab scrolls to its section; scrolling the column
+ * moves the selected tab to the section at the top. Layout only: every control is an existing one,
+ * applying its edits through the same plan operations as before (see each section).
  */
 const props = defineProps({
   layout: { type: Object, required: true },
@@ -28,59 +30,166 @@ const props = defineProps({
 const emit = defineEmits(['count'])
 
 const { tab, TABS } = useConfigTab()
-const current = computed(() => TABS.find((t) => t.id === tab.value) ?? TABS[0])
-const number = computed(() => TABS.indexOf(current.value) + 1)
-
-const roof = computed(() => (tab.value === 'roof' ? computeRoof(props.layout, SECTIONS_4SEASON) : null))
+const roof = computed(() => computeRoof(props.layout, SECTIONS_4SEASON))
 
 const summaryOpen = ref(true)
 const errorCount = computed(() => props.layout.errors.length)
+
+// ---- collapsible section headers ----
+const open = reactive(Object.fromEntries(TABS.map((t) => [t.id, true])))
+
+// ---- tab slider <-> scrolling column ----
+const scroller = ref(null)
+const strip = ref(null)
+const spacer = ref(0) // room under the last section so that every section can reach the top
+
+const sections = () => [...(scroller.value?.querySelectorAll('[data-tab]') ?? [])]
+const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+// While a tab click is scrolling the column, the scroll must not move the selection again.
+let locked = false
+let lockTimer = 0
+let raf = 0
+const HAS_SCROLLEND = typeof window !== 'undefined' && 'onscrollend' in window
+
+function release() {
+  locked = false
+  clearTimeout(lockTimer)
+}
+
+function goTo(id) {
+  tab.value = id
+  open[id] = true
+  nextTick(() => {
+    const sc = scroller.value
+    const el = sc?.querySelector(`[data-tab="${id}"]`)
+    if (!el) return
+    const y = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop
+    locked = true
+    clearTimeout(lockTimer)
+    lockTimer = setTimeout(release, HAS_SCROLLEND ? 2500 : 900) // scrollend releases sooner where it exists
+    sc.scrollTo({ top: y, behavior: reduceMotion() ? 'auto' : 'smooth' })
+    if (Math.abs(sc.scrollTop - y) < 1) release() // already there: no scroll event will follow
+  })
+}
+
+/** The selected tab is the last section whose top has reached the top of the column. */
+function spy() {
+  const sc = scroller.value
+  if (!sc || locked) return
+  const edge = sc.getBoundingClientRect().top + 12
+  let cur = null
+  for (const el of sections()) {
+    if (el.getBoundingClientRect().top <= edge) cur = el.dataset.tab
+    else break
+  }
+  if (cur && cur !== tab.value) tab.value = cur
+}
+function onScroll() {
+  if (locked || raf) return
+  raf = requestAnimationFrame(() => {
+    raf = 0
+    spy()
+  })
+}
+
+function measure() {
+  const sc = scroller.value
+  const last = sections().at(-1)
+  if (sc && last) spacer.value = Math.max(0, Math.round(sc.clientHeight - last.offsetHeight))
+}
+
+/** Keep the selected tab inside the slider. */
+function centreTab() {
+  const s = strip.value
+  const b = s?.querySelector('.tab.on')
+  if (!s || !b) return
+  const left = b.offsetLeft - (s.clientWidth - b.offsetWidth) / 2
+  s.scrollTo({ left, behavior: reduceMotion() ? 'auto' : 'smooth' })
+}
+watch(tab, () => nextTick(centreTab))
+
+let ro
+onMounted(() => {
+  ro = new ResizeObserver(measure)
+  ro.observe(scroller.value)
+  const last = sections().at(-1)
+  if (last) ro.observe(last)
+  scroller.value.addEventListener('scrollend', release)
+  measure()
+  centreTab()
+})
+onBeforeUnmount(() => {
+  ro?.disconnect()
+  scroller.value?.removeEventListener('scrollend', release)
+  cancelAnimationFrame(raf)
+  clearTimeout(lockTimer)
+})
 </script>
 
 <template>
   <aside class="cfg-side">
-    <header class="cfg-top">
-      <span class="cfg-num">{{ number }}</span>
-      <h2>{{ current.label }}</h2>
-    </header>
+    <nav ref="strip" class="strip" aria-label="Configurator steps">
+      <button
+        v-for="(t, i) in TABS"
+        :key="t.id"
+        class="tab"
+        :class="{ on: tab === t.id }"
+        :aria-current="tab === t.id ? 'step' : undefined"
+        @click="goTo(t.id)"
+      >
+        <span class="tab-num">{{ i + 1 }}</span>
+        <span class="material-icons tab-ico" aria-hidden="true">{{ t.icon }}</span>
+        <span class="tab-label">{{ t.label }}</span>
+      </button>
+    </nav>
 
-    <div class="cfg cfg-body">
-      <template v-if="tab === 'model'">
-        <RoofStyleSection :layout="layout" />
-        <LookSection />
-      </template>
+    <div ref="scroller" class="cfg cfg-body" @scroll.passive="onScroll">
+      <div v-for="t in TABS" :key="t.id" class="blk" :data-tab="t.id">
+        <button class="blk-head" type="button" :aria-expanded="open[t.id]" @click="open[t.id] = !open[t.id]">
+          <span>{{ t.label }}</span>
+          <span class="material-icons" aria-hidden="true">{{ open[t.id] ? 'expand_less' : 'expand_more' }}</span>
+        </button>
+        <div v-show="open[t.id]" class="blk-body">
+          <template v-if="t.id === 'structure'">
+            <section>
+              <div class="sec-head"><span class="dv-title">Floor plan</span></div>
+              <ul class="tips">
+                <li>Drag a corner to reshape the room; corners near 90° / 45° snap (hold Alt to drag freely).</li>
+                <li>Click a wall's dimension to type its length, set its orientation, or make it the house wall.</li>
+                <li><span class="material-icons" aria-hidden="true">add</span> on a wall adds a corner; <b>45°</b> at a square corner makes a corner wall.</li>
+              </ul>
+            </section>
+            <HeightsSection :layout="layout" :unit="unit" />
+          </template>
 
-      <template v-else-if="tab === 'structure'">
-        <section>
-          <div class="sec-head"><span class="dv-title">Floor plan</span></div>
-          <ul class="tips">
-            <li>Drag a corner to reshape the room; corners near 90° / 45° snap (hold Alt to drag freely).</li>
-            <li>Click a wall's dimension to type its length, set its orientation, or make it the house wall.</li>
-            <li><span class="material-icons" aria-hidden="true">add</span> on a wall adds a corner; <b>45°</b> at a square corner makes a corner wall.</li>
-          </ul>
-        </section>
-        <HeightsSection :layout="layout" :unit="unit" />
-      </template>
+          <ModelSection v-else-if="t.id === 'model'" :layout="layout" />
 
-      <template v-else-if="tab === 'wall'">
-        <WallSection :layout="layout" :unit="unit" @count="(i, n) => emit('count', i, n)" />
-        <PanelLimitsSection :unit="unit" />
-      </template>
+          <template v-else-if="t.id === 'wall'">
+            <WallSection :layout="layout" :unit="unit" @count="(i, n) => emit('count', i, n)" />
+            <PanelLimitsSection :unit="unit" />
+          </template>
 
-      <WindowsDoorsSection v-else-if="tab === 'panel'" :layout="layout" :unit="unit" />
+          <WindowsDoorsSection v-else-if="t.id === 'panel'" :layout="layout" :unit="unit" />
 
-      <RowsSection v-else-if="tab === 'rows'" :layout="layout" />
+          <RowsSection v-else-if="t.id === 'rows'" :layout="layout" />
 
-      <template v-else-if="tab === 'roof'">
-        <RoofPanelsSection v-if="roof && !roof.error" :layout="layout" :unit="unit" :closable="false" />
-        <section v-else>
-          <div class="sec-head"><span class="dv-title">Roof panels</span></div>
-          <p class="empty">{{ roof?.error || 'Roof panels are available once the plan has one house wall.' }}</p>
-        </section>
-        <WallOverhangSection :layout="layout" :unit="unit" />
-      </template>
+          <template v-else-if="t.id === 'roof'">
+            <RoofStyleSection :layout="layout" />
+            <RoofPanelsSection v-if="roof && !roof.error" :layout="layout" :unit="unit" :closable="false" />
+            <section v-else>
+              <div class="sec-head"><span class="dv-title">Roof panels</span></div>
+              <p class="empty">{{ roof?.error || 'Roof panels are available once the plan has one house wall.' }}</p>
+            </section>
+            <WallOverhangSection :layout="layout" :unit="unit" />
+          </template>
 
-      <FloorSection v-else-if="tab === 'floor'" />
+          <LookSection v-else-if="t.id === 'color'" />
+
+          <FloorSection v-else-if="t.id === 'floor'" />
+        </div>
+      </div>
+      <div class="spacer" :style="{ height: spacer + 'px' }" aria-hidden="true"></div>
     </div>
 
     <div class="cfg-summary" :class="{ open: summaryOpen }">
@@ -117,39 +226,102 @@ const errorCount = computed(() => props.layout.errors.length)
   font-size: 11px;
   color: var(--text-2);
 }
-.cfg-top {
+
+/* ---- tab slider ---- */
+.strip {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
-.cfg-num {
+.strip::-webkit-scrollbar {
+  display: none;
+}
+.tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 14px 0 10px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+.tab:hover:not(.on) {
+  background: var(--surface-2);
+}
+.tab.on {
+  background: var(--brand);
+  color: #fff;
+}
+.tab:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+}
+.tab-num {
   width: 22px;
   height: 22px;
   display: grid;
   place-items: center;
+  border: 1.5px solid currentColor;
   border-radius: 50%;
-  background: var(--brand);
-  color: #fff;
   font: 600 11px var(--font-mono);
 }
-h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text);
+.tab-ico {
+  font-size: 18px;
 }
+
+/* ---- one scrolling column of sections ---- */
 .cfg-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px 16px 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
+}
+.blk-head {
+  width: 100%;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.blk:first-child .blk-head {
+  border-top: none;
+}
+.blk-head:hover {
+  background: var(--hover-bg);
+}
+.blk-head:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+}
+.blk-head .material-icons {
+  font-size: 22px;
+  color: var(--text-muted);
+}
+.blk-body {
+  padding: 8px 16px 12px;
 }
 .tips {
   margin: 0;
@@ -173,7 +345,7 @@ h2 {
   border-top: 1px solid var(--border);
 }
 .cfg-summary.open {
-  flex: 0 1 45%;
+  flex: 0 1 40%;
 }
 .sum-toggle {
   flex: 0 0 auto;

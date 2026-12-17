@@ -5,10 +5,10 @@ import { setRoofStyle } from '../../floorplan/geometry.js'
 import { applyStudioRoof } from '../../sunroom/studio.js'
 
 /**
- * Model tab: roof style (plan.roof; absent = lean-to). Moved unchanged from the former
- * Dimensions panel. Shown as 'leanto' = "Studio" (single slope), 'studio' = "A-frame": the stored
- * keys predate the supplier's naming correction of 2026-12-11 and are kept for saved files
- * (floorplan/geometry.js).
+ * Roof tab: roof style (plan.roof; absent = lean-to), as option cards in one row. The choice and
+ * what it stores are unchanged. Shown as 'leanto' = "Studio" (single slope), 'studio' = "A-frame":
+ * the stored keys predate the supplier's naming correction of 2026-12-11 and are kept for saved
+ * files (floorplan/geometry.js). The icons are drawings only.
  */
 const props = defineProps({
   layout: { type: Object, required: true },
@@ -37,20 +37,48 @@ function chooseRoof(style) {
 
 <template>
   <section>
-    <div class="sec-head">
-      <span class="dv-title">Roof style</span>
-      <span class="dv-badge">{{ layout.spec.name }}</span>
-    </div>
-    <div class="roof-style" role="group" aria-label="Roof style">
-      <button class="dv-act sm" :class="{ on: roofStyle === 'leanto' }" :aria-pressed="roofStyle === 'leanto'" title="Studio: single slope, falling from the house to the front gutter" @click="chooseRoof('leanto')">
-        Studio
+    <div class="sec-head"><span class="dv-title">Roof style</span></div>
+    <div class="opt-row" role="radiogroup" aria-label="Roof style">
+      <button
+        class="opt"
+        :class="{ on: roofStyle === 'leanto' }"
+        role="radio"
+        :aria-checked="roofStyle === 'leanto'"
+        title="Studio: single slope, falling from the house to the front gutter"
+        @click="chooseRoof('leanto')"
+      >
+        <span class="opt-art">
+          <svg viewBox="0 0 80 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="8,42 8,10 72,24 72,42" />
+            <line x1="30" y1="15" x2="30" y2="42" stroke-width="1.5" />
+            <line x1="52" y1="20" x2="52" y2="42" stroke-width="1.5" />
+          </svg>
+        </span>
+        <span class="opt-name">Studio</span>
+        <small>Single slope</small>
       </button>
-      <button class="dv-act sm" :class="{ on: roofStyle === 'studio' }" :aria-pressed="roofStyle === 'studio'" title="A-frame: gable roof, ridge out from the house, level side walls, front wall peaked in the middle" @click="chooseRoof('studio')">
-        A-frame
+      <button
+        class="opt"
+        :class="{ on: roofStyle === 'studio' }"
+        role="radio"
+        :aria-checked="roofStyle === 'studio'"
+        title="A-frame: gable roof, ridge out from the house, level side walls, front wall peaked in the middle"
+        @click="chooseRoof('studio')"
+      >
+        <span class="opt-art">
+          <svg viewBox="0 0 80 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="8,42 8,26 40,6 72,26 72,42" />
+            <line x1="24" y1="16" x2="24" y2="42" stroke-width="1.5" />
+            <line x1="40" y1="6" x2="40" y2="42" stroke-width="1.5" />
+            <line x1="56" y1="16" x2="56" y2="42" stroke-width="1.5" />
+          </svg>
+        </span>
+        <span class="opt-name">A-frame</span>
+        <small>Gable</small>
       </button>
     </div>
     <p v-if="roofNoticeText" class="notice">{{ roofNoticeText }}</p>
     <p v-if="error" class="error">{{ error }}</p>
-    <p class="note">Heights and pitch are set on the Structure tab, roof panels on the Roof tab.</p>
+    <p class="note">Heights and pitch are set on the Structure tab.</p>
   </section>
 </template>

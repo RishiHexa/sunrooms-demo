@@ -162,3 +162,63 @@
   border-color: var(--surface);
   box-shadow: 0 0 0 2px var(--brand);
 }
+
+/* option cards in one row (Model, Roof style): a picture box over the name; the chosen card is filled */
+.cfg .opt-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 2px 0 6px;
+}
+.cfg .opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: 600 12px var(--font);
+  cursor: default;
+}
+.cfg button.opt {
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.cfg button.opt:hover:not(.on) {
+  border-color: var(--brand-ink);
+}
+.cfg button.opt:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 1px;
+}
+.cfg .opt.on {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.cfg .opt-art {
+  width: 100%;
+  height: 62px;
+  margin-bottom: 6px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  color: var(--brand-ink);
+}
+.cfg .opt-art svg {
+  width: 80%;
+  height: 48px;
+}
+.cfg .opt-art .material-icons {
+  font-size: 34px;
+}
+.cfg .opt small {
+  font-weight: 400;
+  font-size: 10px;
+  opacity: 0.8;
+}

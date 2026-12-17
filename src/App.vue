@@ -42,17 +42,9 @@ function show(v) {
   if (v === '3d') viewerMounted.value = true
 }
 
-// ---- configurator tabs (layout only: each tab shows existing controls, opens on its view) ----
+// ---- configurator tabs (layout only: the sidebar slider selects a section; the stage follows) ----
 const { tab, TABS } = useConfigTab()
 const showElevation = computed(() => WALL_TABS.includes(tab.value))
-function chooseTab(id) {
-  if (isPhone.value && id === tab.value) {
-    summaryOpen.value = !summaryOpen.value
-    return
-  }
-  tab.value = id
-  if (isPhone.value) summaryOpen.value = true
-}
 watch(
   tab,
   (id) => {
@@ -163,20 +155,6 @@ function onCount(wallIndex, count) {
         Options
       </button>
     </header>
-    <nav class="tabs" aria-label="Configurator steps">
-      <button
-        v-for="(t, i) in TABS"
-        :key="t.id"
-        class="tab"
-        :class="{ on: tab === t.id }"
-        :aria-current="tab === t.id ? 'step' : undefined"
-        @click="chooseTab(t.id)"
-      >
-        <span class="tab-num">{{ i + 1 }}</span>
-        <span class="material-icons tab-ico" aria-hidden="true">{{ t.icon }}</span>
-        <span class="tab-label">{{ t.label }}</span>
-      </button>
-    </nav>
     <div v-if="status" class="status" :class="status.kind" :role="status.kind === 'error' ? 'alert' : 'status'">
       <span class="material-icons" aria-hidden="true">{{ status.kind === 'error' ? 'error_outline' : 'check_circle' }}</span>
       <span class="status-text">{{ status.text }}</span>
@@ -255,62 +233,7 @@ function onCount(wallIndex, count) {
   flex: 0 0 320px;
 }
 
-/* ---- configurator tabs ---- */
-.tabs {
-  flex: 0 0 auto;
-  display: flex;
-  gap: 6px;
-  padding: 6px 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-.tabs::-webkit-scrollbar {
-  display: none;
-}
-.tab {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
-}
-.tab:hover:not(.on) {
-  background: var(--surface-2);
-  border-color: var(--text-faint);
-}
-.tab.on {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
-}
-.tab:focus-visible {
-  outline: 2px solid var(--focus-border);
-  outline-offset: 1px;
-}
-.tab-num {
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  font: 600 11px var(--font-mono);
-}
-.tab-ico {
-  font-size: 18px;
-}
+
 .stage {
   position: relative;
   flex: 1 1 auto;
@@ -367,7 +290,7 @@ function onCount(wallIndex, count) {
 }
 .status {
   position: absolute;
-  top: 96px; /* under the header and the tab bar */
+  top: 46px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
@@ -507,16 +430,6 @@ function onCount(wallIndex, count) {
   }
   .file-btn {
     padding: 0 6px;
-  }
-  .tabs {
-    padding: 6px 8px;
-    gap: 4px;
-  }
-  .tab {
-    padding: 0 10px 0 5px;
-  }
-  .tab-ico {
-    display: none; /* number + label on phones, so more tabs fit */
   }
 }
 </style>
