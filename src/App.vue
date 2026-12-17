@@ -16,6 +16,7 @@ import { useWallEditor } from './floorplan/useWallEditor.js'
 import { useDrillSelection } from './sunroom/useDrillSelection.js'
 import { level as drillLevel, makeSelection } from './sunroom/drill.js'
 import { ALL_LAYERS_ON } from './sunroom/layers.js'
+import { buildShareUrl, decodeShare, shareFromHash } from './floorplan/shareLink.js'
 
 const { isDark, toggleTheme } = useTheme()
 const { plan, unit, commit, loadConfig } = useFloorPlan()
@@ -188,6 +189,27 @@ async function onParts() {
     say('error', `Could not export the parts list: ${e.message}`)
   }
 }
+
+// ---- phone link: laptop shows a QR (ArPanel) holding the layout in the URL fragment; the phone opens it here ----
+provide('arShareUrl', () => buildShareUrl(plan.value, unit.value, look.value))
+const arAutoOpen = ref(false)
+provide('arAutoOpen', arAutoOpen)
+async function openSharedLink() {
+  const value = shareFromHash(location.hash)
+  if (!value) return
+  history.replaceState(null, '', location.pathname + location.search) // the plan is loaded: keep the address bar clean
+  const res = await decodeShare(value)
+  if (!res.ok) {
+    say('error', `Could not open the shared layout: ${res.error}`)
+    return
+  }
+  loadConfig(res.plan, res.unit)
+  if (res.look) setLook(res.look, { persist: false }) // shown, but this phone's saved colours stay
+  arAutoOpen.value = true
+  show('3d')
+  say('ok', 'Layout opened from the link. Tap "View in your space" to see it in AR.')
+}
+openSharedLink()
 
 function onCount(wallIndex, count) {
   const res = setPanelCount(plan.value, wallIndex, count)

@@ -1604,6 +1604,11 @@ const { look } = useLook()
 // AR view (ArPanel.vue + sunroom/arExport.js / arSession.js). VISUAL ONLY: a metre-scaled copy of
 // the shown model; nothing is stored or fed back. Built from the assembled model only.
 const showAr = ref(false)
+const arAutoOpen = inject('arAutoOpen', null) // set by App.vue when the page was opened from a phone link
+if (arAutoOpen?.value) {
+  showAr.value = true
+  arAutoOpen.value = false
+}
 const arBlocked = computed(() =>
   exploded.value ? 'Collapse the exploded view first.' : isolated.value ? 'Exit the isolated part first.' : '',
 )

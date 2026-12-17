@@ -7,7 +7,8 @@
  *  - anywhere: .glb / .usdz downloads (e.g. to send to a phone).
  * The AR copy is built on demand by the viewer (`build`), from what is on screen; nothing is stored.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import qrcode from 'qrcode-generator'
 import { disposeArModel, downloadBlob, exportGlb, exportUsdz, openQuickLook, supportsQuickLook, supportsWebXrAr } from '../sunroom/arExport.js'
 import { TABLETOP, startArSession } from '../sunroom/arSession.js'
 
@@ -20,6 +21,37 @@ const props = defineProps({
   blocked: { type: String, default: '' },
 })
 const emit = defineEmits(['close', 'session'])
+
+// ---- Laptop: QR code that opens this layout on a phone (no backend: the layout travels in the link) ----
+const arShareUrl = inject('arShareUrl', null)
+const qr = ref({ state: 'idle', svg: '', url: '' }) // idle | ready | toolong | error
+const linkCopied = ref(false)
+let qrToken = 0
+async function makeQr() {
+  const token = ++qrToken
+  linkCopied.value = false
+  if (!arShareUrl) return
+  try {
+    const url = await arShareUrl()
+    if (token !== qrToken) return
+    const code = qrcode(0, 'L')
+    code.addData(url, 'Byte')
+    code.make()
+    qr.value = { state: 'ready', svg: code.createSvgTag({ cellSize: 4, margin: 2, scalable: true }), url }
+  } catch (e) {
+    // qrcode-generator throws when the data does not fit the largest code: say so instead of showing a broken code
+    console.error('Phone link failed', e)
+    if (token === qrToken) qr.value = { state: /overflow/i.test(String(e?.message)) ? 'toolong' : 'error', svg: '', url: '' }
+  }
+}
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(qr.value.url)
+    linkCopied.value = true
+  } catch {
+    error.value = 'The link could not be copied.'
+  }
+}
 
 const quickLook = supportsQuickLook()
 const secure = typeof window !== 'undefined' && window.isSecureContext
@@ -137,14 +169,17 @@ onMounted(async () => {
   if (quickLook) prepareUsdz()
   webxr.value = await supportsWebXrAr()
   checking.value = false
+  if (!webxr.value && !quickLook) makeQr()
 })
 watch(
   () => [props.revision, props.blocked],
   () => {
     if (quickLook) prepareUsdz()
+    if (!webxr.value && !quickLook && !checking.value) makeQr()
   },
 )
 onBeforeUnmount(() => {
+  qrToken++
   usdzToken++
   revokeUsdz()
   xr?.end()
@@ -170,10 +205,24 @@ onBeforeUnmount(() => {
         <span class="material-icons" aria-hidden="true">view_in_ar</span>
         {{ usdz.state === 'busy' ? 'Preparing…' : usdz.state === 'error' ? 'Not available' : 'View in your space' }}
       </button>
-      <p v-else-if="!checking" class="ar-note">
-        AR runs on a phone or tablet: open this page in Chrome on Android or Safari on iPhone / iPad.
-        <template v-if="!secure"> The page must be served over https.</template>
-      </p>
+      <div v-else-if="!checking" class="ar-qr">
+        <template v-if="qr.state === 'ready'">
+          <div class="ar-qr-code" role="img" aria-label="QR code: scan with a phone to open this layout in AR" v-html="qr.svg"></div>
+          <p class="ar-note">
+            Scan with your phone's camera to open this layout there, then tap "View in your space". Needs Chrome on Android or
+            Safari on iPhone / iPad.
+          </p>
+          <button class="ar-copy" @click="copyLink">{{ linkCopied ? 'Link copied' : 'Copy link' }}</button>
+        </template>
+        <p v-else-if="qr.state === 'toolong'" class="ar-note warn">
+          This layout is too large for a QR code. Download the .glb / .usdz below and send it to your phone.
+        </p>
+        <p v-else-if="qr.state === 'error'" class="ar-note warn">The phone link could not be made.</p>
+        <p v-else class="ar-note">
+          AR runs on a phone or tablet: open this page in Chrome on Android or Safari on iPhone / iPad.
+          <template v-if="!secure"> The page must be served over https.</template>
+        </p>
+      </div>
       <p class="ar-note">Full size, as shown on screen (hidden layers stay hidden). The house and props are not included.</p>
       <div class="ar-files">
         <span>Download</span>
@@ -266,6 +315,29 @@ onBeforeUnmount(() => {
 }
 .ar-note.warn {
   color: #ffd770;
+}
+.ar-qr-code {
+  width: 180px;
+  margin: 8px auto 0;
+  padding: 6px;
+  border-radius: 6px;
+  background: #fff;
+  line-height: 0;
+}
+.ar-qr-code :deep(svg) {
+  width: 100%;
+  height: auto;
+}
+.ar-copy {
+  display: block;
+  margin: 8px auto 0;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  background: transparent;
+  color: #fff;
+  font: 600 11px/1 var(--font);
+  padding: 5px 10px;
+  cursor: pointer;
 }
 .ar-files {
   display: flex;
