@@ -43,7 +43,7 @@ const FIT_MARGIN_PX = 150
 const FIT_FRACTION = 0.6
 
 const DIM_OFFSET_PX = 65 // distance of dimension line from the wall
-const TOGGLE_GAP_PX = 16 // gap between a dimension label and its constraint toggles
+const TOGGLE_GAP_PX = 34 // gap between a dimension label and its constraint toggles
 const ARC_RADIUS_PX = 30
 
 const toScreen = (p) => ({ x: p.x * view.scale + view.tx, y: p.y * view.scale + view.ty })
@@ -51,6 +51,7 @@ const toWorld = (sx, sy) => ({ x: (sx - view.tx) / view.scale, y: (sy - view.ty)
 
 function fitToView() {
   if (!size.w || !size.h) return
+  stopAnim()
   const b = bounds(plan.value)
   const bw = Math.max(b.maxX - b.minX, 1)
   const bh = Math.max(b.maxY - b.minY, 1)
@@ -79,6 +80,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   window.removeEventListener('keydown', onKeyDown)
+  stopAnim()
   endPointer()
 })
 
@@ -107,13 +109,13 @@ const walls = computed(() => {
     const lengthIn = wallLength(p, i)
     // Push the toggles clear of the label: project the label's half-size onto the normal.
     const labelText = unit.value === 'mm' ? formatMm(lengthIn) : formatInches(lengthIn)
-    const labelHalfW = labelText.length * 3.6 + 4
-    const toggleOffset = DIM_OFFSET_PX + Math.abs(n.x) * labelHalfW + Math.abs(n.y) * 9 + TOGGLE_GAP_PX
+    const labelHalfW = labelText.length * 5.6 + 10
+    const toggleOffset = DIM_OFFSET_PX + Math.abs(n.x) * labelHalfW + Math.abs(n.y) * 14 + TOGGLE_GAP_PX
     // Wall name inside the room, pushed clear of the wall by its half-size along the normal
-    // (11px uppercase with letter-spacing: ~7.6px per character).
+    // (13px uppercase with letter-spacing: ~9px per character).
     const name = wall.house ? 'House' : wallNames.value.get(i) ?? ''
-    const nameHalfW = name.length * 3.8
-    const nameOffset = 10 + Math.abs(n.x) * nameHalfW + Math.abs(n.y) * 7
+    const nameHalfW = name.length * 5.6
+    const nameOffset = 14 + Math.abs(n.x) * nameHalfW + Math.abs(n.y) * 9
     return {
       index: i,
       wall,
@@ -174,7 +176,7 @@ const angles = computed(() => {
 
 // "45° corner" buttons: one outside each square corner between two sunroom walls, on the
 // outward bisector, clear of the angle label.
-const CHAMFER_BTN_PX = 26
+const CHAMFER_BTN_PX = 50
 const chamferButtons = computed(() => {
   const p = plan.value
   const sv = screenVertices.value
@@ -239,6 +241,7 @@ function onVertexDown(i, e) {
   e.stopPropagation()
   closeEditor()
   closeChamfer()
+  stopAnim()
   const start = localPoint(e)
   const v = plan.value.vertices[i]
   const sv = toScreen(v)
@@ -280,6 +283,7 @@ function onBackgroundDown(e) {
     }
     if (touches.size > 2) return
   }
+  stopAnim()
   pointer = { kind: 'pan', start, tx: view.tx, ty: view.ty }
   beginPointer()
 }
@@ -316,6 +320,14 @@ function onPointerMove(e) {
     if (touches.size && !touches.has(e.pointerId)) return
     view.tx = pointer.tx + (p.x - pointer.start.x)
     view.ty = pointer.ty + (p.y - pointer.start.y)
+    const t = performance.now()
+    if (pointer.last && t > pointer.last.t) {
+      const dtp = (t - pointer.last.t) / 1000
+      // smoothed drag velocity, px / s
+      pointer.vx = 0.6 * ((p.x - pointer.last.x) / dtp) + 0.4 * (pointer.vx ?? 0)
+      pointer.vy = 0.6 * ((p.y - pointer.last.y) / dtp) + 0.4 * (pointer.vy ?? 0)
+    }
+    pointer.last = { x: p.x, y: p.y, t }
     return
   }
   // Always solve from the plan as it was at drag start: deterministic, no drift.
@@ -347,17 +359,80 @@ function onPointerUp(e) {
     commitFrom(pointer.before)
     if (pointer.lastError) flash(pointer.lastError)
   }
+  // glide after a quick mouse / pen pan (not touch, not after pausing before release)
+  const flick = pointer?.kind === 'pan' && e.pointerType !== 'touch' && pointer.last && performance.now() - pointer.last.t < 60
+  const gv = flick ? { vx: pointer.vx ?? 0, vy: pointer.vy ?? 0 } : null
   endPointer()
+  if (gv && Math.hypot(gv.vx, gv.vy) > 150) {
+    glide.vx = Math.max(-3000, Math.min(3000, gv.vx))
+    glide.vy = Math.max(-3000, Math.min(3000, gv.vy))
+    kickAnim()
+  }
+}
+
+// Smooth zoom: a wheel notch moves a target scale; the view eases towards it each frame, keeping the
+// world point under the cursor fixed. Pan: a mouse / pen drag glides on release. Visual only (view.*).
+const zoomAnim = { target: 0, p: { x: 0, y: 0 }, world: { x: 0, y: 0 } }
+const glide = { vx: 0, vy: 0 }
+let animFrame = 0
+let animLast = 0
+
+function stopAnim() {
+  cancelAnimationFrame(animFrame)
+  animFrame = 0
+  zoomAnim.target = 0
+  glide.vx = glide.vy = 0
+}
+
+function animate(now) {
+  const dt = Math.min((now - (animLast || now)) / 1000, 0.05)
+  animLast = now
+  let busy = false
+  if (zoomAnim.target) {
+    const k = 1 - Math.exp(-dt * 16)
+    const next = view.scale + (zoomAnim.target - view.scale) * k
+    const done = Math.abs(zoomAnim.target - view.scale) / zoomAnim.target < 0.002
+    view.scale = done ? zoomAnim.target : next
+    view.tx = zoomAnim.p.x - zoomAnim.world.x * view.scale
+    view.ty = zoomAnim.p.y - zoomAnim.world.y * view.scale
+    if (done) zoomAnim.target = 0
+    else busy = true
+  }
+  if (glide.vx || glide.vy) {
+    view.tx += glide.vx * dt
+    view.ty += glide.vy * dt
+    const decay = Math.exp(-dt * 6)
+    glide.vx *= decay
+    glide.vy *= decay
+    if (Math.hypot(glide.vx, glide.vy) < 8) glide.vx = glide.vy = 0
+    else busy = true
+  }
+  if (busy) animFrame = requestAnimationFrame(animate)
+  else {
+    animFrame = 0
+    animLast = 0
+  }
+}
+
+function kickAnim() {
+  if (!animFrame) {
+    animLast = 0
+    animFrame = requestAnimationFrame(animate)
+  }
 }
 
 function onWheel(e) {
   e.preventDefault()
+  glide.vx = glide.vy = 0
   const p = localPoint(e)
-  const before = toWorld(p.x, p.y)
-  const factor = Math.exp(-e.deltaY * 0.0015)
-  view.scale = Math.min(Math.max(view.scale * factor, MIN_SCALE), MAX_SCALE)
-  view.tx = p.x - before.x * view.scale
-  view.ty = p.y - before.y * view.scale
+  // normalise line / page wheels to pixels; clamp so one fast flick cannot jump the whole range
+  const unitPx = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+  const dy = Math.max(-240, Math.min(240, e.deltaY * unitPx))
+  const from = zoomAnim.target || view.scale
+  zoomAnim.target = Math.min(Math.max(from * Math.exp(-dy * 0.001), MIN_SCALE), MAX_SCALE)
+  zoomAnim.p = p
+  zoomAnim.world = toWorld(p.x, p.y)
+  kickAnim()
 }
 
 // ---------------------------------------------------------------------------
@@ -517,25 +592,11 @@ function onFit() {
 
       <!-- vertex handles -->
       <g class="handles">
-        <!-- larger invisible hit area for fingers (only enabled on coarse pointers via CSS) -->
-        <circle
-          v-for="(v, i) in screenVertices"
-          :key="'vt' + i"
-          class="touch-hit"
-          :cx="v.x"
-          :cy="v.y"
-          r="18"
-          @pointerdown="onVertexDown(i, $event)"
-        />
-        <rect
-          v-for="(v, i) in screenVertices"
-          :key="'v' + i"
-          :x="v.x - 4.5"
-          :y="v.y - 4.5"
-          width="9"
-          height="9"
-          @pointerdown="onVertexDown(i, $event)"
-        />
+        <!-- each corner: a big invisible grab area (26 px radius) around a 16 px square -->
+        <g v-for="(v, i) in screenVertices" :key="'v' + i" class="handle" @pointerdown="onVertexDown(i, $event)">
+          <circle class="touch-hit" :cx="v.x" :cy="v.y" r="32" />
+          <rect :x="v.x - 11" :y="v.y - 11" width="22" height="22" rx="4" />
+        </g>
       </g>
     </svg>
 
@@ -726,7 +787,7 @@ function onFit() {
 .wall-name {
   position: absolute;
   transform: translate(-50%, -50%);
-  font-size: 11px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.4px;
   text-transform: uppercase;
@@ -739,26 +800,27 @@ function onFit() {
 }
 .handles rect {
   fill: var(--brand);
+  stroke: #fff;
+  stroke-width: 2;
   cursor: move;
+  pointer-events: none; /* the larger circle below takes the pointer */
 }
-.handles rect:hover {
-  fill: var(--brand-hover);
-}
+/* big invisible grab area around each corner (all pointers, not only fingers) */
 .handles .touch-hit {
   fill: transparent;
-  display: none;
+  cursor: move;
+}
+.handles .touch-hit:hover + rect {
+  fill: var(--brand-hover);
 }
 @media (pointer: coarse) {
-  .handles .touch-hit {
-    display: inline;
-  }
   .split-btn {
-    width: 28px;
-    height: 28px;
-    font-size: 18px;
+    width: 36px;
+    height: 36px;
+    font-size: 22px;
   }
   .dim-label {
-    padding: 4px 7px;
+    padding: 6px 10px;
   }
 }
 @media (max-width: 768px) {
@@ -780,7 +842,8 @@ function onFit() {
 .angle-label {
   position: absolute;
   transform: translate(-50%, -50%);
-  font-size: 12px;
+  font-size: 19px;
+  font-weight: 500;
   color: var(--ink-1);
   background: var(--veil-85);
   border-radius: 8px;
@@ -792,18 +855,21 @@ function onFit() {
 .split-btn {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 18px;
-  height: 18px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   border: none;
   background: var(--surface);
   color: var(--brand-ink);
   display: grid;
   place-items: center;
-  font-size: 14px;
+  font-size: 26px;
   padding: 0;
   cursor: pointer;
   box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+.split-btn .material-icons {
+  font-size: 26px;
 }
 .split-btn:hover {
   background: var(--brand);
@@ -815,29 +881,29 @@ function onFit() {
   transform: translate(-50%, -50%);
   border: none;
   background: var(--surface);
-  padding: 2px 5px;
-  font-size: 13px;
+  padding: 5px 10px;
+  font-size: 20px;
   font-weight: 500;
   color: var(--text);
   cursor: pointer;
   white-space: nowrap;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 .dim-label:hover,
 .dim-label.active {
   box-shadow: 0 0 0 1px var(--brand-ink);
 }
 .frac {
-  font-size: 9px;
+  font-size: 14px;
   margin-left: 1px;
 }
 .frac sup {
-  vertical-align: 4px;
-  font-size: 9px;
+  vertical-align: 5px;
+  font-size: 14px;
 }
 .frac sub {
   vertical-align: -1px;
-  font-size: 9px;
+  font-size: 14px;
 }
 
 .wall-toggles {
@@ -855,14 +921,14 @@ function onFit() {
 .chamfer-btn {
   position: absolute;
   transform: translate(-50%, -50%);
-  height: 20px;
-  min-width: 30px;
-  padding: 0 5px;
-  border-radius: 10px;
+  height: 38px;
+  min-width: 56px;
+  padding: 0 8px;
+  border-radius: 15px;
   border: none;
   background: var(--surface);
   color: var(--brand-ink);
-  font-size: 11px;
+  font-size: 17px;
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.15);
@@ -874,9 +940,9 @@ function onFit() {
 }
 @media (pointer: coarse) {
   .chamfer-btn {
-    height: 28px;
-    min-width: 40px;
-    font-size: 13px;
+    height: 36px;
+    min-width: 52px;
+    font-size: 15px;
   }
 }
 .chamfer-pop {

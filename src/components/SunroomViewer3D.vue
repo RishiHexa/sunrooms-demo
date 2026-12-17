@@ -199,6 +199,12 @@ function init() {
   controls.maxPolarAngle = Math.PI * 0.495
   controls.minDistance = 20
   controls.maxDistance = 3000
+  controls.dampingFactor = 0.08
+  controls.rotateSpeed = 0.5
+  controls.panSpeed = 0.6
+  controls.zoomSpeed = 0.6
+  // wheel zoom is eased (see onWheelCapture) instead of jumping one notch at a time
+  root.value.addEventListener('wheel', onWheelCapture, { capture: true, passive: false })
 
   // image-based light: gives the painted aluminium and the glass something to reflect
   const pmrem = new THREE.PMREMGenerator(renderer)
@@ -253,6 +259,32 @@ function resize() {
   camera.updateProjectionMatrix()
 }
 
+// Smooth wheel zoom. OrbitControls applies each wheel event as an instant dolly step, which feels
+// steppy with a mouse. The wheel is caught first, its delta is queued, and every frame a share of it
+// is handed to OrbitControls as a small synthetic wheel event at the same cursor position, so
+// zoom-to-cursor, distance limits and the camera-flight cancel keep working. View only.
+let wheelPending = 0
+let wheelAt = { x: 0, y: 0 }
+function onWheelCapture(e) {
+  if (e.__smooth) return // our own event on its way to OrbitControls
+  e.preventDefault()
+  e.stopPropagation()
+  const unitPx = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+  wheelPending += Math.max(-240, Math.min(240, e.deltaY * unitPx))
+  wheelAt = { x: e.clientX, y: e.clientY }
+}
+function stepWheel(dt) {
+  if (Math.abs(wheelPending) < 0.5) {
+    wheelPending = 0
+    return
+  }
+  const share = Math.abs(wheelPending) < 4 ? wheelPending : wheelPending * (1 - Math.exp(-dt * 14))
+  wheelPending -= share
+  const ev = new WheelEvent('wheel', { deltaY: share, clientX: wheelAt.x, clientY: wheelAt.y, bubbles: true, cancelable: true })
+  ev.__smooth = true
+  renderer.domElement.dispatchEvent(ev)
+}
+
 let lastTime = 0
 function loop(now = performance.now()) {
   frame = requestAnimationFrame(loop)
@@ -262,6 +294,10 @@ function loop(now = performance.now()) {
   stepExplode(dt)
   stepSlides(dt)
   stepFlight(now)
+  stepWheel(dt)
+  // frame-rate independent damping: same glide at 60, 120 or 144 Hz, and with uneven frame times
+  // (0.08 per frame at 60 Hz, the value used before)
+  controls.dampingFactor = 1 - Math.exp(-dt * 5)
   controls.update()
   syncBatches()
   // renderer.info is reset once per frame (autoReset off) so the stats count the whole frame,
@@ -2015,6 +2051,7 @@ onBeforeUnmount(() => {
   unmounted = true
   cancelAnimationFrame(frame)
   resizeObserver?.disconnect()
+  root.value?.removeEventListener('wheel', onWheelCapture, { capture: true })
   renderer?.domElement.removeEventListener('pointerdown', onPointerDown)
   renderer?.domElement.removeEventListener('pointerup', onPointerUp)
   renderer?.domElement.removeEventListener('pointermove', onPointerMove)
