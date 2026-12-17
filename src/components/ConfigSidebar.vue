@@ -109,6 +109,42 @@ function centreTab() {
 }
 watch(tab, () => nextTick(centreTab))
 
+// ---- drag the slider with the mouse (touch already scrolls it natively) ----
+const DRAG_PX = 4 // below this a press is still a click on a tab
+const drag = reactive({ on: false })
+let press = null // { id, x, left, moved }
+function onStripDown(e) {
+  if (e.pointerType !== 'mouse' || e.button !== 0) return
+  press = { id: e.pointerId, x: e.clientX, left: strip.value.scrollLeft, moved: false }
+}
+function onStripMove(e) {
+  if (!press || e.pointerId !== press.id) return
+  const dx = e.clientX - press.x
+  if (!press.moved) {
+    if (Math.abs(dx) < DRAG_PX) return
+    press.moved = true
+    drag.on = true
+    strip.value.setPointerCapture(e.pointerId) // only once it is a drag, so a plain click still reaches its tab
+  }
+  strip.value.scrollLeft = press.left - dx
+}
+function onStripUp(e) {
+  if (!press || e.pointerId !== press.id) return
+  if (press.moved) {
+    // the release after a drag must not also select the tab under the pointer
+    window.addEventListener('click', (ev) => ev.stopPropagation(), { capture: true, once: true })
+    setTimeout(() => (drag.on = false), 0)
+  }
+  press = null
+}
+// a vertical wheel over the slider scrolls it sideways
+function onStripWheel(e) {
+  const s = strip.value
+  if (!s || s.scrollWidth <= s.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+  e.preventDefault()
+  s.scrollLeft += e.deltaY
+}
+
 let ro
 onMounted(() => {
   ro = new ResizeObserver(measure)
@@ -129,7 +165,17 @@ onBeforeUnmount(() => {
 
 <template>
   <aside class="cfg-side">
-    <nav ref="strip" class="strip" aria-label="Configurator steps">
+    <nav
+      ref="strip"
+      class="strip"
+      :class="{ dragging: drag.on }"
+      aria-label="Configurator steps"
+      @pointerdown="onStripDown"
+      @pointermove="onStripMove"
+      @pointerup="onStripUp"
+      @pointercancel="onStripUp"
+      @wheel="onStripWheel"
+    >
       <button
         v-for="(t, i) in TABS"
         :key="t.id"
@@ -235,6 +281,14 @@ onBeforeUnmount(() => {
   scrollbar-width: none;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
+  cursor: grab;
+  user-select: none;
+}
+.strip.dragging {
+  cursor: grabbing;
+}
+.strip.dragging .tab {
+  pointer-events: none;
 }
 .strip::-webkit-scrollbar {
   display: none;
@@ -243,17 +297,17 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 44px;
-  padding: 0 14px 0 10px;
+  gap: 5px;
+  height: 40px;
+  padding: 0 10px 0 7px;
   border: none;
   border-right: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  cursor: pointer;
+  cursor: inherit;
   transition: background-color 0.15s, color 0.15s;
 }
 .tab:hover:not(.on) {
@@ -268,16 +322,16 @@ onBeforeUnmount(() => {
   outline-offset: -2px;
 }
 .tab-num {
-  width: 22px;
-  height: 22px;
+  width: 19px;
+  height: 19px;
   display: grid;
   place-items: center;
   border: 1.5px solid currentColor;
   border-radius: 50%;
-  font: 600 11px var(--font-mono);
+  font: 600 10px var(--font-mono);
 }
 .tab-ico {
-  font-size: 18px;
+  font-size: 16px;
 }
 
 /* ---- one scrolling column of sections ---- */
