@@ -44,6 +44,24 @@ const grid = computed(() => {
 })
 
 const here = computed(() => sel.value.wall === wall.value)
+/** What is selected on this wall, in words ("2 cells", "Panel 3"), or '' (display only). */
+const picked = computed(() => {
+  if (!here.value) return ''
+  const lvl = level(sel.value)
+  if (lvl === 'row') {
+    const n = sel.value.cells.length
+    if (n === 1) {
+      const c = sel.value.cells[0]
+      return `P${c.panel + 1} · ${ROW_LABELS[c.role] ?? c.role}`
+    }
+    return `${n} cells`
+  }
+  if (lvl === 'panel') {
+    const n = sel.value.panels?.length ?? 0
+    return n === 1 ? `Panel ${sel.value.panels[0] + 1}` : `${n} panels`
+  }
+  return ''
+})
 const isOn = (k, role) => here.value && isCellSelected(sel.value, k, role)
 const additive = (e) => e.ctrlKey || e.metaKey || e.shiftKey
 
@@ -79,11 +97,12 @@ function pickRow(line, e) {
       </HelpTip>
     </div>
     <WallPicker :layout="layout" />
-    <p v-if="!planWall" class="empty">Pick a wall above, or click a wall in the 3D view.</p>
-    <p v-else-if="planWall.house" class="empty">The house wall has no panels. Pick another wall.</p>
-    <p v-else-if="!grid" class="empty">Fix this wall's width or panel count first; cells need a valid layout.</p>
-    <div v-else class="scroller">
-      <div class="grid" :style="{ gridTemplateColumns: `78px repeat(${grid.panels}, minmax(34px, 1fr))` }" role="group" aria-label="Cells of the selected wall">
+    <p v-if="!planWall" class="empty">Pick a wall.</p>
+    <p v-else-if="planWall.house" class="empty">The house wall has no windows.</p>
+    <p v-else-if="!grid" class="empty">This wall can't be built yet: change its width or panel count.</p>
+    <template v-else>
+    <div class="scroller">
+      <div class="grid" :style="{ gridTemplateColumns: `max-content repeat(${grid.panels}, 40px)` }" role="group" aria-label="Cells of the selected wall">
         <span />
         <button v-for="k in grid.panels" :key="'p' + k" class="head" :title="`Select panel ${k}`" @click="pickPanel(k - 1, $event)">P{{ k }}</button>
         <template v-for="line in grid.lines" :key="line.role">
@@ -103,6 +122,11 @@ function pickRow(line, e) {
         </template>
       </div>
     </div>
+    <p v-if="picked" class="picked">
+      <span class="material-icons" aria-hidden="true">check_circle</span>
+      {{ picked }} selected · edit it below the 3D view
+    </p>
+    </template>
   </section>
 </template>
 
@@ -136,8 +160,20 @@ function pickRow(line, e) {
   background: var(--border-soft);
   color: var(--text);
 }
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--brand-ink);
+}
+.picked .material-icons {
+  font-size: 15px;
+}
 .cell {
-  height: 34px;
+  height: 28px;
   min-width: 0;
   padding: 0;
   border: 1px solid var(--border);
@@ -160,7 +196,7 @@ function pickRow(line, e) {
   outline-offset: 1px;
 }
 .none {
-  height: 34px;
+  height: 28px;
   border-radius: 6px;
   background: repeating-linear-gradient(135deg, transparent 0 4px, var(--border-soft) 4px 5px);
 }

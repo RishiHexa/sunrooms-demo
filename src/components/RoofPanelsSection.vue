@@ -44,7 +44,6 @@ function apply(res) {
 }
 
 // ---- overhangs ---------------------------------------------------------------------------------
-const srcText = (s) => (s === 'edge' ? 'set for this edge' : s === 'common' ? 'from “All edges”' : 'default')
 const edges = computed(() => {
   const r = roof.value
   if (!r) return []
@@ -115,7 +114,7 @@ const countText = computed(() => {
 </script>
 
 <template>
-  <section v-if="roof && !roof.error">
+  <section v-if="roof && !roof.error" :class="{ popup: closable }">
     <div class="sec-head">
       <span class="dv-title">Roof panels</span>
       <span class="head-btns">
@@ -130,7 +129,9 @@ const countText = computed(() => {
     </div>
 
     <!-- 1 + 2 -> 3: span and the panels cut from it -->
-    <p class="step">1 · Span <span class="dv-mono">{{ nice(roof.footprint.span) }}</span> = {{ lean ? 'room width' : 'room depth' }} {{ nice(roof.footprint.roomLength) }} + overhangs</p>
+    <div class="sub-head first">
+      <span class="step">1 · Span</span>
+    </div>
     <RoofStrip :roof="roof" :unit="unit" />
     <p class="count">{{ countText }}</p>
 
@@ -144,7 +145,6 @@ const countText = computed(() => {
       :value="stored?.overhang.common ?? null"
       :unit="unit"
       :min="0"
-      hint="One value for the whole roof. An edge value below overrides it; you can also set an edge from its wall."
       @change="setAll"
     />
     <LengthField
@@ -154,7 +154,6 @@ const countText = computed(() => {
       :value="e.value"
       :unit="unit"
       :min="0"
-      :hint="srcText(e.src)"
       @change="(v) => setEdge(e.key, v)"
     />
 
@@ -176,13 +175,7 @@ const countText = computed(() => {
         {{ o.label }}
       </button>
     </div>
-    <p v-if="hasPartial" class="note">
-      Leftover <span class="dv-mono">{{ exact(roof.remainder) }}</span>
-      <template v-if="roof.fill === 'split'"> → <span class="dv-mono">{{ exact(roof.remainder / 2) }}</span> at each end</template>.
-      For whole panels only: take <span class="dv-mono">{{ exact(roof.wholeDown) }}</span> off the span ({{ roof.full }} panels) or add
-      <span class="dv-mono">{{ exact(roof.wholeUp) }}</span> ({{ roof.full + 1 }}).
-    </p>
-    <p v-else class="note">{{ roof.remainder > 1e-6 ? 'The span is narrower than one panel: a single partial panel.' : 'The span is whole panels: no partial panel.' }}</p>
+    <p v-if="!hasPartial" class="note">No partial panel.</p>
 
     <!-- 4: the panel itself -->
     <div class="sub-head">
@@ -199,14 +192,13 @@ const countText = computed(() => {
       :value="roof.panel.width"
       :unit="unit"
       :min="spec.roofPanelMinWidth"
-      :hint="roof.custom.width ? `Standard ${exact(roof.panel.standardWidth)}; this is not a supplier width` : `Supplier standard (minimum ${exact(spec.roofPanelMinWidth)})`"
+      :hint="roof.custom.width ? `Not standard (standard ${exact(roof.panel.standardWidth)})` : ''"
       @change="setWidth"
     />
     <LengthField
       label="Length"
       :value="roof.panel.length"
       :unit="unit"
-      :hint="`Eave to ${lean ? 'house' : 'ridge'} along the slope (maximum ${exact(roof.panel.maxLength)}). Editing it moves the ${lean ? 'front' : 'eave'} overhang.`"
       @change="setLength"
     />
     <LengthField
@@ -214,30 +206,26 @@ const countText = computed(() => {
       :value="roof.panel.thickness"
       :unit="unit"
       :min="0.5"
-      :hint="roof.custom.thickness ? 'Not the supplier depth; confirm with the supplier' : 'Supplier panel depth'"
+      :hint="roof.custom.thickness ? 'Not standard' : ''"
       @change="setDepth"
     />
     <p v-if="error" class="error">{{ error }}</p>
-    <p v-for="(m, i) in roof.notes" :key="'n' + i" class="warn">{{ m }}</p>
 
-    <div class="plist">
-      <div class="prow head"><span>#</span><span class="pw">Width</span><span class="pw">Length</span><span class="pw">Depth</span></div>
-      <div v-for="p in roof.panels" :key="p.index" class="prow" :class="{ part: p.partial }">
-        <span class="pnum">{{ p.index }}</span>
-        <span class="pw">{{ exact(p.width) }}<span v-if="p.partial" class="tag">partial</span></span>
-        <span class="pw">{{ exact(roof.panel.length) }}</span>
-        <span class="pw">{{ exact(roof.panel.thickness) }}</span>
+    <div class="rlist">
+      <div class="rrow head"><span>#</span><span class="rv">Width</span><span class="rv">Length</span><span class="rv">Depth</span></div>
+      <div v-for="p in roof.panels" :key="p.index" class="rrow" :class="{ part: p.partial }">
+        <span class="rnum">{{ p.index }}</span>
+        <span class="rv">{{ exact(p.width) }}<span v-if="p.partial" class="tag">partial</span></span>
+        <span class="rv">{{ exact(roof.panel.length) }}</span>
+        <span class="rv">{{ exact(roof.panel.thickness) }}</span>
       </div>
     </div>
-    <p class="note">
-      {{ roof.panel.typeLabel }}, numbered {{ lean ? 'left → right, seen from outside' : 'from the house to the front, the same on both sides of the ridge' }}.
-      Roof panels are not in the cut list yet.
-    </p>
   </section>
 </template>
 
 <style scoped>
-section {
+/* in a popup the section needs its own padding; inline in the sidebar the sidebar pads it already */
+section.popup {
   padding: 0 14px 14px;
 }
 .head-btns {
@@ -285,11 +273,8 @@ section {
   text-transform: uppercase;
   color: var(--text-muted);
 }
-p.step {
-  text-transform: none;
-  letter-spacing: 0;
-  font: 500 11px var(--font);
-  color: var(--text-2);
+.sub-head.first {
+  margin-top: 0;
 }
 .count {
   margin: 0 0 4px;
@@ -331,41 +316,45 @@ p.step {
   font-size: 11px;
   color: var(--text-2);
 }
-.plist {
+/* roof panel table. Own class names: the sidebar's shared .prow grid (window list) must not apply */
+.rlist {
   margin-top: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  overflow: hidden;
+  overflow-x: auto;
 }
-.prow {
+.rrow {
   display: grid;
-  grid-template-columns: 22px 1fr 1fr 0.7fr;
-  gap: 6px;
+  grid-template-columns: 18px repeat(3, minmax(max-content, 1fr));
+  gap: 8px;
   align-items: center;
-  padding: 4px 8px;
+  padding: 5px 10px;
   font-size: 10px;
 }
-.prow + .prow {
+.rrow + .rrow {
   border-top: 1px solid var(--border-soft);
 }
-.prow.head {
+.rrow.head {
   background: var(--surface-2);
-  font-family: var(--font-title);
+  font: 700 9px var(--font-title);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--text-faint);
 }
-.prow.part {
+.rrow.part {
   background: var(--amber-bg);
 }
-.pw {
+.rv {
   text-align: right;
   font-family: var(--font-mono);
   color: var(--text);
+  white-space: nowrap;
 }
-.prow.head .pw {
+.rrow.head .rv {
   font-family: var(--font-title);
   color: var(--text-faint);
 }
-.pnum {
+.rnum {
   color: var(--text-muted);
 }
 .tag {

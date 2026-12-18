@@ -517,7 +517,6 @@ const editRails = computed(() => {
   const has = { knee: (p) => p.kneeTop != null, transom: (p) => p.transomClear != null }
   return names.filter((n) => ps.every(has[n]))
 })
-const mixedHint = (std) => `Mixed · type a value to set all ${sps.value.length} · standard ${std}`
 
 // slider open / close (visual, animated by the 3D view)
 const slideKey = computed(() => (selPanel.value ? `${props.selection.wall}:${selPanel.value.k}` : ''))
@@ -626,7 +625,6 @@ const copySrcRow = computed(() => (copying.value && onThisWall(copyState.source)
 const copyLastRow = computed(() => (onThisWall(copyState.last) ? cellRow(copyState.last.panel, copyState.last.role) : null))
 const copyOkHere = computed(() => copyMarks.value.length)
 const copyOkElsewhere = computed(() => copy.targets.value.filter((t) => !onThisWall(t)).length)
-const copyWallName = (i) => props.layout.walls.find((w) => w.index === i)?.name ?? ''
 const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 </script>
 
@@ -646,7 +644,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
       <button class="icon help" :class="{ on: showTips }" title="Tips: selecting, resizing, locking" aria-label="Show tips" :aria-expanded="showTips" @click="showTips = !showTips">
         <span class="material-icons" aria-hidden="true">help_outline</span>
       </button>
-      <button class="icon" :title="collapsed ? 'Show elevation' : 'Hide elevation'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+      <button class="icon fold" :title="collapsed ? 'Show elevation' : 'Hide elevation'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
         <span class="material-icons" aria-hidden="true">keyboard_arrow_down</span>
       </button>
       <button class="icon close" title="Close elevation (deselect the wall)" aria-label="Close elevation" @click="emit('select', makeSelection(-1))">
@@ -857,24 +855,13 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
       <!-- ---- copy formatting mode: the side panel is the paste panel ---- -->
       <aside v-if="copying && copyState.source" class="side">
         <p class="lead copy-lead"><span class="material-icons" aria-hidden="true">content_copy</span>Copying {{ copyState.source.label }}</p>
-        <p class="sub">
-          From the {{ copyWallName(copyState.source.wall) }} wall, panel {{ copyState.source.panel + 1 }}<template v-if="!copyState.source.door">
-            · width {{ copyState.source.widthLocked ? 'locked' : 'as laid out' }}, pasted as a lock</template
-          >.
-        </p>
-        <p v-if="copyState.source.widthNote" class="sub">{{ copyState.source.widthNote }}</p>
         <p v-if="copyOkHere || copyOkElsewhere" class="hint">
-          Click <span class="material-icons copy-inline" aria-hidden="true">check_circle</span> on a panel to paste it there; hover it to see what changes.
-          {{ copyOkHere }} panel{{ copyOkHere === 1 ? '' : 's' }} on this wall<template v-if="copyOkElsewhere">, {{ copyOkElsewhere }} on other walls (3D view)</template>.
+          Click <span class="material-icons copy-inline" aria-hidden="true">check_circle</span> on a panel to paste.
         </p>
-        <p v-else class="hint">No other panel can take it: every other panel already has this formatting, or would not fit it.</p>
-        <p v-if="copyState.applied.length" class="sub">{{ copyState.applied.length }} applied · each paste is one undo step</p>
+        <p v-else class="hint">No other panel can take it.</p>
+        <p v-if="copyState.applied.length" class="sub">{{ copyState.applied.length }} applied</p>
         <p v-if="copyState.message" :class="copyState.message.kind === 'error' ? 'error' : 'notice'">{{ copyState.message.text }}</p>
         <button class="act dv-act" @click="copy.stop()">Done applying</button>
-        <p class="foot">
-          <span class="key">Esc</span> also ends copy mode. The whole panel is copied: type, transom, width (as a lock; not for doors) and knee / transom
-          heights. A paste is refused if it would break the wall.
-        </p>
       </aside>
       <aside v-else class="side">
         <!-- several walls (Ctrl + click in the 3D view): the drawn wall is the primary one -->
@@ -883,7 +870,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
           <span class="others-text">{{ othersSummary }}</span>
           <button class="mini dv-act sm" :title="`Keep only the ${wall ? wall.name + ' wall' : 'drawn wall'} selected`" @click="dropOthers">Only this wall</button>
         </div>
-        <p v-if="lvl === 'wall' && !wall?.panels.length" class="hint">Fix this wall's width, panel count or panel types first; panels and rows need a valid layout.</p>
+        <p v-if="lvl === 'wall' && !wall?.panels.length" class="hint">This wall can't be built yet: change its width or panel count.</p>
         <template v-else-if="lvl === 'wall'">
           <div class="stats">
             <div class="stat">
@@ -900,7 +887,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         <!-- one panel -->
         <template v-else-if="lvl === 'panel' && selPanel">
           <p class="lead">Panel {{ selPanel.k + 1 }} · {{ typeLabel(selPanel.p.type) }}<span v-if="selPanel.p.transom"> + transom</span></p>
-          <p class="sub">Opening {{ exact(selPanel.p.width) }} · {{ selPanel.rows.length }} row{{ selPanel.rows.length > 1 ? 's' : '' }}</p>
           <div class="types dv-choice">
             <button
               v-for="t in spec.panelTypes"
@@ -913,7 +899,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               {{ t.label }}
             </button>
           </div>
-          <p class="hint">Double-click a row to select it. Ctrl + click other panels to add them.</p>
         </template>
 
         <!-- several panels (on one wall or on several walls) -->
@@ -931,11 +916,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               {{ t.label }}
             </button>
           </div>
-          <p class="sub">{{ multiType ? '' : 'Mixed types: ' }}{{ typeSummary }}</p>
-          <p v-if="multiWall" class="hint">
-            Type and size changes apply to every selected panel on every selected wall, or to none if one of them cannot take it. Panel counts are kept.
-          </p>
-          <p v-else class="hint">Type and size changes apply to every selected panel, or to none if one of them cannot take it.</p>
+          <p v-if="!multiType" class="sub">Mixed: {{ typeSummary }}</p>
         </template>
 
         <template v-else-if="lvl === 'row' && selPanel">
@@ -960,11 +941,8 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               <div class="types dv-choice">
                 <button v-for="f in KNEE_CHOICES" :key="f.id" :class="{ on: kneeFill === f.id }" @click="doKneeFill(f.id)">{{ f.label }}</button>
               </div>
-              <p v-if="kneeFill === 'solid'" class="hint">Solid knee: no glass stops in this opening. Assumed (SK-1): same solid infill as a Solid panel; confirm with the supplier.</p>
             </template>
-            <p v-else class="sub">The fill of this row is not defined in the 4-Season supplier files; only the main and knee rows can be changed.</p>
             <button v-if="splitCheck?.ok" class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplit">Split: add transom</button>
-            <p class="hint">Ctrl + click another row to merge, or rows of other panels to select several.</p>
           </template>
           <template v-else>
             <p class="lead">{{ selRows.length }} rows · Panel {{ selPanel.k + 1 }}</p>
@@ -998,10 +976,9 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
             <div class="types dv-choice">
               <button v-for="f in KNEE_CHOICES" :key="f.id" :class="{ on: multiKneeFill === f.id }" @click="doKneeFillMany(f.id)">{{ f.label }}</button>
             </div>
-            <p v-if="!multiKneeFill" class="sub">Mixed: some knees are glass, some solid.</p>
-            <p v-else-if="multiKneeFill === 'solid'" class="hint">Solid knees: no glass stops in those openings. Assumed (SK-1); confirm with the supplier.</p>
+            <p v-if="!multiKneeFill" class="sub">Mixed: glass and solid.</p>
           </template>
-          <p v-else-if="groups.every((g) => g.rows.length === 1)" class="sub">Only main rows have a type, and knee rows a glass / solid fill. Select main rows only, or knee rows only.</p>
+          <p v-else-if="groups.every((g) => g.rows.length === 1)" class="sub">Select main rows only, or knee rows only, to change them.</p>
           <p v-if="multiSplit && !multiSplit.ok" class="why">{{ multiSplit.error }}</p>
           <template v-else-if="multiSplit">
             <button class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplitMany">
@@ -1019,7 +996,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
             <button v-if="multiWallRowTools.merge" class="act dv-act" disabled :title="ONE_WALL('rows')">Merge rows</button>
             <p v-if="multiWallRowTools.split || multiWallRowTools.merge" class="why">Select rows on one wall to merge or split them.</p>
           </template>
-          <p class="sub">Each change applies to every selected panel, or to none if one of them cannot take it.</p>
         </template>
 
         <!-- copy formatting: copy this panel's configuration to paste it on other panels (same condition as the 3D copy button) -->
@@ -1040,7 +1016,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               :value="sp.width"
               :unit="unit"
               :disabled="sp.door"
-              :hint="sp.door ? `Door: fixed ${exact(spec.doorWidth)} (supplier)` : sp.locked ? 'Locked · unlocked panels share the rest' : 'Shared equally · type a width to lock it'"
+              :hint="sp.door ? 'A door has a fixed width' : ''"
               @change="(v) => setSize({ width: v })"
             />
             <div v-if="!sp.door" class="size-tools">
@@ -1055,7 +1031,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               label="Knee rail height"
               :value="sp.kneeTop"
               :unit="unit"
-              :hint="`Top of rail above panel bottom · standard ${exact(spec.kneeRailTopAbovePanelBottom)}`"
               @change="(v) => setSize({ kneeTop: v })"
             />
             <LengthField
@@ -1063,7 +1038,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               label="Transom below top"
               :value="sp.transomClear"
               :unit="unit"
-              :hint="`Fin to fin under the top receiver · standard ${exact(spec.transomClearFin)}`"
               @change="(v) => setSize({ transomClear: v })"
             />
             <div v-if="railCustom(name)" class="size-tools">
@@ -1079,13 +1053,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               :value="common('width')"
               :unit="unit"
               :disabled="anyDoor"
-              :hint="
-                anyDoor
-                  ? `A door is selected: its width is fixed ${exact(spec.doorWidth)} (supplier). Select windows only to set a width.`
-                  : common('width') == null
-                    ? `Mixed · type a width to lock all ${sps.length}`
-                    : `Type a width to lock all ${sps.length} · unlocked panels share the rest`
-              "
+              :hint="anyDoor ? 'A door has a fixed width: select windows only' : common('width') == null ? 'Mixed' : ''"
               @change="(v) => setSize({ width: v })"
             />
             <div v-if="!anyDoor && anyLocked" class="size-tools">
@@ -1099,7 +1067,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               label="Knee rail height"
               :value="common('kneeTop')"
               :unit="unit"
-              :hint="common('kneeTop') == null ? mixedHint(exact(spec.kneeRailTopAbovePanelBottom)) : `Top of rail above panel bottom · standard ${exact(spec.kneeRailTopAbovePanelBottom)}`"
+              :hint="common('kneeTop') == null ? 'Mixed' : ''"
               @change="(v) => setSize({ kneeTop: v })"
             />
             <LengthField
@@ -1107,7 +1075,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               label="Transom below top"
               :value="common('transomClear')"
               :unit="unit"
-              :hint="common('transomClear') == null ? mixedHint(exact(spec.transomClearFin)) : `Fin to fin under the top receiver · standard ${exact(spec.transomClearFin)}`"
+              :hint="common('transomClear') == null ? 'Mixed' : ''"
               @change="(v) => setSize({ transomClear: v })"
             />
             <div v-if="railCustom(name)" class="size-tools">
@@ -1121,16 +1089,13 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
           <button v-if="canSlide" class="act dv-act" :class="{ on: isOpen }" @click="emit('slide', slideKey, !isOpen)">
             {{ isOpen ? 'Close window' : 'Open window' }}
           </button>
-          <p v-else class="sub">Not animated: the main opening is raked, and a sliding sash needs a level-topped opening. Add a transom to give it a level top.</p>
-          <p class="sub">Motion follows the supplier's 225 slider macro (interior sash slides, stops 1/8" short); not confirmed for 4-Season.</p>
+          <p v-else class="sub">Add a transom to open this window in the preview.</p>
         </template>
         <template v-for="g in groups" :key="'err' + g.wall + ':' + g.pp.k">
           <p v-for="(e, i) in g.pp.p.errors" :key="'e' + i" class="error">{{ multiWall ? `${wallName(g.wall)} P${g.pp.k + 1}: ` : multi ? `P${g.pp.k + 1}: ` : '' }}{{ e }}</p>
         </template>
-        <p v-if="multiWall" class="sub">Resize grips, merge / split and lock at the current width work on one wall: select panels on one wall to use them.</p>
         <p v-if="actionError" class="error">{{ actionError }}</p>
         <p v-if="noticeText" class="notice">{{ noticeText }}</p>
-        <p class="foot"><span class="key">Esc</span> goes up a level. Glass, sashes and door leaf are visual only.</p>
       </aside>
     </div>
   </section>
@@ -1257,10 +1222,11 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   background: var(--border-soft);
   color: var(--text-2);
 }
-.icon .material-icons {
+/* only the fold chevron turns over when the dock is folded (it used to turn the help and close icons too) */
+.fold .material-icons {
   transition: transform 0.2s;
 }
-.collapsed .icon .material-icons {
+.collapsed .fold .material-icons {
   transform: rotate(180deg);
 }
 .body {

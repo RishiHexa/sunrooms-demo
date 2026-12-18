@@ -91,12 +91,12 @@ function resetOptions() {
       </span>
     </div>
     <WallPicker :layout="layout" />
-    <p v-if="!planWall" class="empty">Pick a wall above, or click a wall in the 3D view.</p>
-    <p v-else-if="planWall.house" class="empty">The house wall has no panels. Pick another wall.</p>
+    <p v-if="!planWall" class="empty">Pick a wall.</p>
+    <p v-else-if="planWall.house" class="empty">The house wall has no windows.</p>
     <template v-else-if="panelRows.length">
       <div class="plist">
         <div class="prow knee-col head">
-          <span>#</span><span>Type</span><span>Transom</span><span title="Knee opening filled solid instead of glass (SK-1, assumed)">Solid knee</span><span class="pw">Opening</span>
+          <span>#</span><span>Type</span><span class="th-c">Transom</span><span class="th-c" title="Solid lower panel instead of glass">Solid knee</span><span class="pw">Width</span>
         </div>
         <div v-for="r in panelRows" :key="r.k" class="prow knee-col">
           <span class="pnum">{{ r.k + 1 }}</span>
@@ -108,10 +108,10 @@ function resetOptions() {
               :disabled="availability[r.k]?.[t.id] && !availability[r.k][t.id].ok"
               :title="availability[r.k]?.[t.id]?.reason ?? ''"
             >
-              {{ t.label }}
+              {{ availability[r.k]?.[t.id] && !availability[r.k][t.id].ok ? `${t.label} (not available)` : t.label }}
             </option>
           </select>
-          <label class="tr" :title="r.type === 'door' ? 'A door gets its header from the door rule (raked walls only)' : r.type === 'solid' ? 'Solid panels have no rails' : '3V: transom rail 10&quot; below the top'">
+          <label class="tr" :title="r.type === 'door' || r.type === 'solid' ? 'Not for this panel type' : 'Add a transom near the top'">
             <input
               type="checkbox"
               :checked="r.transom"
@@ -119,7 +119,7 @@ function resetOptions() {
               @change="setOption(r.k, { transom: $event.target.checked })"
             />
           </label>
-          <label class="tr" :title="r.type === 'door' || r.type === 'solid' ? 'No knee opening on a door or solid panel' : 'Fill the knee opening solid instead of glass (SK-1, assumed: no glass stops there)'">
+          <label class="tr" :title="r.type === 'door' || r.type === 'solid' ? 'Not for this panel type' : 'Solid lower panel instead of glass'">
             <input
               type="checkbox"
               :checked="r.kneeSolid"
@@ -136,12 +136,7 @@ function resetOptions() {
       </div>
       <p v-if="optionError" class="error">{{ optionError }}</p>
       <p v-if="optionNoticeText" class="notice">{{ optionNoticeText }}</p>
-      <p class="note">
-        Panels numbered left → right, seen from outside. Width limits:
-        {{ layoutWall.limits.label.toLowerCase() }} {{ exact(layoutWall.limits.min) }}–{{ exact(layoutWall.limits.max) }}.
-        A door is a fixed {{ exact(spec.doorWidth) }} opening, one per wall. Glass, sashes and the door leaf are visual only.
-      </p>
     </template>
-    <p v-else class="empty">Fix this wall's width or panel count first; panel options need a valid layout.</p>
+    <p v-else class="empty">This wall can't be built yet: change its width or panel count.</p>
   </section>
 </template>

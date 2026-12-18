@@ -4,7 +4,6 @@ import LengthField from '../LengthField.vue'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
 import { resetRoomHeights, setRoomHeights, setStudioHeights } from '../../floorplan/geometry.js'
 import { placePeakJoints } from '../../sunroom/studio.js'
-import { formatInches, formatMm } from '../../floorplan/units.js'
 
 /**
  * Structure tab: room heights. Moved unchanged from the former Dimensions panel. Heights are
@@ -40,11 +39,6 @@ function reset() {
   heightError.value = ''
   commit(resetRoomHeights(plan.value).plan)
 }
-const slopeText = computed(() => {
-  if (!house.value) return ''
-  const perFoot = house.value.slope * 12
-  return props.unit === 'mm' ? `${formatMm(perFoot).replace(' mm', '')} mm per foot` : `${formatInches(perFoot)} per foot`
-})
 
 // ---- stored key 'studio' = "A-frame" ----
 const studio = computed(() => props.layout.studio ?? null)
@@ -87,31 +81,14 @@ function fixPeak() {
         @click="roofStyle === 'studio' ? resetStudio() : reset()"
       >
         <span class="material-icons" aria-hidden="true">restart_alt</span>
-        Reset to default
+        Reset
       </button>
     </div>
     <p v-if="peakNoticeText" class="notice">{{ peakNoticeText }}</p>
     <template v-if="house && roofStyle === 'studio'">
-      <LengthField
-        label="Eave Height"
-        :value="house.eaveHeight"
-        :unit="unit"
-        hint="Top of the top channel at the side walls (level)"
-        @change="setEave"
-      />
-      <LengthField
-        label="Pitch (rise per foot)"
-        :value="house.pitchPerFoot"
-        :unit="unit"
-        hint="Roof rise per 12&quot; toward the ridge; 3 = 3/12"
-        @change="setPitch"
-      />
+      <LengthField label="Wall height" :value="house.eaveHeight" :unit="unit" @change="setEave" />
+      <LengthField label="Roof pitch (rise per foot)" :value="house.pitchPerFoot" :unit="unit" @change="setPitch" />
       <p v-if="heightError" class="error">{{ heightError }}</p>
-      <p class="note">
-        Ridge <span class="dv-mono">{{ unit === 'mm' ? formatMm(house.ridgeHeight) : formatInches(house.ridgeHeight) }}</span>, centred on the room width.
-        <span v-if="studio?.defaults.eave || studio?.defaults.pitch">Default {{ studio.defaults.eave && studio.defaults.pitch ? 'heights' : studio.defaults.eave ? 'eave' : 'pitch' }} from supplier drawing M40294 (assumed AF-2).</span>
-        Built with the 4-Season profiles on assumed values (AF-n); review with the supplier.
-      </p>
       <template v-if="studio?.crossings.length">
         <p class="error">A wall crosses the ridge and is not built: the front needs a peak joint on the ridge.</p>
         <button class="dv-act sm" @click="fixPeak">
@@ -122,25 +99,10 @@ function fixPeak() {
     </template>
     <p v-else-if="heightError && roofStyle === 'studio'" class="error">{{ heightError }}</p>
     <template v-if="house && roofStyle === 'leanto'">
-      <LengthField
-        label="Front Height"
-        :value="house.frontHeight"
-        :unit="unit"
-        hint="Top of the top channel at the front (low) wall"
-        @change="setFront"
-      />
-      <LengthField
-        label="Back Height"
-        :value="house.heightAtHouse"
-        :unit="unit"
-        hint="Top of the top channel at the house wall"
-        @change="setBack"
-      />
+      <LengthField label="Front height" :value="house.frontHeight" :unit="unit" @change="setFront" />
+      <LengthField label="Height at the house" :value="house.heightAtHouse" :unit="unit" @change="setBack" />
       <p v-if="heightError" class="error">{{ heightError }}</p>
-      <p class="note">
-        Roof slope <span class="dv-mono">{{ slopeText }}</span><span v-if="plan.heights?.back == null"> · default slope (back height follows the front height and depth)</span>
-      </p>
     </template>
-    <p v-if="!house" class="note">Heights are available once the plan has one house wall.</p>
+    <p v-if="!house" class="note">Set a house wall first.</p>
   </section>
 </template>

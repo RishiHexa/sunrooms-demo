@@ -1,8 +1,8 @@
 import { ref } from 'vue'
 
 /**
- * Configurator tabs (UI layout only). Each tab is a section of the sidebar's single scrolling
- * column; the tab strip scrolls to a section, and scrolling the column moves the selection. Tabs
+ * Configurator tabs (UI layout only). Each tab is a section of the sidebar's single column, shown
+ * as an accordion: selecting a tab opens its section and closes the others. Tabs
  * never change the plan, the layout or any stored value, and never switch the 2D / 3D view
  * (only the 2D / 3D toggle does).
  */

@@ -73,13 +73,13 @@
 }
 .cfg .prow {
   display: grid;
-  grid-template-columns: 18px minmax(92px, 1fr) 44px 62px;
+  grid-template-columns: 16px minmax(0, 1fr) 50px auto;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 6px 8px;
 }
 .cfg .prow.knee-col {
-  grid-template-columns: 18px minmax(92px, 1fr) 44px 44px 62px; /* + Solid knee column (Panel tab list) */
+  grid-template-columns: 16px minmax(0, 1fr) 50px 50px auto; /* + Solid knee column (Panel tab list) */
 }
 .cfg .prow + .prow {
   border-top: 1px solid var(--border-soft);
@@ -91,9 +91,15 @@
   font-family: var(--font-title);
   font-size: 9px;
   font-weight: 700;
+  line-height: 1.2;
   color: var(--text-faint);
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
+}
+/* a two-word heading ("Solid knee") wraps inside its own column instead of running into the next */
+.cfg .prow.head > .th-c {
+  text-align: center;
+  overflow-wrap: break-word;
 }
 .cfg .prow .pnum {
   font-family: var(--font-mono);
@@ -118,6 +124,7 @@
   text-align: right;
   font-family: var(--font-mono);
   color: var(--text);
+  white-space: nowrap;
 }
 .cfg .prow .pw.locked {
   color: var(--lock-ink);

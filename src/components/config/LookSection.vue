@@ -13,7 +13,7 @@ const swatch = (c) => '#' + c.toString(16).padStart(6, '0')
 
 <template>
   <section>
-    <div class="sec-head"><span class="dv-title">Finish preview</span></div>
+    <div class="sec-head"><span class="dv-title">Colors</span></div>
     <div class="look-row">
       <span class="look-label">Frame</span>
       <div class="swatches" role="radiogroup" aria-label="Frame colour">
@@ -48,6 +48,5 @@ const swatch = (c) => '#' + c.toString(16).padStart(6, '0')
         />
       </div>
     </div>
-    <p class="note">Preview only: kept in the saved file, not in the plan or parts list.</p>
   </section>
 </template>

@@ -79,6 +79,5 @@ function chooseRoof(style) {
     </div>
     <p v-if="roofNoticeText" class="notice">{{ roofNoticeText }}</p>
     <p v-if="error" class="error">{{ error }}</p>
-    <p class="note">Heights and pitch are set on the Structure tab.</p>
   </section>
 </template>

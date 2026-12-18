@@ -231,6 +231,7 @@ function init() {
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', onBlur)
+  window.addEventListener('resize', onWindowResize)
 
   resizeObserver = new ResizeObserver(resize)
   resizeObserver.observe(root.value)
@@ -238,13 +239,36 @@ function init() {
   loop()
 }
 
+// The camera frames a fixed rectangle of the window (the anchor): the canvas as it was when the view
+// was last fitted or the window last resized. When only the canvas moves or changes size inside the
+// window (dragging the sidebar edge), the canvas shows more or less of that same picture, so the
+// model stays where it is on screen instead of sliding and rescaling with the canvas edge. A window
+// resize or Fit re-anchors to the canvas as it is. View only.
+let anchor = null // { left, top, w, h } in window px
+let reanchor = true
+const onWindowResize = () => (reanchor = true)
+
 function resize() {
   const w = root.value.clientWidth
   const h = root.value.clientHeight
   if (!w || !h) return
   renderer.setSize(w, h)
   labelRenderer.setSize(w, h)
-  camera.aspect = w / h
+  if (reanchor || !anchor) setAnchor()
+  applyView()
+}
+function setAnchor() {
+  const r = root.value.getBoundingClientRect()
+  if (!r.width || !r.height) return
+  anchor = { left: r.left, top: r.top, w: r.width, h: r.height }
+  reanchor = false
+}
+function applyView() {
+  if (!anchor) return
+  const r = root.value.getBoundingClientRect()
+  if (!r.width || !r.height) return
+  camera.aspect = anchor.w / anchor.h
+  camera.setViewOffset(anchor.w, anchor.h, r.left - anchor.left, r.top - anchor.top, r.width, r.height)
   camera.updateProjectionMatrix()
 }
 
@@ -295,6 +319,7 @@ function loop(now = performance.now()) {
   renderer.info.reset()
   renderer.render(scene, camera)
   batches.flushRetired() // the new model has drawn: the old batch materials can go
+  updateDimOcclusion()
   labelRenderer.render(scene, camera)
   sampleStats(now)
 }
@@ -413,6 +438,35 @@ function applyDimsVisible() {
   for (const c of dims.children) c.visible = showDimensions.value || c.userData.keep === true
 }
 watch(showDimensions, applyDimsVisible)
+
+// The dimension labels are HTML (CSS2D), drawn over the canvas: the depth test never hides them, so
+// a wall's length showed through the walls / the house in front of it (client review). Each frame,
+// a wall dimension is faded out while a wall surface or the house wall lies between it and the
+// camera. Visual only: the labels' values and the plan are untouched; the unbuilt-corner chips
+// (userData.keep) always stay.
+const occluder = new THREE.Raycaster()
+occluder.layers.enableAll() // the pick surfaces live on LOGICAL_LAYER
+const occTo = new THREE.Vector3()
+const occDir = new THREE.Vector3()
+function updateDimOcclusion() {
+  if (!dims) return
+  const targets = picks && picks.visible && layers.value.walls ? [...picks.children] : []
+  const house = model?.getObjectByName('house-wall')
+  if (house && house.visible && layers.value.walls) targets.push(house)
+  const from = camera.position
+  for (const o of dims.children) {
+    if (!o.isCSS2DObject || o.userData.keep) continue
+    o.getWorldPosition(occTo)
+    const dist = from.distanceTo(occTo)
+    let behind = false
+    if (targets.length && dist > 2) {
+      occluder.set(from, occDir.subVectors(occTo, from).divideScalar(dist))
+      occluder.far = dist - 1 // a surface right at the label is not "in front of" it
+      behind = occluder.intersectObjects(targets, false).length > 0
+    }
+    if (o.element.classList.contains('behind') !== behind) o.element.classList.toggle('behind', behind)
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Wall selection (visual only). Each plan wall gets an invisible pick surface on its exterior
@@ -574,13 +628,17 @@ function applySelection() {
     // a wall selected alone (no panels / rows drilled) has the same yellow look as a selected panel
     const drill = on && (drilled ? !!wallGroup && drilled(o.name) : true)
     const prev = wallGroup && previewed && wallGroup.name === `wall-${previewed.wall}` && previewed.test(o.name)
-    const state = hovered ? STATE.hover : drill ? STATE.drill : prev ? STATE.preview : on ? STATE.highlight : STATE.base
+    // only what is selected lights up: with panels / cells drilled, the rest of their wall stays
+    // plain (it used to take the light-yellow wall highlight, which read as "all of it selected")
+    const state = hovered ? STATE.hover : drill ? STATE.drill : prev ? STATE.preview : on && !drilled ? STATE.highlight : STATE.base
     o.material = state === STATE.hover ? hoverOf(base) : state === STATE.drill ? drillOf(base) : state === STATE.preview ? previewOf(base) : state === STATE.highlight ? highlightOf(base) : base
     meshState.set(o, state)
   })
   statesDirty = true
   for (const m of picks.children) {
-    m.material = parts.has(`wall-${m.userData.wallIndex}`) ? pickSelected : m.userData.unbuilt ? pickUnbuilt : pickHidden
+    // the yellow wash over the wall only when the wall itself is the selection (no panels / cells)
+    const key = `wall-${m.userData.wallIndex}`
+    m.material = parts.has(key) && !parts.get(key) ? pickSelected : m.userData.unbuilt ? pickUnbuilt : pickHidden
     // a hidden pick surface draws nothing (colour and depth writes off): keep it off the drawn layer
     m.layers.set(LOGICAL_LAYER)
     if (m.material !== pickHidden) m.layers.enable(0)
@@ -1943,6 +2001,9 @@ function rebuild() {
 
 function fit() {
   if (!model) return
+  // frame the canvas as it is now (see setAnchor)
+  setAnchor()
+  applyView()
   if (isolated.value) return frameObjects(isolatedMeshes, true)
   const box = new THREE.Box3()
   // frame what is shown (hidden layers excluded); everything when nothing is shown
@@ -2028,6 +2089,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('blur', onBlur)
+  window.removeEventListener('resize', onWindowResize)
   disposeDims()
   disposePicks()
   disposeTabs()
@@ -2119,16 +2181,6 @@ defineExpose({ fit })
       >
         <span class="material-icons" aria-hidden="true">view_in_ar</span>
       </button>
-      <button
-        class="dv-btn"
-        :class="{ on: showStats }"
-        data-tip="Render stats"
-        aria-label="Render stats"
-        :aria-pressed="showStats"
-        @click="toggleStats"
-      >
-        <span class="material-icons" aria-hidden="true">speed</span>
-      </button>
     </div>
 
     <ArPanel
@@ -2139,16 +2191,6 @@ defineExpose({ fit })
       @close="showAr = false"
       @session="onArSession"
     />
-
-    <div v-if="showStats && !showLayers && !showParts && !showAr" class="layers-pop stats-pop" role="status" aria-label="Render stats">
-      <div class="layers-head"><span>Render stats</span></div>
-      <dl class="stats-rows dv-mono">
-        <div><dt>Frame rate</dt><dd>{{ stats.fps.toFixed(0) }} fps <small>{{ stats.ms.toFixed(1) }} ms</small></dd></div>
-        <div><dt>Draw calls</dt><dd>{{ fmtCount(stats.calls) }}</dd></div>
-        <div><dt>Triangles</dt><dd>{{ fmtCount(stats.triangles) }}</dd></div>
-      </dl>
-      <p class="look-note">Last frame, incl. shadow pass.</p>
-    </div>
 
     <div v-if="showLayers" class="layers-pop" role="group" aria-label="Layers">
       <div class="layers-head">
@@ -2238,8 +2280,8 @@ defineExpose({ fit })
         <span class="material-icons copy-ico" aria-hidden="true">content_copy</span>
         <span class="copy-what" :title="copyState.source.widthNote ?? ''">
           Copying <b>{{ copyState.source.label }}</b> —
-          <template v-if="copyOk">click <span class="material-icons copy-check" aria-hidden="true">check</span> on a panel to paste ({{ copyOk }} panel{{ copyOk === 1 ? '' : 's' }})</template>
-          <template v-else>no other panel can take it: every other panel already has this formatting, or would not fit it</template>
+          <template v-if="copyOk">click <span class="material-icons copy-check" aria-hidden="true">check</span> on a panel to paste</template>
+          <template v-else>no other panel can take it</template>
         </span>
         <span v-if="copyState.applied.length" class="copy-n">{{ copyState.applied.length }} applied</span>
         <button class="copy-done" type="button" title="Back to normal mode (Esc)" @click="copy.stop()">
@@ -2247,7 +2289,6 @@ defineExpose({ fit })
           <kbd>Esc</kbd>
         </button>
       </div>
-      <p v-if="copyState.source.widthNote" class="copy-msg">{{ copyState.source.widthNote }}</p>
       <p v-if="copyState.message" class="copy-msg" :class="copyState.message.kind" :role="copyState.message.kind === 'error' ? 'alert' : null">
         {{ copyState.message.text }}
       </p>
@@ -2294,6 +2335,14 @@ defineExpose({ fit })
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
+}
+/* a wall dimension behind a wall / the house (updateDimOcclusion): hidden, and not clickable */
+.viewer :deep(.dim3d) {
+  transition: opacity 0.15s;
+}
+.viewer :deep(.dim3d.behind) {
+  opacity: 0;
+  pointer-events: none;
 }
 .viewer :deep(.dim3d:hover),
 .viewer :deep(.dim3d.active) {
@@ -2477,7 +2526,9 @@ defineExpose({ fit })
   position: absolute;
   top: 12px;
   left: 12px;
-  z-index: 5;
+  /* above the popovers and docks it opens (z 5-7): its tooltips hang down over them and must not be
+     drawn underneath ("Parts list" used to hide behind the Layers popover's "Show all") */
+  z-index: 8;
 }
 .isolation {
   position: absolute;

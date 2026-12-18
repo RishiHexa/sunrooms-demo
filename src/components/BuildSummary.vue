@@ -12,9 +12,6 @@ const props = defineProps({
 const emit = defineEmits(['count'])
 
 const len = (v) => (props.unit === 'mm' ? formatMm(v) : formatInches(v))
-/** Exact value for constants and computed sizes (no 1/16" rounding). */
-const exact = (v) => (props.unit === 'mm' ? formatMm(v) : `${parseFloat(v.toFixed(4))}"`)
-const endLabel = (e) => (e.kind === 'house' ? 'House' : e.cornerKind === '180' ? 'Straight joint' : 'Corner')
 
 const generalErrors = computed(() => props.layout.errors.filter((e) => e.wall == null && e.vertex == null))
 // Walls 1..N in the order you walk past them outside the room (display only; see wallNumbers.js).
@@ -30,13 +27,6 @@ function typesText(w) {
   const parts = [...counts].map(([t, n]) => (n > 1 ? `${label(t)} ×${n}` : label(t)))
   if (transoms) parts.push(`${transoms} transom${transoms > 1 ? 's' : ''}`)
   return parts.join(' · ')
-}
-
-function step(w, delta) {
-  const current = w.count ?? w.countRange?.nMin ?? 1
-  const next = current + delta
-  if (next < 1) return
-  emit('count', w.index, next)
 }
 </script>
 
@@ -75,11 +65,11 @@ function step(w, delta) {
           </template>
           <template v-else>
             <div class="stat">
-              <span class="k">Wall top</span>
+              <span class="k">Front height</span>
               <span class="v">{{ len(layout.house.frontHeight) }}</span>
             </div>
             <div class="stat">
-              <span class="k">At house</span>
+              <span class="k">At the house</span>
               <span class="v">{{ len(layout.house.heightAtHouse) }}</span>
             </div>
           </template>
@@ -96,51 +86,12 @@ function step(w, delta) {
               }}</span>
               Wall {{ i + 1 }}<span v-if="w.name" class="side">({{ w.name }})</span>
             </span>
-            <span class="ends">
-              {{ endLabel(w.leftEnd) }}
-              <span class="material-icons" aria-hidden="true">arrow_right_alt</span>
-              {{ endLabel(w.rightEnd) }}
+            <span v-if="w.count != null" class="ends">
+              {{ w.count }} panel{{ w.count === 1 ? '' : 's' }}<template v-if="w.panels.length"> · {{ typesText(w) }}</template>
             </span>
           </div>
           <span class="len">{{ len(w.length) }}</span>
         </header>
-
-        <div class="count-row">
-          <span class="k">Panels</span>
-          <button v-if="w.requested != null" class="auto dv-act sm" title="Use the automatic panel count" @click="emit('count', w.index, null)">
-            <span class="material-icons" aria-hidden="true">restart_alt</span>
-            Auto
-          </button>
-          <span v-else class="auto-tag dv-badge" title="Panel count is chosen automatically">AUTO</span>
-          <div class="dv-stepper" role="group" aria-label="Panels">
-            <button :disabled="(w.count ?? 1) <= 1" title="Fewer panels" aria-label="Fewer panels" @click="step(w, -1)">
-              <span class="material-icons" aria-hidden="true">remove</span>
-            </button>
-            <span class="dv-value" aria-live="polite">{{ w.count ?? '–' }}</span>
-            <button title="More panels" aria-label="More panels" @click="step(w, 1)">
-              <span class="material-icons" aria-hidden="true">add</span>
-            </button>
-          </div>
-        </div>
-
-        <dl class="facts">
-          <div v-if="w.panelSize != null">
-            <dt>Panel size (X)</dt>
-            <dd :title="len(w.panelSize)">{{ exact(w.panelSize) }}</dd>
-          </div>
-          <div v-if="w.panels.length">
-            <dt>Windows</dt>
-            <dd class="txt">{{ typesText(w) }}</dd>
-          </div>
-          <div v-if="w.doors">
-            <dt>Door opening (D)</dt>
-            <dd>{{ exact(layout.spec.doorWidth) }}</dd>
-          </div>
-          <div>
-            <dt>{{ w.limits.label }}</dt>
-            <dd>{{ len(w.limits.min) }} – {{ len(w.limits.max) }}</dd>
-          </div>
-        </dl>
 
         <div v-if="w.error || w.panels.some((p) => p.errors.length)" class="wall-errors">
           <p v-if="w.error" class="err"><span class="material-icons" aria-hidden="true">error</span>{{ w.error }}</p>
@@ -154,12 +105,6 @@ function step(w, delta) {
         <span class="material-icons" aria-hidden="true">error</span>
         <ul>
           <li>{{ v.message }}</li>
-        </ul>
-      </div>
-      <div v-if="notes.length" class="alert info">
-        <span class="material-icons" aria-hidden="true">info</span>
-        <ul>
-          <li v-for="(n, i) in notes" :key="'n' + i">{{ n }}</li>
         </ul>
       </div>
     </div>

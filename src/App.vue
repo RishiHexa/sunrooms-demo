@@ -239,16 +239,16 @@ function onCount(wallIndex, count) {
           @click="onPdf"
         >
           <span class="material-icons" aria-hidden="true">picture_as_pdf</span>
-          <span class="file-label">{{ exporting ? 'PDF…' : 'PDF' }}</span>
+          <span class="file-label">{{ exporting ? 'Drawings (PDF)…' : 'Drawings (PDF)' }}</span>
         </button>
         <button
           class="file-btn"
           type="button"
-          title="Download the parts list (cut list) as an Excel workbook"
+          title="Download the parts list (cut list) as an Excel workbook (.xlsx)"
           @click="onParts"
         >
-          <span class="material-icons" aria-hidden="true">list_alt</span>
-          <span class="file-label">Parts</span>
+          <span class="material-icons" aria-hidden="true">table_view</span>
+          <span class="file-label">Parts (Excel)</span>
         </button>
         <input ref="fileInput" class="file-input" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" @change="onFileChosen" />
       </div>
@@ -306,11 +306,13 @@ function onCount(wallIndex, count) {
         :aria-valuemax="SIDE_MAX"
         :aria-valuenow="sideWidth"
         tabindex="0"
-        title="Drag to resize (double-click to reset)"
+        title="Drag to resize the panel (double-click to reset)"
         @pointerdown="onSplitDown"
         @keydown="onSplitKey"
         @dblclick="resetSide"
-      ></div>
+      >
+        <span class="split-grip" aria-hidden="true"></span>
+      </div>
       <div class="stage">
         <FloorPlanEditor v-show="view === '2d'" />
         <SunroomViewer3D
@@ -367,6 +369,7 @@ function onCount(wallIndex, count) {
 }
 .side {
   flex: 0 0 320px; /* the real width is set inline from sideWidth */
+  min-width: 0; /* never wider than sideWidth, whatever a section holds */
 }
 .workspace.resizing {
   user-select: none;
@@ -380,23 +383,55 @@ function onCount(wallIndex, count) {
   cursor: col-resize;
   touch-action: none;
 }
-.splitter::after {
+/* the panel edge: a full-height line that lights up on hover / drag */
+.splitter::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color 0.15s;
+}
+.splitter:hover::before,
+.splitter.on::before,
+.splitter:focus-visible::before {
+  background: var(--brand);
+}
+/* the grip: a visible handle with grip dots, so the panel reads as resizable at a glance */
+.split-grip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-muted);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+/* 2 x 3 grip dots, drawn (an icon glyph sat off-centre in the pill) */
+.split-grip::after {
   content: '';
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 6px;
-  height: 56px;
+  width: 8px; /* two 4px columns of dots, centred at 2 and 6 */
+  height: 15px; /* three 5px rows, centred at 2.5, 7.5, 12.5 */
   transform: translate(-50%, -50%);
-  border-radius: 3px;
-  background: var(--brand);
-  box-shadow: 0 0 0 2px var(--surface);
-  transition: background-color 0.15s;
+  background: radial-gradient(circle, currentColor 1.2px, transparent 1.6px) 0 0 / 4px 5px;
 }
-.splitter:hover::after,
-.splitter.on::after,
-.splitter:focus-visible::after {
-  background: var(--brand-hover);
+.splitter:hover .split-grip,
+.splitter.on .split-grip,
+.splitter:focus-visible .split-grip {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
 }
 .splitter:focus-visible {
   outline: none;
@@ -445,6 +480,9 @@ function onCount(wallIndex, count) {
 }
 .file-btn .material-icons {
   font-size: 20px;
+}
+.file-label {
+  white-space: nowrap;
 }
 .file-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.15);

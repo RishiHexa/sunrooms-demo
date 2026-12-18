@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import BuildSummary from './BuildSummary.vue'
 import PanelLimitsSection from './PanelLimitsSection.vue'
 import RoofPanelsSection from './RoofPanelsSection.vue'
@@ -9,18 +9,17 @@ import HeightsSection from './config/HeightsSection.vue'
 import WallSection from './config/WallSection.vue'
 import WindowsDoorsSection from './config/WindowsDoorsSection.vue'
 import CellsSection from './config/CellsSection.vue'
-import WallOverhangSection from './config/WallOverhangSection.vue'
 import FloorSection from './config/FloorSection.vue'
-import HelpTip from './config/HelpTip.vue'
 import { SECTIONS_4SEASON } from '../sunroom/spec4season.js'
 import { computeRoof } from '../sunroom/roofPanels.js'
 import { useConfigTab } from '../useConfigTab.js'
 
 /**
- * Left sidebar: ONE scrolling column holding every tab's section, then
- * the build summary folded underneath. The tab bar (ConfigTabs.vue) sits above, across the full width; selecting a tab scrolls to its section; scrolling the column
- * moves the selected tab to the section at the top. Layout only: every control is an existing one,
- * applying its edits through the same plan operations as before (see each section).
+ * Left sidebar: ONE scrolling column holding every tab's section as an accordion (one section open
+ * at a time: the selected tab's), then the build summary folded underneath. The tab bar
+ * (ConfigTabs.vue) sits above, across the full width; selecting a tab opens its section and closes
+ * the others; opening a section from its header selects its tab. Layout only: every control is an
+ * existing one, applying its edits through the same plan operations as before (see each section).
  */
 const props = defineProps({
   layout: { type: Object, required: true },
@@ -35,111 +34,52 @@ const roof = computed(() => computeRoof(props.layout, SECTIONS_4SEASON))
 const summaryOpen = ref(true)
 const errorCount = computed(() => props.layout.errors.length)
 
-// ---- collapsible section headers ----
-const open = reactive(Object.fromEntries(TABS.map((t) => [t.id, true])))
+// ---- accordion: only the selected tab's section is open (client review: all open was confusing) ----
+const open = reactive(Object.fromEntries(TABS.map((t) => [t.id, t.id === tab.value])))
 
-// ---- tab slider <-> scrolling column ----
 const scroller = ref(null)
-const spacer = ref(0) // room under the last section so that every section can reach the top
-
-const sections = () => [...(scroller.value?.querySelectorAll('[data-tab]') ?? [])]
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-// While a tab click is scrolling the column, the scroll must not move the selection again.
-let locked = false
-let lockTimer = 0
-let raf = 0
-const HAS_SCROLLEND = typeof window !== 'undefined' && 'onscrollend' in window
-
-function release() {
-  locked = false
-  clearTimeout(lockTimer)
-}
-
-function goTo(id) {
+/** Open one section, close the others, and bring its header to the top of the column. */
+function openOnly(id) {
+  for (const t of TABS) open[t.id] = t.id === id
   tab.value = id
-  open[id] = true
   nextTick(() => {
     const sc = scroller.value
     const el = sc?.querySelector(`[data-tab="${id}"]`)
     if (!el) return
     const y = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop
-    locked = true
-    clearTimeout(lockTimer)
-    lockTimer = setTimeout(release, HAS_SCROLLEND ? 2500 : 900) // scrollend releases sooner where it exists
     sc.scrollTo({ top: y, behavior: reduceMotion() ? 'auto' : 'smooth' })
-    if (Math.abs(sc.scrollTop - y) < 1) release() // already there: no scroll event will follow
   })
 }
 
-/** The selected tab is the last section whose top has reached the top of the column. */
-function spy() {
-  const sc = scroller.value
-  if (!sc || locked) return
-  const edge = sc.getBoundingClientRect().top + 12
-  let cur = null
-  for (const el of sections()) {
-    if (el.getBoundingClientRect().top <= edge) cur = el.dataset.tab
-    else break
-  }
-  if (cur && cur !== tab.value) tab.value = cur
-}
-function onScroll() {
-  if (locked || raf) return
-  raf = requestAnimationFrame(() => {
-    raf = 0
-    spy()
-  })
+/** Tab bar / 3D selection: open that tab's section. */
+function goTo(id) {
+  openOnly(id)
 }
 
-function measure() {
-  const sc = scroller.value
-  const last = sections().at(-1)
-  if (sc && last) spacer.value = Math.max(0, Math.round(sc.clientHeight - last.offsetHeight))
+/** A section header: opening it is the same as choosing its tab; pressing the open one folds it. */
+function onHead(id) {
+  if (open[id]) open[id] = false
+  else openOnly(id)
 }
 
-let ro
-onMounted(() => {
-  ro = new ResizeObserver(measure)
-  ro.observe(scroller.value)
-  const last = sections().at(-1)
-  if (last) ro.observe(last)
-  scroller.value.addEventListener('scrollend', release)
-  measure()
-})
 defineExpose({ goTo })
-onBeforeUnmount(() => {
-  ro?.disconnect()
-  scroller.value?.removeEventListener('scrollend', release)
-  cancelAnimationFrame(raf)
-  clearTimeout(lockTimer)
-})
 </script>
 
 <template>
-  <aside class="cfg-side">
-    <div ref="scroller" class="cfg cfg-body" @scroll.passive="onScroll">
-      <div v-for="t in TABS" :key="t.id" class="blk" :data-tab="t.id">
-        <button class="blk-head" type="button" :aria-expanded="open[t.id]" @click="open[t.id] = !open[t.id]">
-          <span>{{ t.label }}</span>
+  <aside class="cfg-side" :class="{ 'sum-open': summaryOpen }">
+    <div ref="scroller" class="cfg cfg-body">
+      <div v-for="t in TABS" :key="t.id" class="blk" :class="{ open: open[t.id] }" :data-tab="t.id">
+        <button class="blk-head" type="button" :aria-expanded="open[t.id]" @click="onHead(t.id)">
+          <span class="blk-title">
+            <span class="material-icons blk-ico" aria-hidden="true">{{ t.icon }}</span>
+            {{ t.label }}
+          </span>
           <span class="material-icons" aria-hidden="true">{{ open[t.id] ? 'expand_less' : 'expand_more' }}</span>
         </button>
         <div v-show="open[t.id]" class="blk-body">
-          <template v-if="t.id === 'structure'">
-            <section>
-              <div class="sec-head">
-                <span class="dv-title">Floor plan</span>
-                <HelpTip label="How to edit the floor plan">
-                  <ul>
-                    <li>Drag a corner to reshape the room; corners near 90° / 45° snap (hold Alt to drag freely).</li>
-                    <li>Click a wall's dimension to type its length, set its orientation, or make it the house wall.</li>
-                    <li><span class="material-icons" aria-hidden="true">add</span> on a wall adds a corner; <b>45°</b> at a square corner makes a corner wall.</li>
-                  </ul>
-                </HelpTip>
-              </div>
-            </section>
-            <HeightsSection :layout="layout" :unit="unit" />
-          </template>
+          <HeightsSection v-if="t.id === 'structure'" :layout="layout" :unit="unit" />
 
           <template v-else-if="t.id === 'wall'">
             <WallSection :layout="layout" :unit="unit" @count="(i, n) => emit('count', i, n)" />
@@ -155,9 +95,8 @@ onBeforeUnmount(() => {
             <RoofPanelsSection v-if="roof && !roof.error" :layout="layout" :unit="unit" :closable="false" />
             <section v-else>
               <div class="sec-head"><span class="dv-title">Roof panels</span></div>
-              <p class="empty">{{ roof?.error || 'Roof panels are available once the plan has one house wall.' }}</p>
+              <p class="empty">{{ roof?.error || 'Set a house wall first.' }}</p>
             </section>
-            <WallOverhangSection :layout="layout" :unit="unit" />
           </template>
 
           <LookSection v-else-if="t.id === 'color'" />
@@ -165,7 +104,6 @@ onBeforeUnmount(() => {
           <FloorSection v-else-if="t.id === 'floor'" />
         </div>
       </div>
-      <div class="spacer" :style="{ height: spacer + 'px' }" aria-hidden="true"></div>
     </div>
 
     <div class="cfg-summary" :class="{ open: summaryOpen }">
@@ -195,6 +133,8 @@ onBeforeUnmount(() => {
 .cfg-side {
   height: 100%;
   min-height: 0;
+  min-width: 0; /* a wide row inside must never widen the panel (it used to grow when a section opened) */
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -207,7 +147,9 @@ onBeforeUnmount(() => {
 .cfg-body {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable; /* the scrollbar appearing must not shift the content sideways */
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -243,11 +185,27 @@ onBeforeUnmount(() => {
   font-size: 22px;
   color: var(--text-muted);
 }
+.blk-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.blk-head .blk-ico {
+  font-size: 18px;
+}
+.blk.open .blk-head {
+  background: var(--surface);
+  color: var(--brand-ink);
+}
+.blk.open .blk-head .blk-ico {
+  color: var(--brand-ink);
+}
 .blk-body {
   padding: 8px 16px 12px;
 }
 
-/* build summary, folded under the tab content */
+/* build summary, folded under the tab content. Open, it gets at least 40% of the column (it used to
+   be squeezed to its header whenever the sections above were long) and any room the sections leave. */
 .cfg-summary {
   flex: 0 0 auto;
   display: flex;
@@ -255,8 +213,12 @@ onBeforeUnmount(() => {
   min-height: 0;
   border-top: 1px solid var(--border);
 }
+.sum-open .cfg-body {
+  flex: 0 1 auto;
+}
 .cfg-summary.open {
-  flex: 0 1 40%;
+  flex: 1 1 auto;
+  min-height: 40%;
 }
 .sum-toggle {
   flex: 0 0 auto;

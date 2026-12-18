@@ -158,11 +158,12 @@ watch(
   color: var(--text-2);
 }
 .head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 44px;
-  padding: 0 10px 0 16px;
+  height: 48px;
+  padding: 0 8px 0 16px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
 }
@@ -176,37 +177,44 @@ h2 {
   flex: 1;
 }
 .close {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 18px;
+  font-size: 20px;
 }
 .close:hover {
   background: var(--border-soft);
+  color: var(--text);
 }
 .alert {
+  flex: 0 0 auto;
   display: flex;
   gap: 6px;
   align-items: flex-start;
-  margin: 8px 12px 0;
+  margin: 10px 16px 0;
   padding: 8px;
   border-radius: 6px;
   background: var(--danger-bg-2);
   color: var(--danger-ink-5);
 }
+/* never squeezed by the list below it (it used to shrink to a thin strip) */
 .filter {
-  margin: 10px 16px;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font: inherit;
+  flex: 0 0 auto;
+  margin: 12px 16px 8px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 .scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   padding: 0 16px 12px;
 }
@@ -226,7 +234,7 @@ th {
   letter-spacing: 0.08em;
   color: var(--text-faint);
   text-align: right;
-  padding: 6px 4px;
+  padding: 8px 8px;
   white-space: nowrap;
 }
 th.l,
@@ -234,10 +242,19 @@ td.l {
   text-align: left;
 }
 td {
-  padding: 5px 3px;
+  padding: 7px 8px;
   border-top: 1px solid var(--border-soft);
   vertical-align: top;
   text-align: right;
+}
+/* the first column lines up with the group heading's text */
+th:first-child,
+td:first-child {
+  padding-left: 10px;
+}
+th:last-child,
+td:last-child {
+  padding-right: 4px;
 }
 tr.group td {
   padding: 8px 10px;
@@ -290,20 +307,35 @@ tr.group td {
 .row.active td {
   background: var(--row-active);
 }
+/* "view in 3D": a quiet icon button (a bordered button on every row was heavy), filled when active */
 .view {
   width: 28px;
   height: 28px;
-  border: 1px solid var(--brand-ink);
+  margin-top: -4px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
   border-radius: 6px;
-  background: var(--surface);
+  background: transparent;
   color: var(--brand-ink);
   cursor: pointer;
-  font-size: 16px;
+  font-size: 18px;
+  transition: background-color 0.15s, border-color 0.15s;
 }
-.view:hover,
+.view:hover {
+  border-color: var(--brand-ink);
+  background: var(--brand-tint);
+}
 .view.on {
+  border-color: var(--brand);
   background: var(--brand);
   color: #fff;
+}
+.view:focus-visible,
+.close:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 1px;
 }
 .empty {
   color: var(--text-muted);

@@ -68,10 +68,19 @@ function fitToView() {
 
 let resizeObserver
 let fitted = false
+let lastRect = null // the canvas position in the window, to keep the plan still when the canvas edge moves
 onMounted(() => {
   resizeObserver = new ResizeObserver(([entry]) => {
     size.w = entry.contentRect.width
     size.h = entry.contentRect.height
+    // dragging the sidebar edge moves the canvas's left edge: shift the view by the same amount so
+    // the plan stays where it is on screen instead of sliding with the edge (view only)
+    const r = root.value.getBoundingClientRect()
+    if (lastRect && fitted && r.width && r.height) {
+      view.tx -= r.left - lastRect.left
+      view.ty -= r.top - lastRect.top
+    }
+    if (r.width && r.height) lastRect = { left: r.left, top: r.top }
     if (!fitted && size.w && size.h) {
       fitted = true
       fitToView()
@@ -114,11 +123,16 @@ const walls = computed(() => {
     const labelText = unit.value === 'mm' ? formatMm(lengthIn) : formatInches(lengthIn)
     const labelHalfW = labelText.length * 5.6 + 10
     const toggleOffset = DIM_OFFSET_PX + Math.abs(n.x) * labelHalfW + Math.abs(n.y) * 14 + TOGGLE_GAP_PX
-    // Wall name inside the room, pushed clear of the wall by its half-size along the normal
-    // (13px uppercase with letter-spacing: ~9px per character).
+    // Wall name inside the room, written ALONG its wall (rotated, kept readable: never upside
+    // down), so the names of two facing walls cannot run into each other in a narrow room (client
+    // review: "WALL 1 (LEFT)" and "WALL 3 (RIGHT)" overlapped). Offset clear of the wall and of the
+    // wall's "+" button. 13px uppercase: ~9px per character.
     const name = wall.house ? 'House' : wallNames.value.get(i) ?? ''
-    const nameHalfW = name.length * 5.6
-    const nameOffset = 14 + Math.abs(n.x) * nameHalfW + Math.abs(n.y) * 9
+    const nameW = name.length * 9.2
+    let nameAngle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI
+    if (nameAngle > 90) nameAngle -= 180
+    else if (nameAngle <= -90) nameAngle += 180
+    const nameOffset = 34
     return {
       index: i,
       wall,
@@ -137,9 +151,10 @@ const walls = computed(() => {
       fraction: fractionLabel(lengthIn),
       mm: formatMm(lengthIn),
       name,
-      nameAt: off(mid, -Math.max(24, nameOffset)),
-      // only when the wall is long enough to hold the name along it
-      nameFits: Math.hypot(b.x - a.x, b.y - a.y) > Math.max(70, Math.abs(n.y) * nameHalfW * 2 + 20),
+      nameAt: off(mid, -nameOffset),
+      nameAngle,
+      // only when the wall is long enough to hold the name along it (clear of the corner arcs)
+      nameFits: Math.hypot(b.x - a.x, b.y - a.y) > nameW + 2 * ARC_RADIUS_PX + 16,
     }
   })
 })
@@ -623,7 +638,7 @@ function onFit() {
           v-if="w.name && w.nameFits"
           class="wall-name"
           :class="{ house: w.wall.house }"
-          :style="{ left: w.nameAt.x + 'px', top: w.nameAt.y + 'px' }"
+          :style="{ left: w.nameAt.x + 'px', top: w.nameAt.y + 'px', transform: `translate(-50%, -50%) rotate(${w.nameAngle}deg)` }"
         >
           {{ w.name }}
         </div>
@@ -779,8 +794,8 @@ function onFit() {
 }
 .wall-name {
   position: absolute;
-  transform: translate(-50%, -50%);
-  font-size: 16px;
+  transform: translate(-50%, -50%); /* + rotate(), inline: the name runs along its wall */
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.4px;
   text-transform: uppercase;
