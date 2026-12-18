@@ -83,6 +83,8 @@ export function notesFor(ctx) {
   const extra = [...(layout.assumed ?? []).map((a) => a.message)]
   if (warn.length || extra.length) out.push({ title: 'Layout warnings', items: [...new Set([...warn, ...extra])] })
   if (roof && (roof.warnings?.length || roof.notes?.length)) out.push({ title: 'Roof', items: [...(roof.warnings ?? []), ...(roof.notes ?? [])] })
+  if (ctx.floor) out.push({ title: `Floor (rules v${ctx.floor.version})`, items: [...ctx.floor.warnings, ...ctx.floor.assumptions] })
+  else if (ctx.floorError) out.push({ title: 'Floor', items: [`The floor is not drawn: ${ctx.floorError}`] })
   if (buildNotes?.length) out.push({ title: '3D views', items: buildNotes })
   return out
 }

@@ -17,7 +17,7 @@
  * `look` is null when the file has none (so loading it leaves the current colours alone), and an
  * unknown finish key falls back to the default finish instead of refusing the file.
  */
-import { clonePlan, validatePlan } from './geometry.js'
+import { clonePlan, FLOOR_FINISH_KEYS, validatePlan } from './geometry.js'
 import { normalizeLook } from '../sunroom/finishes.js'
 import { SPEC_4SEASON } from '../sunroom/spec4season.js'
 
@@ -139,6 +139,13 @@ export function validateConfig(data) {
     if (!numOrNull(r.width) || !numOrNull(r.thickness)) return bad('The roof panel width and depth must be numbers.')
     if ([r.width, r.thickness].some((x) => x != null && x <= 0)) return bad('The roof panel width and depth must be greater than 0.')
     if (r.type != null && typeof r.type !== 'string') return bad('The roof panel type must be text.')
+  }
+
+  if (p.floor != null) {
+    const f = p.floor
+    if (!isObj(f) || !numOrNull(f.aboveGrade)) return bad('The floor settings are not valid.')
+    if (f.aboveGrade != null && f.aboveGrade <= 0) return bad('The floor height above grade must be greater than 0.')
+    if (f.finish != null && !FLOOR_FINISH_KEYS.includes(f.finish)) return bad(`Unknown floor finish "${f.finish}".`)
   }
 
   const plan = clonePlan({ ...p, heights: p.heights ?? {} }) // known fields only

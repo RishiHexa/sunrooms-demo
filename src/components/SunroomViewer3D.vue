@@ -10,6 +10,7 @@ import { TOUR, roomOutline, startPose, tourStops } from '../sunroom/tour.js'
 import { createWalk } from '../sunroom/walkTour.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { buildSunroom, disposeGroup } from '../sunroom/build3d.js'
+import { floorLevels, floorOptions } from '../sunroom/floor.js'
 import { CEILING_PROPS, PROP_IDS, planFurniture } from '../sunroom/furnish.js'
 import { applyFinish, dressGround, dressModel } from '../sunroom/look.js'
 import { useLook } from '../sunroom/useLook.js'
@@ -179,6 +180,8 @@ function showSceneryObj(obj) {
   sceneryObj = obj
   const on = !!obj
   if (on) {
+    obj.mesh.userData.baseY ??= obj.mesh.position.y
+    obj.mesh.position.y = obj.mesh.userData.baseY + groundY // its ground at grade
     scene.add(obj.mesh)
     tintScenery()
     if (scene.fog) savedFog = scene.fog
@@ -191,7 +194,7 @@ function showSceneryObj(obj) {
   if (!shadowCatcher) {
     shadowCatcher = new THREE.Mesh(new THREE.CircleGeometry(GROUND_DIAMETER / 2, 64), new THREE.ShadowMaterial({ opacity: 0.3 }))
     shadowCatcher.rotation.x = -Math.PI / 2
-    shadowCatcher.position.y = -0.05
+    shadowCatcher.position.y = groundY - 0.05
     shadowCatcher.receiveShadow = true
     scene.add(shadowCatcher)
   }
@@ -199,6 +202,16 @@ function showSceneryObj(obj) {
   if (ground) ground.visible = !on && layers.value.floor
   invalidateShadows()
 }
+// ---- ground level: y = 0 is the finished floor; with a framed floor the ground is at grade ------
+let groundY = 0
+function setGroundLevel(y) {
+  groundY = y
+  if (ground) ground.position.y = y - 0.05
+  if (shadowCatcher) shadowCatcher.position.y = y - 0.05
+  if (sceneryObj) sceneryObj.mesh.position.y = (sceneryObj.mesh.userData.baseY ?? sceneryObj.mesh.position.y) + y
+  invalidateShadows()
+}
+
 /** Show the chosen outside view round the room; skipped when the scene and room centre are unchanged. */
 async function syncScenery(force = false) {
   if (!scene) return
@@ -1610,6 +1623,19 @@ const PART_NAMES = [
   [/^fascia-front-right$/, 'Front fascia (right)'],
   [/^ridge-cap$/, 'Ridge cap (visual stand-in)'],
   [/^wedge-wall-\d+$/, 'Wood wedge'],
+  [/^floor-joist$/, 'Floor joist, 2x10'],
+  [/^floor-end-joist$/, 'Doubled end joist, 2x10'],
+  [/^floor-ledger$/, 'Ledger, 2x10'],
+  [/^floor-beam$/, 'Beam, 3-ply 2x10'],
+  [/^floor-blocking$/, 'Blocking, 2x10'],
+  [/^floor-hanger$/, 'Joist hanger'],
+  [/^floor-anchor$/, 'Ledger anchor'],
+  [/^floor-(pile|pile-below|helix|saddle)$/, 'Helical pile + saddle bracket'],
+  [/^floor-subfloor$/, 'Subfloor sheet, 5/8" T&G plywood'],
+  [/^floor-finish$/, 'Oak click finish floor'],
+  [/^floor-batt$/, 'Bay insulation'],
+  [/^floor-rigid$/, 'Rigid insulation, 1"'],
+  [/^floor-soffit$/, 'Soffit board, 1/2"'],
 ]
 const fmtRoofDim = (v) => `${parseFloat(v.toFixed(3))}"`
 function describe(mesh) {
@@ -1624,6 +1650,7 @@ function describe(mesh) {
   if (wm) where.push(`Wall ${Number(wm[1]) + 1}`)
   if (u.panel) where.push(`Panel ${u.panel}`)
   if (group.startsWith('corner-')) where.push('Corner')
+  if (group === 'floor') where.push('Floor')
   if (group === 'roof') where.push(u.panelWidth ? `${fmtRoofDim(u.panelWidth)} wide × ${fmtRoofDim(u.panelLength)} long × ${fmtRoofDim(u.panelDepth)} deep` : 'Roof')
   return { title, part: u.part ?? null, where: where.join(' · ') }
 }
@@ -2259,6 +2286,10 @@ function rebuild() {
   drawDirect = new Set() // members of the old model; syncBatches picks the moving sashes again
   model = group
   scene.add(model)
+  // the framed floor (when built): the shown ground meets the underside of the floor, so the
+  // piles stay out of sight (display choice; the drawings and parts list keep the real grade)
+  const floorGroup = model.children.find((c) => c.name === 'floor')
+  setGroundLevel(floorGroup ? floorLevels(floorOptions(props.layout.planRef)).soffitBot : 0)
   arRevision.value++
   buildDims()
   syncTabs() // the layout changed: tabs follow the new openings / rails

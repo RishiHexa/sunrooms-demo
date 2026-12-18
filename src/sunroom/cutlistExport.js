@@ -6,6 +6,7 @@
 import { buildXlsx } from '../export/xlsx.js'
 import { MM_PER_INCH } from '../floorplan/units.js'
 import { summarizeCutList } from './cutlist.js'
+import { computeFloor } from './floor.js'
 
 const mm = (v) => (v == null ? null : v * MM_PER_INCH)
 
@@ -105,5 +106,36 @@ export function buildCutListWorkbook(cutList, { layout, generatedAt = new Date()
     rows: info,
     autoFilter: false,
   }
-  return buildXlsx([cut, summary, notes])
+  const floor = floorSheet(layout?.planRef)
+  return buildXlsx(floor ? [cut, summary, floor, notes] : [cut, summary, notes])
+}
+
+/** 'Floor' sheet: the framed floor's bill of materials (floor.js), or null when there is no floor. */
+export function floorSheet(plan) {
+  if (!plan?.floor) return null
+  const f = computeFloor(plan)
+  if (!f.ok) {
+    return { name: 'Floor', columns: [{ header: 'Floor', width: 100, format: 'wrap' }], rows: [[`Floor not listed: ${f.error}`]], autoFilter: false }
+  }
+  return {
+    name: 'Floor',
+    columns: [
+      { header: 'Group', width: 12 },
+      { header: 'Item', width: 34 },
+      { header: 'Size / code', width: 30 },
+      { header: 'Qty', width: 7, format: 'int' },
+      { header: 'Unit', width: 7 },
+      { header: 'Cut length (in)', width: 15, format: 'dec4' },
+      { header: 'Cut length (mm)', width: 15, format: 'dec1' },
+      { header: 'Stock length (ft)', width: 16, format: 'int' },
+      { header: 'Note', width: 70, format: 'wrap' },
+    ],
+    rows: [
+      ...f.bom.map((r) => [r.group, r.item, r.size, r.qty, r.unit, r.length, mm(r.length), r.stock != null ? r.stock / 12 : null, [r.note, r.length != null && r.stock == null ? "longer than 20' stock: splice over a support" : ''].filter(Boolean).join(' — ')]),
+      [],
+      ['Rules', `Floor rules v${f.version}`, 'Supplier Sunroom_Floor.FCStd, S1–S4'],
+      ...f.warnings.map((w) => ['Warning', w]),
+      ...f.assumptions.map((a) => ['Assumption', a]),
+    ],
+  }
 }

@@ -6,7 +6,8 @@
  *   roof    everything in the roof group (panels, seams, gutter, back channel, fascia, wedges)
  *   walls   panels, rails, glass, receivers, top / wall channels, corners, the house-wall context
  *   track   the floor track: the walls' bottom channels (T05)
- *   floor   the ground plane
+ *   deck    the framed floor under the room (floor3d.js; only when the plan has one)
+ *   floor   the ground plane (key kept from before the framed floor; shown as "Ground")
  *
  * Classification is by the names build3d.js gives its objects.
  */
@@ -14,7 +15,8 @@ export const LAYERS = Object.freeze([
   Object.freeze({ key: 'roof', label: 'Roof', icon: 'roofing' }),
   Object.freeze({ key: 'walls', label: 'Walls', icon: 'view_week' }),
   Object.freeze({ key: 'track', label: 'Floor track', icon: 'horizontal_rule' }),
-  Object.freeze({ key: 'floor', label: 'Floor', icon: 'crop_square' }),
+  Object.freeze({ key: 'deck', label: 'Floor', icon: 'grid_on' }),
+  Object.freeze({ key: 'floor', label: 'Ground', icon: 'crop_square' }),
 ])
 
 export const ALL_LAYERS_ON = Object.freeze(Object.fromEntries(LAYERS.map((l) => [l.key, true])))
@@ -27,13 +29,15 @@ export const ALL_LAYERS_ON = Object.freeze(Object.fromEntries(LAYERS.map((l) => 
  */
 export function layerOf(topGroup, meshName) {
   if (topGroup === 'roof') return 'roof'
+  if (topGroup === 'floor') return 'deck'
   if (meshName === 'bottom-channel') return 'track'
   return 'walls'
 }
 
 /**
  * Peel levels for the slider: level k hides the top k layers.
- * 0 = everything, 1 = no roof, 2 = floor track + floor, 3 = floor only, 4 = nothing.
+ * 0 = everything, 1 = no roof, 2 = floor track + floor + ground, 3 = floor + ground,
+ * 4 = ground only, 5 = nothing.
  */
 export const PEEL_MAX = LAYERS.length
 

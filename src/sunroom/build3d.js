@@ -9,6 +9,8 @@ import { panelTopAt, wallPoint, wallTopAt } from './layout.js'
 import { SLIDER_MOTION, sliderTravel } from './slider.js'
 import { computeGlassStops } from './glassStops.js'
 import { computeRoof } from './roofPanels.js'
+import { computeFloor } from './floor.js'
+import { buildFloor3d } from './floor3d.js'
 
 // VISUAL ONLY — infill placeholders. No GF50 sash, slider, casement or door-leaf profiles are in
 // the supplier files, so these sizes are display choices, not product data. The glass stops
@@ -522,7 +524,17 @@ export function buildSunroom(layout, sections) {
   else notes.push('Roof is not built until every wall and corner is valid.')
 
   // house wall context (visual only)
-  group.add(buildHouseContext(layout, mats))
+  // framed floor (floor.js / floor3d.js): only when the plan has one; the walls stay at y = 0
+  // (finished floor) and the house wall runs down to grade
+  let grade = 0
+  if (plan.floor) {
+    const floor = computeFloor(plan)
+    if (floor.ok) {
+      group.add(buildFloor3d(floor))
+      grade = floor.levels.grade
+    } else notes.push(`Floor not shown: ${floor.error}`)
+  }
+  group.add(buildHouseContext(layout, mats, grade))
 
   return { group, notes, materials: mats }
 }
@@ -895,16 +907,16 @@ function buildStudioRoof(layout, sections, mats, mesh, notes) {
   return rg
 }
 
-function buildHouseContext(layout, mats) {
+function buildHouseContext(layout, mats, grade = 0) {
   const h = layout.house
   const len = h.amax - h.amin + 120
-  const height = h.heightAtHouse + 36
+  const height = h.heightAtHouse + 36 - grade
   const thick = 8
   const geo = new THREE.BoxGeometry(len, height, thick)
   const m = new THREE.Mesh(geo, mats.house)
   const mid = (h.amin + h.amax) / 2
   const c = { x: h.origin.x + h.ea.x * mid - h.eout.x * (thick / 2 + 0.25), y: h.origin.y + h.ea.y * mid - h.eout.y * (thick / 2 + 0.25) }
-  m.position.set(c.x, height / 2, c.y)
+  m.position.set(c.x, grade + height / 2, c.y)
   m.rotation.y = -Math.atan2(h.ea.y, h.ea.x)
   m.name = 'house-wall'
   m.receiveShadow = true
