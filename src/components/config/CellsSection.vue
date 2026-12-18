@@ -5,6 +5,7 @@ import HelpTip from './HelpTip.vue'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
 import { ROW_LABELS, panelRows } from '../../sunroom/rows.js'
 import { isCellSelected, level, makeSelection, selectColumn, selectRow } from '../../sunroom/drill.js'
+import { useIsPhone } from '../../useMedia.js'
 
 /**
  * Cells tab: the selected wall as a grid, one column per panel and one line per row (header,
@@ -26,6 +27,7 @@ const wall = computed(() => (wall3d.editor.open ? wall3d.editor.wall : -1))
 const planWall = computed(() => (wall.value >= 0 ? plan.value.walls[wall.value] ?? null : null))
 const layoutWall = computed(() => props.layout.walls.find((w) => w.index === wall.value) ?? null)
 const sel = select3d.selection
+const isPhone = useIsPhone()
 
 // top -> bottom as drawn; door / solid lites are full-height cells of their own panel
 const ROLE_ORDER = ['header', 'transom', 'main', 'knee', 'door', 'solid']
@@ -96,7 +98,7 @@ function pickRow(line, e) {
         <ol>
           <li>Press a cell to select it: that panel's row. Ctrl or Shift + press adds or removes cells.</li>
           <li>A panel's number selects the whole panel; a row's name selects that row on every panel that has it.</li>
-          <li>Set the cells' rail heights, type, merge or split in the wall elevation under the 3D view.</li>
+          <li>Set the cells' rail heights, type, merge or split under this grid (on a phone: in the wall drawing under the 3D view).</li>
         </ol>
       </HelpTip>
     </div>
@@ -125,12 +127,16 @@ function pickRow(line, e) {
         </template>
       </div>
     </div>
-    <p v-if="picked" class="picked">
+    <!-- phone: the controls stay in the wall drawing, so say where they are -->
+    <p v-if="picked && isPhone" class="picked">
       <span class="material-icons" aria-hidden="true">check_circle</span>
       {{ picked }} selected. Change it in the wall drawing under the 3D view.
     </p>
     </template>
   </section>
+  <!-- desktop: the wall drawing's controls for what is selected in it, in place under the grid
+       (WallElevation teleports its side panel here; nothing selected = nothing shown) -->
+  <div id="cfg-inspector" class="inspector" role="region" aria-label="Selected in the wall drawing"></div>
 </template>
 
 <style scoped>
@@ -162,6 +168,15 @@ function pickRow(line, e) {
 .head:hover {
   background: var(--border-soft);
   color: var(--text);
+}
+/* the teleported controls: part of the section, not a pop-up */
+.inspector {
+  /* the Cells section above draws the divider (it is no longer the last child) */
+  min-width: 0;
+}
+/* hidden while nothing is teleported in (Teleport leaves empty text anchors, so not :empty) */
+.inspector:not(:has(> *)) {
+  display: none;
 }
 .picked {
   display: flex;

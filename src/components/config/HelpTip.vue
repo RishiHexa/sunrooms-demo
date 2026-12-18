@@ -84,6 +84,14 @@ onBeforeUnmount(() => {
   text-align: left;
   text-transform: none;
   letter-spacing: normal;
+  transform-origin: top right;
+  animation: help-in 0.16s ease-out;
+}
+@keyframes help-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
 }
 .help-pop :deep(ul),
 .help-pop :deep(ol) {

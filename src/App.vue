@@ -568,6 +568,14 @@ function onCount(wallIndex, count) {
   border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: var(--panel-shadow);
+  transform-origin: top right;
+  animation: menu-in 0.16s ease-out;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
 }
 .menu-item {
   width: 100%;
@@ -605,11 +613,18 @@ function onCount(wallIndex, count) {
   font-size: var(--fs-label);
   color: var(--text-muted);
 }
+@keyframes status-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+}
 .status {
   position: absolute;
   top: 104px; /* under the header and the tab bar */
   left: 50%;
   transform: translateX(-50%);
+  animation: status-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
   z-index: 30;
   max-width: min(560px, 92vw);
   display: flex;

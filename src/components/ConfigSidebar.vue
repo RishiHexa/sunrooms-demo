@@ -71,6 +71,27 @@ function foldAll(on) {
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
+// fold / unfold animation: the body's height slides between 0 and its natural height. Overflow is
+// clipped only while it runs (popovers inside a section are never cut off at rest).
+const FOLD_MS = 200
+function foldAnim(el, from, to, done) {
+  if (reduceMotion()) return done()
+  el.style.overflow = 'hidden'
+  const a = el.animate(
+    [
+      { height: `${from}px`, opacity: from ? 1 : 0 },
+      { height: `${to}px`, opacity: to ? 1 : 0 },
+    ],
+    { duration: FOLD_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+  )
+  a.onfinish = a.oncancel = () => {
+    el.style.overflow = ''
+    done()
+  }
+}
+const onFoldEnter = (el, done) => foldAnim(el, 0, el.scrollHeight, done)
+const onFoldLeave = (el, done) => foldAnim(el, el.scrollHeight, 0, done)
+
 // ---- tab -> section: scroll the chosen section's header to the top of the column ----
 // While that scroll runs (and after it, until the user scrolls by hand) the scroll spy is held,
 // so a short last section that cannot reach the top keeps its own tab selected.
@@ -119,7 +140,32 @@ function onScroll() {
 // any scrolling the user does by hand hands control back to the spy
 const USER_INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown']
 onMounted(() => USER_INPUT.forEach((t) => scroller.value?.addEventListener(t, release, { passive: true })))
+
+// ---- the wall drawing's controls (teleported into the Cells section, #cfg-inspector) ----
+// When something is selected in the drawing, its controls must be reachable: open the Cells
+// section if it is folded and bring the controls into view, scrolling only if they are not
+// already visible (no scroll when the pick came from the Cells grid right above them).
+let inspectorObserver = null
+let hadControls = false
+function revealInspector(el) {
+  const has = !!el.firstElementChild
+  const appeared = has && !hadControls
+  hadControls = has
+  if (!appeared || summaryOpen.value) return
+  const wasFolded = folded.cells
+  folded.cells = false
+  const show = () => el.scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' })
+  if (wasFolded) setTimeout(show, FOLD_MS + 20) // after the unfold animation, at full height
+  else nextTick(show)
+}
+onMounted(() => {
+  const el = scroller.value?.querySelector('#cfg-inspector')
+  if (!el) return
+  inspectorObserver = new MutationObserver(() => revealInspector(el))
+  inspectorObserver.observe(el, { childList: true })
+})
 onBeforeUnmount(() => {
+  inspectorObserver?.disconnect()
   cancelAnimationFrame(frame)
   USER_INPUT.forEach((t) => scroller.value?.removeEventListener(t, release))
 })
@@ -152,6 +198,7 @@ defineExpose({ goTo })
           </span>
           <span class="material-icons blk-chev" aria-hidden="true">expand_more</span>
         </button>
+        <Transition :css="false" @enter="onFoldEnter" @leave="onFoldLeave">
         <div v-show="!folded[t.id]" :id="`cfg-sec-${t.id}`" class="blk-body">
           <HeightsSection v-if="t.id === 'structure'" :layout="layout" :unit="unit" />
 
@@ -177,6 +224,7 @@ defineExpose({ goTo })
 
           <FloorSection v-else-if="t.id === 'floor'" />
         </div>
+        </Transition>
       </div>
     </div>
 
@@ -375,6 +423,25 @@ defineExpose({ goTo })
   min-height: 0;
   height: auto;
   border-right: none;
+}
+/* swapping between the options and the summary: the new view fades up into place */
+.sum-head,
+.sum-body {
+  animation: view-in 0.2s ease-out;
+}
+.cfg-body {
+  animation: fade-in 0.18s ease-out; /* opacity only: a transform here would move sticky / fixed children */
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* ---- footer: summary + Back / Next ---- */

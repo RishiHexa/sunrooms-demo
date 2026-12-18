@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { TIMES, applyTimeOfDay, useTimeOfDay } from '../sunroom/timeOfDay.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { buildSunroom, disposeGroup } from '../sunroom/build3d.js'
 import { CEILING_PROPS, PROP_IDS, planFurniture } from '../sunroom/furnish.js'
@@ -97,6 +98,26 @@ let drawDirect = new Set() // model meshes drawn per member (moving sashes)
 
 function invalidateShadows() {
   if (renderer) renderer.shadowMap.needsUpdate = true
+}
+
+// ---- time of day (sunroom/timeOfDay.js; visual only) -------------------------------------------
+let hemi = null
+let sunFrame = null // { center, radius } of the assembled model, set in rebuild()
+const timeOfDay = useTimeOfDay()
+const showTime = ref(false)
+function lightForTime() {
+  if (!scene || !sun || !hemi) return
+  applyTimeOfDay(timeOfDay.value, { scene, renderer, sun, hemi, center: sunFrame?.center, radius: sunFrame?.radius })
+  invalidateShadows() // the sun moved: shadows follow
+}
+watch(timeOfDay, lightForTime)
+function toggleTimePanel() {
+  showTime.value = !showTime.value
+  if (showTime.value) {
+    showLayers.value = false
+    showParts.value = false
+    showAr.value = false
+  }
 }
 
 const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x))
@@ -202,13 +223,15 @@ function init() {
   scene.environment = envMap
   scene.environmentIntensity = 0.3
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b0a0, 0.6))
+  hemi = new THREE.HemisphereLight(0xffffff, 0xb8b0a0, 0.6)
+  scene.add(hemi)
   sun = new THREE.DirectionalLight(0xfff4e6, 2.6)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.0005
   sun.shadow.normalBias = 0.5
   scene.add(sun, sun.target)
+  lightForTime() // colours / strengths for the chosen time of day (the sun is placed with the model)
 
   ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_DIAMETER / 2, 64), new THREE.MeshStandardMaterial({ color: 0xcfd3cc, roughness: 1 }))
   ground.rotation.x = -Math.PI / 2
@@ -257,6 +280,7 @@ function resize() {
   if (reanchor || !anchor) setAnchor()
   applyView()
 }
+
 function setAnchor() {
   const r = root.value.getBoundingClientRect()
   if (!r.width || !r.height) return
@@ -1381,6 +1405,7 @@ function toggleLayersPanel() {
   if (showLayers.value) {
     showParts.value = false
     showAr.value = false
+    showTime.value = false
   }
 }
 
@@ -1648,6 +1673,7 @@ function toggleParts() {
   if (showParts.value) {
     showLayers.value = false
     showAr.value = false
+    showTime.value = false
   }
 }
 
@@ -1675,6 +1701,7 @@ function toggleArPanel() {
   if (showAr.value) {
     showLayers.value = false
     showParts.value = false
+    showTime.value = false
   }
 }
 function makeArModel(opts) {
@@ -1889,11 +1916,12 @@ function toggleAllSliders() {
 // ---------------------------------------------------------------------------
 const FLIGHT_MS = 380
 let flight = null
-function flyTo(position, target) {
+function flyTo(position, target, ms = FLIGHT_MS) {
   flight = {
     p0: camera.position.clone(), p1: position.clone(),
     t0: controls.target.clone(), t1: target.clone(),
     start: performance.now(),
+    ms,
   }
 }
 function cancelFlight() {
@@ -1901,7 +1929,7 @@ function cancelFlight() {
 }
 function stepFlight(now) {
   if (!flight) return
-  const k = Math.min(1, (now - flight.start) / FLIGHT_MS)
+  const k = Math.min(1, (now - flight.start) / flight.ms)
   const e = ease(k)
   camera.position.lerpVectors(flight.p0, flight.p1, e)
   controls.target.lerpVectors(flight.t0, flight.t1, e)
@@ -1966,8 +1994,8 @@ function rebuild() {
   const box = new THREE.Box3().setFromObject(model)
   const c = box.getCenter(new THREE.Vector3())
   const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 50)
-  sun.position.set(c.x + r * 0.8, c.y + r * 1.6, c.z + r * 1.1)
-  sun.target.position.copy(c)
+  sunFrame = { center: c, radius: r }
+  lightForTime() // places the sun around the model for the chosen time of day
   const sc = sun.shadow.camera
   sc.left = -r * 1.3
   sc.right = r * 1.3
@@ -1999,12 +2027,14 @@ function rebuild() {
   }
 }
 
-function fit() {
+/** Frame the model. `animate` (the Fit button) flies the camera there; the first fit jumps. View only. */
+function fit(animate = false) {
   if (!model) return
   // frame the canvas as it is now (see setAnchor)
   setAnchor()
   applyView()
   if (isolated.value) return frameObjects(isolatedMeshes, true)
+  const fly = animate && !reduceMotion()
   const box = new THREE.Box3()
   // frame what is shown (hidden layers excluded); everything when nothing is shown
   model.traverse((o) => {
@@ -2029,13 +2059,22 @@ function fit() {
   const out = h ? new THREE.Vector3(h.eout.x, 0, h.eout.y) : new THREE.Vector3(0, 0, 1)
   const side = new THREE.Vector3(h ? h.ea.x : 1, 0, h ? h.ea.y : 0)
   const dir = out.multiplyScalar(0.8).addScaledVector(side, 0.55).add(new THREE.Vector3(0, 0.45, 0)).normalize()
-  controls.target.copy(c)
-  camera.position.copy(c).addScaledVector(dir, dist)
-  camera.near = Math.max(dist / 200, 0.5)
-  camera.far = dist * 20
+  const pos = c.clone().addScaledVector(dir, dist)
+  // near / far cover both ends of the flight, so nothing is clipped on the way
+  camera.near = Math.max(Math.min(dist / 200, fly ? camera.near : Infinity), 0.5)
+  camera.far = Math.max(dist * 20, fly ? camera.far : 0)
   camera.updateProjectionMatrix()
+  if (fly) {
+    flyTo(pos, c, FIT_FLIGHT_MS)
+    return
+  }
+  cancelFlight()
+  controls.target.copy(c)
+  camera.position.copy(pos)
   controls.update()
 }
+const FIT_FLIGHT_MS = 650
+const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 let pending = false
 watch(
@@ -2117,7 +2156,7 @@ defineExpose({ fit })
 
 <template>
   <div ref="root" class="viewer">
-    <CanvasToolbar @undo="undo" @redo="redo" @fit="fit()" />
+    <CanvasToolbar @undo="undo" @redo="redo" @fit="fit(true)" />
     <div class="tools dv-bar">
       <button
         class="dv-btn"
@@ -2149,6 +2188,16 @@ defineExpose({ fit })
         @click="toggleLayersPanel"
       >
         <span class="material-icons" aria-hidden="true">layers</span>
+      </button>
+      <button
+        class="dv-btn"
+        :class="{ on: showTime }"
+        data-tip="Time of day"
+        aria-label="Time of day"
+        :aria-expanded="showTime"
+        @click="toggleTimePanel"
+      >
+        <span class="material-icons" aria-hidden="true">{{ TIMES.find((t) => t.id === timeOfDay)?.icon ?? 'light_mode' }}</span>
       </button>
       <button
         class="dv-btn"
@@ -2237,6 +2286,22 @@ defineExpose({ fit })
       </ul>
     </div>
 
+    <div v-if="showTime" class="layers-pop time-pop" role="radiogroup" aria-label="Time of day">
+      <div class="layers-head"><span>Time of day</span></div>
+      <button
+        v-for="t in TIMES"
+        :key="t.id"
+        class="time-opt"
+        :class="{ on: timeOfDay === t.id }"
+        role="radio"
+        :aria-checked="timeOfDay === t.id"
+        @click="timeOfDay = t.id"
+      >
+        <span class="material-icons" aria-hidden="true">{{ t.icon }}</span>
+        {{ t.label }}
+      </button>
+    </div>
+
     <PartsList
       v-if="showParts"
       class="parts-dock"
@@ -2293,6 +2358,7 @@ defineExpose({ fit })
         {{ copyState.message.text }}
       </p>
     </div>
+    <Transition name="dock">
     <WallElevation
       v-if="elevation && showElevation && !isolated && !showParts"
       class="elev-dock"
@@ -2304,6 +2370,7 @@ defineExpose({ fit })
       @select="applyDrill"
       @slide="setSlide"
     />
+    </Transition>
   </div>
 </template>
 
@@ -2313,6 +2380,7 @@ defineExpose({ fit })
   width: 100%;
   height: 100%;
   overflow: hidden;
+  container: viewer / inline-size; /* the elevation dock sizes itself from the canvas width */
 }
 .viewer :deep(canvas) {
   display: block;
@@ -2794,9 +2862,83 @@ kbd {
   max-width: 740px; /* a wall is a few hundred px wide at most; keep the dock from stretching across the screen */
   z-index: 5;
 }
-/* the drawing alone (no side panel): a smaller dock, so more of the model stays in view */
+/* desktop: drawing only, in the bottom-right corner, on the same bottom line as the 2D / 3D toggle
+   (App.vue: centred, bottom 12px). It stays right of the toggle: at most half the canvas less the
+   toggle's half width and a gap. The panel / cell controls are in the sidebar (WallElevation
+   teleports them there). */
 .elev-dock.narrow {
-  max-width: 600px;
+  left: auto;
+  bottom: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  width: min(560px, calc(50% - 84px));
+  max-width: none;
+}
+/* a narrow canvas has no room beside the toggle: the dock goes back above it, wider */
+@container viewer (max-width: 860px) {
+  .elev-dock.narrow {
+    bottom: 68px;
+    width: min(560px, calc(100% - 24px));
+  }
+}
+/* the dock rises in from the corner and sinks back (transform + opacity only: cheap on phones) */
+.dock-enter-active,
+.dock-leave-active {
+  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dock-enter-from,
+.dock-leave-to {
+  opacity: 0;
+  transform: translateY(16px) scale(0.98);
+  transform-origin: bottom right;
+}
+/* time of day: a short list of lighting choices, the same dark card as Layers */
+.time-pop {
+  width: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.time-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font: 13px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.time-opt .material-icons {
+  font-size: 18px;
+  opacity: 0.8;
+}
+.time-opt:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.time-opt.on {
+  background: var(--brand);
+  color: #fff;
+}
+.time-opt:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+/* popovers opened from the toolbar fade and drop in */
+.layers-pop,
+.parts-dock {
+  animation: pop-in 0.18s ease-out;
+  transform-origin: top left;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
 }
 .hint {
   position: absolute;
@@ -2953,6 +3095,10 @@ kbd {
   .layers-pop {
     top: 52px;
     left: 8px;
+  }
+  .viewer > .elev-dock.narrow {
+    left: 8px;
+    width: auto;
   }
   .viewer > .parts-dock {
     top: 52px;

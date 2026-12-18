@@ -278,7 +278,10 @@ button {
   align-items: center;
   justify-content: center;
   box-shadow: var(--q-shadow);
-  transition: background-color 0.2s;
+  transition: background-color 0.2s, transform 0.1s;
+}
+.dv-btn:active:not(:disabled) {
+  transform: scale(0.94); /* a press you can feel, also on touch */
 }
 .dv-btn > .material-icons {
   font-size: 1.715em; /* Quasar q-btn icon size: 24px */
@@ -423,7 +426,10 @@ button {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
+}
+.dv-act:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .dv-act > .material-icons {
   font-size: 16px;
@@ -634,5 +640,18 @@ select.dv-input {
   }
   .dv-stepper .dv-value {
     min-width: 36px;
+  }
+}
+
+/* "Reduce motion" in the OS: UI animations and transitions finish at once (the 3D / 2D views
+   check the same setting in script and jump instead of gliding) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

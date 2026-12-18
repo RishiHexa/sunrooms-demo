@@ -22,6 +22,7 @@ import { click, doubleClick, isCellSelected, isMultiWall, level, makeSelection, 
 import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
 import { copySourceOf } from '../sunroom/copyFormat.js'
 import { useCopyFormat } from '../sunroom/useCopyFormat.js'
+import { useIsPhone } from '../useMedia.js'
 
 /**
  * 2D elevation of the selected wall, seen from outside (left -> right), with drill-down
@@ -609,6 +610,13 @@ const showTips = ref(false) // the how-to tips live behind the ? button
 // on the drawing (width lock badge, resize grips): errors must never be hidden.
 const showSide = computed(() => copying.value || multiWall.value || lvl.value !== 'wall' || !!actionError.value || !!noticeText.value)
 
+// Desktop: the dock is the drawing only; its side panel (the controls for what is selected) is
+// rendered into the sidebar's selection area (#cfg-inspector in ConfigSidebar.vue) through a
+// Teleport. Same component, same state and handlers: only where it is drawn changes. Phones keep
+// it inside the dock, under the drawing (the sidebar is a closed drawer there).
+const isPhone = useIsPhone()
+const docked = computed(() => !isPhone.value)
+
 // ---- copy formatting mode (sunroom/copyFormat.js + useCopyFormat.js; UI only) -----------------
 // Normal mode: "Copy formatting" in the side panel when the selection is copyable (one panel, or
 // one cell of one panel: the whole panel's configuration is copied), the same condition as the 3D
@@ -635,7 +643,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 </script>
 
 <template>
-  <section class="elev dv-panel" :class="{ collapsed, copying, narrow: !showSide }" @pointerdown.stop>
+  <section class="elev dv-panel" :class="{ collapsed, copying, narrow: docked || !showSide }" @pointerdown.stop>
     <header class="bar">
       <span class="material-icons bar-ico" aria-hidden="true">view_week</span>
       <nav class="crumbs" aria-label="Wall drawing">
@@ -858,8 +866,9 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         <p v-else-if="!wall" class="empty">The house wall has no panels.</p>
       </div>
 
+      <Teleport to="#cfg-inspector" defer :disabled="!docked">
       <!-- ---- copy formatting mode: the side panel is the paste panel ---- -->
-      <aside v-if="copying && copyState.source" class="side">
+      <aside v-if="copying && copyState.source" class="side" :class="{ docked }">
         <p class="lead copy-lead"><span class="material-icons" aria-hidden="true">content_copy</span>Copying {{ copyState.source.label }}</p>
         <p v-if="copyOkHere || copyOkElsewhere" class="hint">
           Click <span class="material-icons copy-inline" aria-hidden="true">check_circle</span> on a panel to paste.
@@ -869,7 +878,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         <p v-if="copyState.message" :class="copyState.message.kind === 'error' ? 'error' : 'notice'">{{ copyState.message.text }}</p>
         <button class="act dv-act" @click="copy.stop()">Done applying</button>
       </aside>
-      <aside v-else-if="showSide" class="side">
+      <aside v-else-if="showSide" class="side" :class="{ docked }">
         <!-- several walls (Ctrl + click in the 3D view): the drawn wall is the primary one -->
         <div v-if="multiWall" class="others">
           <span class="material-icons" aria-hidden="true">library_add</span>
@@ -1090,6 +1099,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         <p v-if="actionError" class="error">{{ actionError }}</p>
         <p v-if="noticeText" class="notice">{{ noticeText }}</p>
       </aside>
+      </Teleport>
     </div>
   </section>
 </template>
@@ -1251,6 +1261,15 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   scrollbar-width: thin;
 }
 /* panel / row type: one row of segments sized to their words (it was a 3 + 2 grid) */
+/* desktop: the side panel sits in the sidebar's Cells section (#cfg-inspector, CellsSection.vue),
+   in line with the section's own content; the sidebar column scrolls, not the panel */
+.side.docked {
+  flex: none;
+  border-left: none;
+  background: none;
+  padding: 12px 0 8px;
+  overflow: visible;
+}
 .side .types.dv-choice {
   display: flex;
   flex-wrap: wrap;

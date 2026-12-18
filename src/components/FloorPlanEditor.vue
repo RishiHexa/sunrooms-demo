@@ -52,7 +52,8 @@ const ARC_RADIUS_PX = 30
 const toScreen = (p) => ({ x: p.x * view.scale + view.tx, y: p.y * view.scale + view.ty })
 const toWorld = (sx, sy) => ({ x: (sx - view.tx) / view.scale, y: (sy - view.ty) / view.scale })
 
-function fitToView() {
+/** Fit the plan in the view; `animated` glides there (Fit button) instead of jumping. View only. */
+function fitToView(animated = false) {
   if (!size.w || !size.h) return
   stopAnim()
   const b = bounds(plan.value)
@@ -61,9 +62,14 @@ function fitToView() {
   // Leave room for dimension lines/toggles, and keep the shape at most ~60% of the view.
   const availW = Math.max(Math.min(size.w - FIT_MARGIN_PX * 2, size.w * FIT_FRACTION), 50)
   const availH = Math.max(Math.min(size.h - FIT_MARGIN_PX * 2, size.h * FIT_FRACTION), 50)
-  view.scale = Math.min(Math.max(Math.min(availW / bw, availH / bh), MIN_SCALE), MAX_SCALE)
-  view.tx = size.w / 2 - ((b.minX + b.maxX) / 2) * view.scale
-  view.ty = size.h / 2 - ((b.minY + b.maxY) / 2) * view.scale
+  const scale = Math.min(Math.max(Math.min(availW / bw, availH / bh), MIN_SCALE), MAX_SCALE)
+  const to = { scale, tx: size.w / 2 - ((b.minX + b.maxX) / 2) * scale, ty: size.h / 2 - ((b.minY + b.maxY) / 2) * scale }
+  if (animated && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    fitAnim = { from: { scale: view.scale, tx: view.tx, ty: view.ty }, to, start: 0 }
+    kickAnim()
+    return
+  }
+  Object.assign(view, to)
 }
 
 let resizeObserver
@@ -394,18 +400,44 @@ const zoomAnim = { target: 0, p: { x: 0, y: 0 }, world: { x: 0, y: 0 } }
 const glide = { vx: 0, vy: 0 }
 let animFrame = 0
 let animLast = 0
+// Fit glide: { from, to, start } (view transforms); eased over FIT_MS. View only.
+let fitAnim = null
+const FIT_MS = 450
+const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
 
 function stopAnim() {
   cancelAnimationFrame(animFrame)
   animFrame = 0
   zoomAnim.target = 0
   glide.vx = glide.vy = 0
+  fitAnim = null
 }
 
 function animate(now) {
   const dt = Math.min((now - (animLast || now)) / 1000, 0.05)
   animLast = now
   let busy = false
+  if (fitAnim) {
+    if (!fitAnim.start) fitAnim.start = now
+    const k = Math.min(1, (now - fitAnim.start) / FIT_MS)
+    const e = easeInOut(k)
+    // scale eases in log space, so zooming in and out feel the same speed
+    const s = Math.exp(Math.log(fitAnim.from.scale) + (Math.log(fitAnim.to.scale) - Math.log(fitAnim.from.scale)) * e)
+    // keep the eased screen centre of the plan on a straight line while the scale changes
+    const cx0 = (size.w / 2 - fitAnim.from.tx) / fitAnim.from.scale
+    const cy0 = (size.h / 2 - fitAnim.from.ty) / fitAnim.from.scale
+    const cx1 = (size.w / 2 - fitAnim.to.tx) / fitAnim.to.scale
+    const cy1 = (size.h / 2 - fitAnim.to.ty) / fitAnim.to.scale
+    const cx = cx0 + (cx1 - cx0) * e
+    const cy = cy0 + (cy1 - cy0) * e
+    view.scale = s
+    view.tx = size.w / 2 - cx * s
+    view.ty = size.h / 2 - cy * s
+    if (k >= 1) {
+      Object.assign(view, fitAnim.to)
+      fitAnim = null
+    } else busy = true
+  }
   if (zoomAnim.target) {
     const k = 1 - Math.exp(-dt * 16)
     const next = view.scale + (zoomAnim.target - view.scale) * k
@@ -442,6 +474,7 @@ function kickAnim() {
 function onWheel(e) {
   e.preventDefault()
   glide.vx = glide.vy = 0
+  fitAnim = null // the wheel takes over from a Fit glide
   const p = localPoint(e)
   // normalise line / page wheels to pixels; clamp so one fast flick cannot jump the whole range
   const unitPx = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
@@ -565,7 +598,7 @@ function onRedo() {
   redo()
 }
 function onFit() {
-  nextTick(fitToView)
+  nextTick(() => fitToView(true))
 }
 </script>
 
