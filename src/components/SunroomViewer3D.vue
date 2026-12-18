@@ -52,6 +52,7 @@ import { ModelBatches, STATE, disposeMerged, highlightMaterial, mergeStatic } fr
 import { copySourceOf } from '../sunroom/copyFormat.js'
 import { useCopyFormat } from '../sunroom/useCopyFormat.js'
 import { ALL_LAYERS_ON, LAYERS, PEEL_MAX, layerOf, peel, peelLevel, solo } from '../sunroom/layers.js'
+import { ASSEMBLE, partAt, staggerDelays } from '../sunroom/assemble.js'
 
 const props = defineProps({
   layout: { type: Object, required: true },
@@ -379,6 +380,7 @@ function syncBatches() {
   if (!model) return
   const exploding = explodeLinear !== (exploded.value ? 1 : 0)
   const moving = exploding ? new Set() : movingSashMeshes()
+  if (!exploding) for (const o of assembly.keys()) moving.add(o) // layers building up / coming down
   setDrawDirect(exploding, moving)
   if (exploding || moving.size) invalidateShadows() // things move: the shadow map follows every frame
   if (exploding) return
@@ -563,8 +565,10 @@ function loop(now = performance.now()) {
   const dt = Math.min((now - (lastTime || now)) / 1000, 0.1)
   lastTime = now
   if (!props.active || arActive) return // an AR session draws with its own renderer
+  unliftParts() // explode / slide work from rest positions; the lift goes back on in stepAssembly
   stepExplode(dt)
   stepSlides(dt)
+  stepAssembly()
   stepFlight(now)
   stepLight(now)
   stepWheel(dt)
@@ -1710,24 +1714,112 @@ function toggleLayersPanel() {
   }
 }
 
-/** Mesh / ground visibility from the layer toggles, or the isolated component alone. */
-function applyVisibility() {
+/**
+ * Mesh / ground visibility from the layer toggles, or the isolated component alone.
+ * animate: parts that appear drop in and parts that go lift off (sunroom/assemble.js), instead
+ * of switching at once (layer changes by the user; a rebuild or isolation switches at once).
+ */
+function applyVisibility(animate = false) {
   const vis = layers.value
   if (ground) ground.visible = vis.floor && !sceneryObj
   if (shadowCatcher) shadowCatcher.visible = vis.floor && !!sceneryObj
   syncFurnitureVisibility()
   if (!model) return
   const iso = isolatedMeshes.length > 0
-  model.traverse((o) => {
-    if (o.isMesh) o.visible = iso ? isolatedMeshes.includes(o) : !!vis[layerOf(topGroupOf(o), o.name)]
-  })
+  const want = (o) => (iso ? isolatedMeshes.includes(o) : !!vis[layerOf(topGroupOf(o), o.name)])
+  if (!animate || iso || reduceMotion()) {
+    finishAssembly()
+    model.traverse((o) => {
+      if (o.isMesh) o.visible = want(o)
+    })
+  } else startAssembly(want)
   batchesDirty = true // the batches hold only what is shown
   arRevision.value++ // AR shows only what is shown
 }
 watch(layers, () => {
-  applyVisibility()
+  applyVisibility(true)
   updateOverlays()
 })
+
+// ---- build-up / take-down of layers (sunroom/assemble.js; visual only) ------------------------
+// A moving part carries userData.assembleLift: inches it is raised above where the rest of the
+// viewer puts it. The lift is taken off at the start of each frame (unliftParts) so explode and
+// slider motion see rest positions, and put back after them (stepAssembly).
+const assembly = new Map() // mesh -> { dir, delay, from }
+let assemblyStart = 0
+function liftOf(o) {
+  return o.userData.assembleLift ?? 0
+}
+function setLift(o, lift) {
+  o.position.y += lift - liftOf(o)
+  o.userData.assembleLift = lift
+}
+function startAssembly(want) {
+  const now = performance.now() / 1000
+  const t = now - assemblyStart
+  const ins = []
+  const outs = []
+  model.updateMatrixWorld(true)
+  model.traverse((o) => {
+    if (!o.isMesh) return
+    const a = assembly.get(o)
+    const shownNow = a ? a.dir === 'in' : o.visible // where it is heading
+    const w = want(o)
+    if (shownNow === w) return
+    const from = a ? partAt(a, t).lift : w ? ASSEMBLE.lift : 0
+    const box = new THREE.Box3().setFromObject(o)
+    const c = box.getCenter(new THREE.Vector3())
+    ;(w ? ins : outs).push({ o, from, y: box.min.y - liftOf(o), s: c.x + c.z })
+  })
+  if (!ins.length && !outs.length) return
+  // parts already moving keep their place in time: re-base them on the new start
+  for (const a of assembly.values()) a.delay -= now - assemblyStart
+  assemblyStart = now
+  for (const [list, dir] of [[ins, 'in'], [outs, 'out']]) {
+    const delays = staggerDelays(list, dir)
+    list.forEach(({ o, from }, i) => {
+      assembly.set(o, { dir, delay: delays[i], from })
+      setLift(o, from)
+      o.visible = from < ASSEMBLE.lift || dir === 'out'
+    })
+  }
+  syncFurnitureVisibility()
+}
+function unliftParts() {
+  for (const o of assembly.keys()) {
+    o.position.y -= liftOf(o)
+    o.userData.assembleLift = 0
+  }
+}
+function stepAssembly() {
+  if (!assembly.size) return
+  const t = performance.now() / 1000 - assemblyStart
+  let done = true
+  for (const [o, a] of assembly) {
+    const s = partAt(a, t)
+    setLift(o, s.lift)
+    o.visible = s.visible
+    if (!s.done) done = false
+  }
+  if (done) {
+    // every part has settled: drop them back into the batches in one go (syncBatches)
+    for (const o of assembly.keys()) setLift(o, 0)
+    assembly.clear()
+    batchesDirty = true
+    arRevision.value++
+    syncFurnitureVisibility()
+  }
+}
+/** Put every moving part where it is heading, at once. */
+function finishAssembly() {
+  if (!assembly.size) return
+  for (const [o, a] of assembly) {
+    setLift(o, 0)
+    o.visible = a.dir === 'in'
+  }
+  assembly.clear()
+  batchesDirty = true
+}
 
 // ---------------------------------------------------------------------------
 // Furniture staging (sunroom/furnish.js + public/props/*.glb). VISUAL ONLY: a separate group, not
@@ -1913,6 +2005,7 @@ function disposeFurniture() {
 function buildFurniture() {
   disposeFurniture()
   if (!propTemplates.size || !model) return
+  finishAssembly() // the roof is measured at rest positions below
   const items = planFurniture(props.layout)
   const placed = { floor: new THREE.Group(), ceiling: new THREE.Group() }
   // the roof as assembled (explode offsets off while measuring, then restored)
@@ -2267,6 +2360,7 @@ function frameObjects(objects, animate) {
 
 function rebuild() {
   disposeIsoDims() // attached to a mesh of the old model; isolate() below rebuilds it
+  assembly.clear() // its parts belong to the old model; the new one is shown at rest
   if (model) {
     scene.remove(model)
     disposeGroup(model)
