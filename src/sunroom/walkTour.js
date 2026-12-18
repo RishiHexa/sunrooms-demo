@@ -4,7 +4,7 @@
  * visitor may stand comes from the numeric plan outline (tour.js), never from the 3D geometry.
  *
  * Controls: drag to look round (the world follows the pointer, as a street-level photo viewer),
- * W/S or Up/Down to walk, A/D to step sideways, Left/Right or Q/E to turn, wheel to zoom the view,
+ * W/S or Up/Down to walk, A/D to step sideways, Left/Right or Q/E to turn, (the wheel does nothing: the view angle is fixed),
  * click the floor to walk there. The guided tour plays tour.js stops; any input takes over.
  */
 import * as THREE from 'three'
