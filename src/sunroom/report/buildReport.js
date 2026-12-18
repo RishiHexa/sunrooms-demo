@@ -7,6 +7,7 @@
  *   2  Floor plan          dimensioned plan, wall schedule, roof panels
  *   3  Roof plan           every roof panel (marks, widths, overhangs), panel schedule
  *   4  Roof section        heights, slope / pitch, panel length along the slope
+ *   (+) Floor framing plan / Floor section & materials   only when the plan has a framed floor
  *   5+ Wall n              exterior elevation of each wall, panel schedule, wall notes
  *   .. Parts & profiles    every die used, to scale, with how it connects
  *   .. Connection details  assembled sections through real places in this room
@@ -26,6 +27,8 @@ import { computeGlassStops } from '../glassStops.js'
 import { C } from './kit.js'
 import { computeRoof } from '../roofPanels.js'
 import { roofPlanSheet, roofSectionSheet } from './roof.js'
+import { computeFloor } from '../floor.js'
+import { floorBomSheets, floorPlanSheet, floorSectionSheet } from './floor.js'
 
 /**
  * @param {object} o
@@ -84,6 +87,20 @@ export function composeReport({ layout, roof: roofIn = null, unit = 'in', images
     add('Roof section', (p) => roofSectionSheet(p, ctx), { legend: { swatch: '#cfd8df', text: 'Roof panel, cut', sub: 'Indicative: edge members not drawn' } })
   } else if (roof) {
     add('Roof', (p) => roofErrorSheet(p, roof))
+  }
+  if (layout.planRef?.floor) {
+    const floor = computeFloor(layout.planRef)
+    if (floor.ok) {
+      ctx.floor = floor
+      add('Floor framing plan', (p) => floorPlanSheet(p, ctx), { legend: { swatch: '#ead9b4', text: 'Framing lumber, 2x10', sub: 'Helical piles in red' } })
+      add('Floor section & materials', (p) => floorSectionSheet(p, ctx), { legend: { swatch: '#f6d9c4', text: 'Floor build-up', sub: 'Supplier S2 section' }, toc: null })
+      // the materials list runs on from the section sheet onto as many pages as it needs
+      floorBomSheets(() => {
+        const page = doc.addPage()
+        sheets.push({ page, title: 'Floor materials', scale: null, legend: null })
+        return page
+      }, ctx)
+    } else ctx.floorError = floor.error
   }
   for (const w of ctx.ordered) {
     const n = ctx.numbers.get(w.index)

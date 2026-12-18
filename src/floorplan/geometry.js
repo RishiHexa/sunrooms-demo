@@ -114,6 +114,8 @@ export function clonePlan(plan) {
           },
         }
       : {}),
+    // framed floor (sunroom/floor.js): absent = no floor, so plans without one keep their shape
+    ...(plan.floor ? { floor: { aboveGrade: plan.floor.aboveGrade ?? null, finish: plan.floor.finish ?? null } } : {}),
   }
 }
 
@@ -879,6 +881,28 @@ export function setStudioHeights(plan, eave, pitch) {
   if (pitch !== null && !(Number.isFinite(pitch) && pitch > 0)) return { ok: false, error: 'Enter a pitch greater than 0.' }
   const next = clonePlan(plan)
   next.roof = { style: 'studio', eave, pitch }
+  return { ok: true, plan: next }
+}
+
+/** Floor finishes (sunroom/floor.js): 'oak' = 1/4" oak click on the subfloor, 'none' = subfloor only. */
+export const FLOOR_FINISH_KEYS = Object.freeze(['oak', 'none'])
+
+/**
+ * Turn the framed floor on / off or change its options. `floor` = null removes it (no floor, the
+ * plan's stored shape as before); otherwise { aboveGrade, finish }, each null = default (36" above
+ * grade, oak). Only shape checks here; the floor's own depth limit is checked by computeFloor.
+ */
+export function setFloor(plan, floor) {
+  const next = clonePlan(plan)
+  if (floor == null) {
+    delete next.floor
+    return { ok: true, plan: next }
+  }
+  const aboveGrade = floor.aboveGrade ?? null
+  const finish = floor.finish ?? null
+  if (aboveGrade !== null && !(Number.isFinite(aboveGrade) && aboveGrade > 0)) return { ok: false, error: 'Enter a height above grade greater than 0.' }
+  if (finish !== null && !FLOOR_FINISH_KEYS.includes(finish)) return { ok: false, error: 'Unknown floor finish.' }
+  next.floor = { aboveGrade, finish }
   return { ok: true, plan: next }
 }
 

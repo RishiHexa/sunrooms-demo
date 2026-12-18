@@ -222,7 +222,7 @@ defineExpose({ goTo })
 
           <LookSection v-else-if="t.id === 'color'" />
 
-          <FloorSection v-else-if="t.id === 'floor'" />
+          <FloorSection v-else-if="t.id === 'floor'" :unit="unit" />
         </div>
         </Transition>
       </div>

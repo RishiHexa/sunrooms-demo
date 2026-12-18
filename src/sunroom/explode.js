@@ -22,6 +22,11 @@ export const EXPLODE_IN = {
   gutter: 14, // gutter, away from the house
   backChannel: 12, // back channel, toward the house
   fascia: 14, // fascia, sideways past the outer roof panels
+  // framed floor layers: the supplier's own exploded view (Sunroom_Floor.FCStd exp_* gaps)
+  floorFinish: 900 / 25.4, // exp_fin, up
+  floorSubfloor: 450 / 25.4, // exp_sub, up
+  floorRigid: -350 / 25.4, // exp_ins, down
+  floorSoffit: -650 / 25.4, // exp_sof, down
 }
 
 const d3 = (d) => new THREE.Vector3(d.x, 0, d.y)
@@ -78,6 +83,16 @@ export function prepareExplode(model, layout) {
       .addScaledVector(d3(wb.right), -(midOf(wb) + 1) * E.panel)
     const inward = outA.clone().add(outB).normalize().negate()
     for (const m of g.children) if (m.name === 'inside-corner' || m.name === 'corner-clip-45') offsetOf(m).addScaledVector(inward, E.corner)
+  }
+
+  // framed floor: framing stays, the layers part up / down ------------------------------------
+  const floor = top.get('floor')
+  if (floor) {
+    const dy = { finish: E.floorFinish, subfloor: E.floorSubfloor, rigid: E.floorRigid, soffit: E.floorSoffit }
+    for (const m of floor.children) {
+      const d = dy[m.userData.floorLayer]
+      if (d) offsetOf(m).y += d
+    }
   }
 
   // roof ---------------------------------------------------------------------------------------
