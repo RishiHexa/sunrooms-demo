@@ -110,23 +110,62 @@ watch(time, (v) => {
 /** The chosen time of day (a shared ref holding a TIMES id). */
 export const useTimeOfDay = () => time
 
+
 /**
- * Light the scene for a time of day. `center` / `radius` frame the model (the sun is placed around
- * it, as the viewer always did); the shadow camera keeps its own bounds.
+ * The lighting of a time of day as values: { sunDir (offset from the model centre in model radii),
+ * sunColor, sunIntensity, sky, ground, hemi, env, exposure, background } (colours as THREE.Color).
  */
-export function applyTimeOfDay(id, { scene, renderer, sun, hemi, center, radius }) {
+export function lightOf(id) {
   const t = timeById(id)
+  return {
+    sunDir: new THREE.Vector3(...t.sun),
+    sunColor: new THREE.Color(t.sunColor),
+    sunIntensity: t.sunIntensity,
+    sky: new THREE.Color(t.sky),
+    ground: new THREE.Color(t.groundLight),
+    hemi: t.hemiIntensity,
+    env: t.env,
+    exposure: t.exposure,
+    background: new THREE.Color(t.background),
+  }
+}
+
+/** A light state between a and b (k = 0..1): the change from one time of day to another. */
+export function mixLight(a, b, k) {
+  const n = (x, y) => x + (y - x) * k
+  return {
+    sunDir: a.sunDir.clone().lerp(b.sunDir, k),
+    sunColor: a.sunColor.clone().lerp(b.sunColor, k),
+    sunIntensity: n(a.sunIntensity, b.sunIntensity),
+    sky: a.sky.clone().lerp(b.sky, k),
+    ground: a.ground.clone().lerp(b.ground, k),
+    hemi: n(a.hemi, b.hemi),
+    env: n(a.env, b.env),
+    exposure: n(a.exposure, b.exposure),
+    background: a.background.clone().lerp(b.background, k),
+  }
+}
+
+/**
+ * Light the scene with a light state (lightOf / mixLight). `center` / `radius` frame the model (the
+ * sun is placed around it, as the viewer always did); the shadow camera keeps its own bounds.
+ */
+export function applyLight(L, { scene, renderer, sun, hemi, center, radius }) {
   if (center && radius) {
-    sun.position.set(center.x + radius * t.sun[0], center.y + radius * t.sun[1], center.z + radius * t.sun[2])
+    sun.position.copy(center).addScaledVector(L.sunDir, radius)
     sun.target.position.copy(center)
   }
-  sun.color.set(t.sunColor)
-  sun.intensity = t.sunIntensity
-  hemi.color.set(t.sky)
-  hemi.groundColor.set(t.groundLight)
-  hemi.intensity = t.hemiIntensity
-  scene.environmentIntensity = t.env
-  renderer.toneMappingExposure = t.exposure
-  scene.background = new THREE.Color(t.background)
-  if (scene.fog) scene.fog.color.set(t.background)
+  sun.color.copy(L.sunColor)
+  sun.intensity = L.sunIntensity
+  hemi.color.copy(L.sky)
+  hemi.groundColor.copy(L.ground)
+  hemi.intensity = L.hemi
+  scene.environmentIntensity = L.env
+  renderer.toneMappingExposure = L.exposure
+  if (scene.background?.isColor) scene.background.copy(L.background)
+  else scene.background = L.background.clone()
+  if (scene.fog) scene.fog.color.copy(L.background)
 }
+
+/** Light the scene for a time of day at once. */
+export const applyTimeOfDay = (id, ctx) => applyLight(lightOf(id), ctx)

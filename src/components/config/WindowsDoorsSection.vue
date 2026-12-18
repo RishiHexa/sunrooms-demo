@@ -83,9 +83,9 @@ function resetOptions() {
       <span class="head-btns">
         <HelpTip label="How to edit panels">
           <p>
-            In the wall drawing under the 3D view: double-click a panel to select it (Ctrl + click for several) and change
-            its type or width there; drag the joint between two panels to resize them. With one panel selected, "Copy
-            formatting" copies it to other panels.
+            Set each panel here. Or, in the wall drawing under the 3D view, double-click a panel to select it (Ctrl + click
+            for several): its controls appear in Cells, and "Copy formatting" there copies it to other panels. Drag the joint
+            between two panels in the drawing to resize them.
           </p>
         </HelpTip>
         <button class="dv-act sm ghost" :disabled="!planWall || planWall.house || !planWall.windows" title="All panels back to Fixed, no transom" @click="resetOptions">

@@ -24,6 +24,7 @@ const { look, setLook } = useLook()
 const { layout, roof } = useSunroom()
 
 const view = ref('2d')
+const touring = ref(false) // the 3D walk-through is on: the 2D / 3D switch is hidden
 const viewerMounted = ref(false) // create the WebGL context only once 3D is first opened
 const notes = ref([])
 
@@ -358,8 +359,9 @@ function onCount(wallIndex, count) {
           :layout="layout"
           :active="view === '3d'"
           @notes="notes = $event"
+          @tour="touring = $event"
         />
-        <div class="view-toggle dv-seg lg">
+        <div v-show="!(touring && view === '3d')" class="view-toggle dv-seg lg">
           <button :class="{ on: view === '2d' }" title="2D floor plan" @click="show('2d')">2D</button>
           <button :class="{ on: view === '3d' }" title="3D view" @click="show('3d')">3D</button>
         </div>

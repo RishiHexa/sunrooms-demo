@@ -11,7 +11,7 @@ export const TABS = Object.freeze([
   Object.freeze({ id: 'structure', label: 'Structure', icon: 'architecture', hint: 'How tall the room is.' }),
   Object.freeze({ id: 'wall', label: 'Wall', icon: 'view_week', hint: 'Pick a wall, then set its width and panels.' }),
   Object.freeze({ id: 'panel', label: 'Panel', icon: 'grid_view', hint: 'Choose a window or door for each panel.' }),
-  Object.freeze({ id: 'cells', label: 'Cells', icon: 'grid_on', hint: 'Select parts of panels to change them in the wall drawing.' }),
+  Object.freeze({ id: 'cells', label: 'Cells', icon: 'grid_on', hint: 'Select parts of panels, or click them in the wall drawing, to change them.' }),
   Object.freeze({ id: 'roof', label: 'Roof', icon: 'roofing', hint: 'Roof shape, overhang and roof panels.' }),
   Object.freeze({ id: 'color', label: 'Color', icon: 'palette', hint: 'Frame and roof colors.' }),
   Object.freeze({ id: 'floor', label: 'Floor', icon: 'crop_square', hint: 'What the 3D view shows of the floor.' }),

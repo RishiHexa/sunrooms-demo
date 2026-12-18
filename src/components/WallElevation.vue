@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import {
   alignTransoms,
@@ -54,6 +54,7 @@ const props = defineProps({
   selection: { type: Object, required: true }, // { wall, panels, cells, others } (sunroom/drill.js)
   slidable: { type: Array, default: () => [] }, // `${wall}:${panel}` of sliders the 3D view can open
   slideGoals: { type: Object, default: () => ({}) }, // key -> open
+  quickTarget: { type: Object, default: null }, // HTMLElement at the selected cell in the 3D view (quick type dropdown)
 })
 const emit = defineEmits(['select', 'slide'])
 
@@ -616,6 +617,35 @@ const showSide = computed(() => copying.value || multiWall.value || lvl.value !=
 // it inside the dock, under the drawing (the sidebar is a closed drawer there).
 const isPhone = useIsPhone()
 const docked = computed(() => !isPhone.value)
+// What goes to the sidebar: the controls for a selection (and the paste panel). A message from an
+// edit made on the drawing itself with only the wall selected (lock badge, resize grip, several
+// walls) stays in the dock, next to where it happened, instead of appearing in the sidebar.
+const sideShown = computed(() => showSide.value && (!docked.value || copying.value || lvl.value !== 'wall'))
+const dockMsg = computed(() => docked.value && !copying.value && lvl.value === 'wall' && (multiWall.value || !!actionError.value || !!noticeText.value))
+
+// ---- dropdown choices (panel type / knee fill) -------------------------------------------------
+// A <select> keeps showing what was picked even when the edit is refused; after the edit it is set
+// back to the stored value (`current`), so it always shows the plan.
+function pick(e, fn, current) {
+  fn(e.target.value)
+  nextTick(() => {
+    e.target.value = current() ?? ''
+  })
+}
+/** "Not available here: Door (reason) · Slider (reason)" or '' (the dropdown greys these out). */
+const unavailableText = (avail) => {
+  const off = spec.value.panelTypes.filter((t) => avail[t.id] && !avail[t.id].ok)
+  return off.length ? `Not available here: ${off.map((t) => (avail[t.id].reason ? `${t.label} (${avail[t.id].reason})` : t.label)).join(' · ')}` : ''
+}
+
+// ---- quick type dropdown in the 3D view, at the one selected cell (quickTarget: an element the
+// viewer places there). Same choices, checks and edits as the side panel; nothing new is stored. ----
+const quick = computed(() => {
+  if (!props.quickTarget || copying.value || multiWall.value || lvl.value !== 'row' || !singleRow.value || !option.value) return null
+  if (MAIN_ROLES.includes(singleRow.value.role)) return { kind: 'type' }
+  if (singleRow.value.role === 'knee') return { kind: 'knee' }
+  return null
+})
 
 // ---- copy formatting mode (sunroom/copyFormat.js + useCopyFormat.js; UI only) -----------------
 // Normal mode: "Copy formatting" in the side panel when the selection is copyable (one panel, or
@@ -878,7 +908,15 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         <p v-if="copyState.message" :class="copyState.message.kind === 'error' ? 'error' : 'notice'">{{ copyState.message.text }}</p>
         <button class="act dv-act" @click="copy.stop()">Done applying</button>
       </aside>
-      <aside v-else-if="showSide" class="side" :class="{ docked }">
+      <aside v-else-if="sideShown" class="side" :class="{ docked }">
+        <!-- in the sidebar: say where this comes from, and a way to let go of the selection -->
+        <div v-if="docked" class="dock-head">
+          <span class="material-icons" aria-hidden="true">ads_click</span>
+          <span class="dock-title">Selected in the wall drawing</span>
+          <button class="dock-x" type="button" title="Clear the selection (the wall stays selected)" aria-label="Clear the selection" @click="onBackground">
+            <span class="material-icons" aria-hidden="true">close</span>
+          </button>
+        </div>
         <!-- several walls (Ctrl + click in the 3D view): the drawn wall is the primary one -->
         <div v-if="multiWall" class="others">
           <span class="material-icons" aria-hidden="true">library_add</span>
@@ -889,60 +927,48 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         <!-- one panel -->
         <template v-if="lvl === 'panel' && selPanel">
           <p class="lead">Panel {{ selPanel.k + 1 }} · {{ typeLabel(selPanel.p.type) }}<span v-if="selPanel.p.transom"> + transom</span></p>
-          <div class="types dv-choice">
-            <button
-              v-for="t in spec.panelTypes"
-              :key="t.id"
-              :class="{ on: option.type === t.id }"
-              :disabled="availability[t.id] && !availability[t.id].ok"
-              :title="availability[t.id]?.reason ?? ''"
-              @click="doType(t.id)"
-            >
-              {{ t.label }}
-            </button>
-          </div>
+          <label class="pick">
+            <span class="pick-label">Type</span>
+            <select class="dv-input" :value="option.type" @change="pick($event, doType, () => option?.type)">
+              <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="availability[t.id] && !availability[t.id].ok">{{ t.label }}</option>
+            </select>
+          </label>
+          <p v-if="unavailableText(availability)" class="why">{{ unavailableText(availability) }}</p>
         </template>
 
         <!-- several panels (on one wall or on several walls) -->
         <template v-else-if="lvl === 'panel' && multi">
           <p class="lead">{{ groups.length }} panels · {{ panelsList }}</p>
-          <div class="types dv-choice">
-            <button
-              v-for="t in spec.panelTypes"
-              :key="t.id"
-              :class="{ on: multiType === t.id }"
-              :disabled="multiAvailability[t.id] && !multiAvailability[t.id].ok"
-              :title="multiAvailability[t.id]?.reason ?? ''"
-              @click="doTypeMany(t.id)"
-            >
-              {{ t.label }}
-            </button>
-          </div>
+          <label class="pick">
+            <span class="pick-label">Type</span>
+            <select class="dv-input" :value="multiType ?? ''" @change="pick($event, doTypeMany, () => multiType)">
+              <option v-if="!multiType" value="" disabled>Mixed</option>
+              <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="multiAvailability[t.id] && !multiAvailability[t.id].ok">{{ t.label }}</option>
+            </select>
+          </label>
           <p v-if="!multiType" class="sub">Mixed: {{ typeSummary }}</p>
+          <p v-if="unavailableText(multiAvailability)" class="why">{{ unavailableText(multiAvailability) }}</p>
         </template>
 
         <template v-else-if="lvl === 'row' && selPanel">
           <template v-if="singleRow">
             <p class="lead">{{ singleRow.label }} row · Panel {{ selPanel.k + 1 }}</p>
             <template v-if="MAIN_ROLES.includes(singleRow.role)">
-              <div class="types dv-choice">
-                <button
-                  v-for="t in spec.panelTypes"
-                  :key="t.id"
-                  :class="{ on: option.type === t.id }"
-                  :disabled="availability[t.id] && !availability[t.id].ok"
-                  :title="availability[t.id]?.reason ?? ''"
-                  @click="doType(t.id)"
-                >
-                  {{ t.label }}
-                </button>
-              </div>
+              <label class="pick">
+                <span class="pick-label">Type</span>
+                <select class="dv-input" :value="option.type" @change="pick($event, doType, () => option?.type)">
+                  <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="availability[t.id] && !availability[t.id].ok">{{ t.label }}</option>
+                </select>
+              </label>
+              <p v-if="unavailableText(availability)" class="why">{{ unavailableText(availability) }}</p>
             </template>
             <template v-else-if="singleRow.role === 'knee'">
-              <p class="sub">Knee row fill</p>
-              <div class="types dv-choice">
-                <button v-for="f in KNEE_CHOICES" :key="f.id" :class="{ on: kneeFill === f.id }" @click="doKneeFill(f.id)">{{ f.label }}</button>
-              </div>
+              <label class="pick">
+                <span class="pick-label">Knee row fill</span>
+                <select class="dv-input" :value="kneeFill" @change="pick($event, doKneeFill, () => kneeFill)">
+                  <option v-for="f in KNEE_CHOICES" :key="f.id" :value="f.id">{{ f.label }}</option>
+                </select>
+              </label>
             </template>
             <button v-if="splitCheck?.ok" class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplit">Split: add transom</button>
           </template>
@@ -959,25 +985,24 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
           <p class="lead">{{ cellCount }} rows · {{ groups.length }} panels</p>
           <p class="sub">{{ cellSummary }}</p>
           <template v-if="multiMain">
-            <div class="types dv-choice">
-              <button
-                v-for="t in spec.panelTypes"
-                :key="t.id"
-                :class="{ on: multiType === t.id }"
-                :disabled="multiAvailability[t.id] && !multiAvailability[t.id].ok"
-                :title="multiAvailability[t.id]?.reason ?? ''"
-                @click="doTypeMany(t.id)"
-              >
-                {{ t.label }}
-              </button>
-            </div>
+            <label class="pick">
+              <span class="pick-label">Type</span>
+              <select class="dv-input" :value="multiType ?? ''" @change="pick($event, doTypeMany, () => multiType)">
+                <option v-if="!multiType" value="" disabled>Mixed</option>
+                <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="multiAvailability[t.id] && !multiAvailability[t.id].ok">{{ t.label }}</option>
+              </select>
+            </label>
             <p v-if="!multiType" class="sub">Mixed types: {{ typeSummary }}</p>
+            <p v-if="unavailableText(multiAvailability)" class="why">{{ unavailableText(multiAvailability) }}</p>
           </template>
           <template v-else-if="multiKnee">
-            <p class="sub">Knee row fill</p>
-            <div class="types dv-choice">
-              <button v-for="f in KNEE_CHOICES" :key="f.id" :class="{ on: multiKneeFill === f.id }" @click="doKneeFillMany(f.id)">{{ f.label }}</button>
-            </div>
+            <label class="pick">
+              <span class="pick-label">Knee row fill</span>
+              <select class="dv-input" :value="multiKneeFill ?? ''" @change="pick($event, doKneeFillMany, () => multiKneeFill)">
+                <option v-if="!multiKneeFill" value="" disabled>Mixed</option>
+                <option v-for="f in KNEE_CHOICES" :key="f.id" :value="f.id">{{ f.label }}</option>
+              </select>
+            </label>
             <p v-if="!multiKneeFill" class="sub">Mixed: glass and solid.</p>
           </template>
           <p v-else-if="groups.every((g) => g.rows.length === 1)" class="sub">Select main rows only, or knee rows only, to change them.</p>
@@ -1101,6 +1126,37 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
       </aside>
       </Teleport>
     </div>
+
+    <!-- desktop, only the wall selected: a message from an edit made on the drawing (lock badge,
+         resize grip) or several walls; it stays here, under the drawing it is about -->
+    <div v-if="dockMsg && !collapsed" class="dock-msg">
+      <p v-if="multiWall" class="others">
+        <span class="material-icons" aria-hidden="true">library_add</span>
+        <span class="others-text">{{ othersSummary }}</span>
+        <button class="mini dv-act sm" :title="`Keep only the ${wall ? wall.name + ' wall' : 'drawn wall'} selected`" @click="dropOthers">Only this wall</button>
+      </p>
+      <p v-if="actionError" class="error">{{ actionError }}</p>
+      <p v-if="noticeText" class="notice">{{ noticeText }}</p>
+    </div>
+
+    <!-- 3D view: a small dropdown on the one selected cell, to change its type in place -->
+    <Teleport v-if="quickTarget" :to="quickTarget">
+      <label v-if="quick" class="quick" @pointerdown.stop @dblclick.stop>
+        <span class="quick-label">{{ singleRow.label }} · P{{ selPanel.k + 1 }}</span>
+        <select
+          v-if="quick.kind === 'type'"
+          class="quick-sel"
+          :value="option.type"
+          :aria-label="`Type of panel ${selPanel.k + 1}`"
+          @change="pick($event, doType, () => option?.type)"
+        >
+          <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="availability[t.id] && !availability[t.id].ok">{{ t.label }}</option>
+        </select>
+        <select v-else class="quick-sel" :value="kneeFill" :aria-label="`Knee row fill of panel ${selPanel.k + 1}`" @change="pick($event, doKneeFill, () => kneeFill)">
+          <option v-for="f in KNEE_CHOICES" :key="f.id" :value="f.id">{{ f.label }}</option>
+        </select>
+      </label>
+    </Teleport>
   </section>
 </template>
 
@@ -1260,7 +1316,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   overflow-y: auto;
   scrollbar-width: thin;
 }
-/* panel / row type: one row of segments sized to their words (it was a 3 + 2 grid) */
 /* desktop: the side panel sits in the sidebar's Cells section (#cfg-inspector, CellsSection.vue),
    in line with the section's own content; the sidebar column scrolls, not the panel */
 .side.docked {
@@ -1270,19 +1325,125 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   padding: 12px 0 8px;
   overflow: visible;
 }
-.side .types.dv-choice {
+/* in the sidebar: what this block is, and the clear-selection button */
+.dock-head {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 3px;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-label);
+  font-weight: 600;
 }
-.side .types.dv-choice > button {
-  flex: 1 1 auto;
-  height: 30px;
-  padding: 0 8px;
+.dock-head > .material-icons {
+  font-size: 16px;
+}
+.dock-title {
+  flex: 1;
+}
+.dock-x {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dock-x .material-icons {
+  font-size: 18px;
+}
+.dock-x:hover {
+  background: var(--border-soft);
+  color: var(--text);
+}
+.dock-x:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 1px;
+}
+/* panel type / knee fill: always a dropdown */
+.pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 4px;
+}
+.pick-label {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+}
+.pick .dv-input {
+  width: 100%;
+}
+/* desktop, wall level: a message under the drawing (stays in the dock) */
+.dock-msg {
+  flex: 0 0 auto;
+  max-height: 84px;
+  overflow-y: auto;
+  padding: 6px 12px 8px;
+  border-top: 1px solid var(--border-soft);
+}
+.dock-msg > p {
+  margin: 0;
+}
+.dock-msg > p + p {
+  margin-top: 4px;
+}
+.dock-msg .others {
+  margin: 0;
+}
+/* 3D view: the quick dropdown on the selected cell (teleported into the viewer's label layer;
+   below the cell centre, so it never covers the copy-formatting button placed there) */
+.quick {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  margin-top: 46px;
+  padding: 5px 6px 6px;
+  border-radius: 8px;
+  background: var(--canvas-btn);
+  box-shadow: var(--q-shadow);
+  color: #fff;
+  pointer-events: auto;
+  animation: quick-in 0.16s ease-out;
+}
+@keyframes quick-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.quick-label {
+  padding: 0 2px;
+  font: 600 11px var(--font);
+  opacity: 0.8;
   white-space: nowrap;
 }
-/* copy formatting: a quiet secondary action under the type row, not a boxed button */
+.quick-sel {
+  min-width: 120px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: 500 13px var(--font);
+  cursor: pointer;
+}
+.quick-sel option {
+  color: #1f2937; /* the open list is drawn by the system on white */
+}
+.quick-sel:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+/* copy formatting: a quiet secondary action under the type dropdown, not a boxed button */
 .side .copy-act {
   margin: 2px 0 0 -8px;
 }
@@ -1717,9 +1878,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 }
 .error {
   color: var(--danger-ink-2);
-}
-.types {
-  margin: 6px 0;
 }
 .act {
   margin: 6px 0 2px;
