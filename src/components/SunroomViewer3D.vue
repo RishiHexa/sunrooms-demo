@@ -528,7 +528,7 @@ function onWheelCapture(e) {
   e.preventDefault()
   e.stopPropagation()
   const unitPx = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
-  if (walk?.active) return walk.zoom(Math.max(-240, Math.min(240, e.deltaY * unitPx))) // walking: the wheel zooms the view
+  if (walk?.active) return // walking: the wheel does nothing (the view angle stays fixed)
   wheelPending += Math.max(-240, Math.min(240, e.deltaY * unitPx))
   wheelAt = { x: e.clientX, y: e.clientY }
 }
