@@ -197,11 +197,46 @@ function showSceneryObj(obj) {
     shadowCatcher.rotation.x = -Math.PI / 2
     shadowCatcher.position.y = groundY - 0.05
     shadowCatcher.receiveShadow = true
+    // The photo is drawn without depth, so on its own it hides nothing: an invisible disc at grade
+    // (depth only, drawn before the model) keeps what is below ground, the floor's piles, out of
+    // sight, as the textured ground does in the plain view. Shown and moved with the catcher.
+    const occluder = new THREE.Mesh(shadowCatcher.geometry, new THREE.MeshBasicMaterial({ colorWrite: false }))
+    occluder.name = 'ground-occluder'
+    occluder.renderOrder = -0.5 // after the photo (-1), before the model
+    shadowCatcher.add(occluder)
     scene.add(shadowCatcher)
   }
   shadowCatcher.visible = on && layers.value.floor
   if (ground) ground.visible = !on && layers.value.floor
+  applySceneryLimits()
   invalidateShadows()
+}
+// The photo is projected for a camera near where it was taken (SKYBOX.height above the ground at
+// the room): from far out or high above, its ground and trees smear. While a scene shows, the
+// orbit stays within a few room sizes and does not look down steeper than ~50°; the plain view
+// keeps the full range.
+const ORBIT = { maxDistance: 3000, maxPolarAngle: Math.PI * 0.495, minPolarAngle: 0 }
+function applySceneryLimits() {
+  if (!controls) return
+  if (!sceneryObj) {
+    controls.maxDistance = ORBIT.maxDistance
+    controls.minPolarAngle = ORBIT.minPolarAngle
+    return
+  }
+  const r = sunFrame?.radius ?? 200
+  controls.maxDistance = Math.max(r * 4, 500) // "fit" frames the room at ~3.4 r
+  controls.minPolarAngle = Math.PI * 0.22 // ~40° from straight down at the steepest
+  if (walk?.active) return // the walk-through has its own camera
+  // already outside: glide back in along the same direction
+  const off = camera.position.clone().sub(controls.target)
+  const sph = new THREE.Spherical().setFromVector3(off)
+  const d = Math.min(sph.radius, controls.maxDistance)
+  const phi = Math.max(sph.phi, controls.minPolarAngle)
+  if (d !== sph.radius || phi !== sph.phi) {
+    sph.radius = d
+    sph.phi = phi
+    flyTo(controls.target.clone().add(new THREE.Vector3().setFromSpherical(sph)), controls.target.clone())
+  }
 }
 // ---- ground level: y = 0 is the finished floor; with a framed floor the ground is at grade ------
 let groundY = 0
@@ -1723,8 +1758,7 @@ function applyVisibility(animate = false) {
   const vis = layers.value
   if (ground) ground.visible = vis.floor && !sceneryObj
   if (shadowCatcher) shadowCatcher.visible = vis.floor && !!sceneryObj
-  syncFurnitureVisibility()
-  if (!model) return
+  if (!model) return syncFurnitureVisibility()
   const iso = isolatedMeshes.length > 0
   const want = (o) => (iso ? isolatedMeshes.includes(o) : !!vis[layerOf(topGroupOf(o), o.name)])
   if (!animate || iso || reduceMotion()) {
@@ -1733,6 +1767,7 @@ function applyVisibility(animate = false) {
       if (o.isMesh) o.visible = want(o)
     })
   } else startAssembly(want)
+  syncFurnitureVisibility()
   batchesDirty = true // the batches hold only what is shown
   arRevision.value++ // AR shows only what is shown
 }
@@ -1754,36 +1789,91 @@ function setLift(o, lift) {
   o.position.y += lift - liftOf(o)
   o.userData.assembleLift = lift
 }
+// build order of a layer: the bottom row of the Layers panel goes up first
+const buildRank = (key) => LAYERS.length - 1 - LAYERS.findIndex((l) => l.key === key)
 function startAssembly(want) {
   const now = performance.now() / 1000
   const t = now - assemblyStart
   const ins = []
   const outs = []
-  model.updateMatrixWorld(true)
-  model.traverse((o) => {
-    if (!o.isMesh) return
+  const consider = (o, w, layer) => {
     const a = assembly.get(o)
     const shownNow = a ? a.dir === 'in' : o.visible // where it is heading
-    const w = want(o)
     if (shownNow === w) return
-    const from = a ? partAt(a, t).lift : w ? ASSEMBLE.lift : 0
+    const fade = layer === 'furniture' // props are not craned in: they fade where they stand
+    const travel = fade ? 0 : ASSEMBLE.lift
+    // a part already on its way: one on screen turns round at once (it must not hang mid-path
+    // waiting for a new turn); one not on screen yet / any more starts afresh or simply stays off
+    let now_ = a ? partAt(a, t) : null
+    if (now_ && !now_.visible) {
+      if (!w) {
+        setLift(o, 0)
+        if (a.fade) setFade(o, 1, true)
+        o.visible = false
+        assembly.delete(o)
+        return
+      }
+      now_ = null
+    }
+    const from = now_ ? now_.lift : w ? travel : 0
     const box = new THREE.Box3().setFromObject(o)
     const c = box.getCenter(new THREE.Vector3())
-    ;(w ? ins : outs).push({ o, from, y: box.min.y - liftOf(o), s: c.x + c.z })
+    ;(w ? ins : outs).push({
+      o, from, travel, fade,
+      turn: !!now_,
+      fromAmount: now_?.amount,
+      rank: buildRank(layer), y: box.min.y - liftOf(o), s: c.x + c.z,
+    })
+  }
+  model.updateMatrixWorld(true)
+  model.traverse((o) => {
+    if (o.isMesh) consider(o, want(o), layerOf(topGroupOf(o), o.name))
   })
+  // the staging props move as whole pieces (floor props, ceiling props), only while they are staged
+  if (furniture && furnitureStaged()) for (const o of furniture.children) consider(o, furnitureWanted(o), 'furniture')
   if (!ins.length && !outs.length) return
   // parts already moving keep their place in time: re-base them on the new start
   for (const a of assembly.values()) a.delay -= now - assemblyStart
   assemblyStart = now
   for (const [list, dir] of [[ins, 'in'], [outs, 'out']]) {
     const delays = staggerDelays(list, dir)
-    list.forEach(({ o, from }, i) => {
-      assembly.set(o, { dir, delay: delays[i], from })
+    list.forEach(({ o, from, travel, fade, fromAmount, turn }, i) => {
+      const a = { dir, delay: turn ? 0 : delays[i], from, travel, fade, fromAmount, seconds: fade ? ASSEMBLE.fadeSeconds : undefined }
+      assembly.set(o, a)
       setLift(o, from)
-      o.visible = from < ASSEMBLE.lift || dir === 'out'
+      const s = partAt(a, 0)
+      o.visible = s.visible
+      if (fade) setFade(o, s.amount)
     })
   }
-  syncFurnitureVisibility()
+}
+/**
+ * See-through for a fading prop piece: its meshes get their own transparent copy of the material
+ * (the templates' materials are shared) and cast no shadow; amount 1 with clear = true puts the
+ * solid material back.
+ */
+function setFade(o, amount, clear = false) {
+  o.traverse((m) => {
+    if (!m.isMesh) return
+    const u = m.userData
+    if (clear) {
+      if (!u.solidMat) return
+      m.material.dispose()
+      m.material = u.solidMat
+      m.castShadow = u.solidCast
+      delete u.solidMat
+      return
+    }
+    if (!u.solidMat) {
+      u.solidMat = m.material
+      u.solidCast = m.castShadow
+      m.material = m.material.clone()
+      m.material.transparent = true
+      m.castShadow = false
+    }
+    m.material.opacity = u.solidMat.opacity * amount
+  })
+  invalidateShadows()
 }
 function unliftParts() {
   for (const o of assembly.keys()) {
@@ -1799,11 +1889,15 @@ function stepAssembly() {
     const s = partAt(a, t)
     setLift(o, s.lift)
     o.visible = s.visible
+    if (a.fade) setFade(o, s.amount)
     if (!s.done) done = false
   }
   if (done) {
     // every part has settled: drop them back into the batches in one go (syncBatches)
-    for (const o of assembly.keys()) setLift(o, 0)
+    for (const [o, a] of assembly) {
+      setLift(o, 0)
+      if (a.fade) setFade(o, 1, true)
+    }
     assembly.clear()
     batchesDirty = true
     arRevision.value++
@@ -1815,6 +1909,7 @@ function finishAssembly() {
   if (!assembly.size) return
   for (const [o, a] of assembly) {
     setLift(o, 0)
+    if (a.fade) setFade(o, 1, true)
     o.visible = a.dir === 'in'
   }
   assembly.clear()
@@ -1829,15 +1924,14 @@ function finishAssembly() {
 // isolated or the view is exploded; ceiling props also hide with the roof layer.
 // ---------------------------------------------------------------------------
 const INCH_PER_M = 39.3701 // props are authored in metres; the scene is in inches
-const showFurniture = ref(true)
+const showFurniture = computed(() => !!layers.value.furniture) // the Furniture layer (sunroom/layers.js)
 const furnitureState = ref('idle') // idle | loading | ready | error
 let furniture = null // THREE.Group of the placed props
 let unmounted = false
 const propTemplates = new Map() // id -> prepared template (scaled to inches)
 
 function toggleFurniture() {
-  showFurniture.value = !showFurniture.value
-  syncFurnitureVisibility()
+  toggleLayer('furniture') // animated like any layer (watch(layers))
 }
 
 /**
@@ -2003,9 +2097,9 @@ function disposeFurniture() {
  * mount (floor, ceiling), since the ceiling props hide with the roof layer.
  */
 function buildFurniture() {
+  finishAssembly() // the roof is measured at rest positions below; old prop pieces leave the map
   disposeFurniture()
   if (!propTemplates.size || !model) return
-  finishAssembly() // the roof is measured at rest positions below
   const items = planFurniture(props.layout)
   const placed = { floor: new THREE.Group(), ceiling: new THREE.Group() }
   // the roof as assembled (explode offsets off while measuring, then restored)
@@ -2047,11 +2141,15 @@ function buildFurniture() {
   syncFurnitureVisibility()
 }
 
+/** Props are staged at all: not while a part is isolated or the view is exploded. */
+const furnitureStaged = () => isolatedMeshes.length === 0 && explodeT === 0
+/** A prop piece is wanted by the layers: the Furniture layer, and the roof for ceiling props. */
+const furnitureWanted = (o) => !!layers.value.furniture && (o.userData.mount !== 'ceiling' || !!layers.value.roof)
 function syncFurnitureVisibility() {
   if (!furniture) return
   invalidateShadows()
-  furniture.visible = showFurniture.value && isolatedMeshes.length === 0 && explodeT === 0
-  for (const o of furniture.children) o.visible = o.userData.mount !== 'ceiling' || !!layers.value.roof
+  furniture.visible = furnitureStaged()
+  for (const o of furniture.children) if (!assembly.has(o)) o.visible = furnitureWanted(o) // a moving piece is shown by stepAssembly
 }
 
 // ---------------------------------------------------------------------------
@@ -2360,7 +2458,7 @@ function frameObjects(objects, animate) {
 
 function rebuild() {
   disposeIsoDims() // attached to a mesh of the old model; isolate() below rebuilds it
-  assembly.clear() // its parts belong to the old model; the new one is shown at rest
+  finishAssembly() // its parts belong to the old model (fade materials released); the new one is shown at rest
   if (model) {
     scene.remove(model)
     disposeGroup(model)
@@ -2414,6 +2512,7 @@ function rebuild() {
   applyExplodeNow()
   buildFurniture() // after prepareExplode: it measures the roof unexploded, then restores
   syncScenery() // follows the room's position (rebuilt only when that or the scene changed)
+  applySceneryLimits() // the orbit range follows the room's size
   if (walk?.active) {
     const outline = roomOutline(props.layout)
     const pose = startPose(props.layout, outline)
@@ -2713,6 +2812,7 @@ defineExpose({ fit })
       <div class="layers-body">
         <input
           class="peel"
+          :style="{ '--rows': LAYERS.length }"
           type="range"
           min="0"
           :max="PEEL_MAX"
@@ -2728,26 +2828,12 @@ defineExpose({ fit })
             <button class="layer-toggle" :aria-pressed="layers[l.key]" :title="layers[l.key] ? `Hide ${l.label.toLowerCase()}` : `Show ${l.label.toLowerCase()}`" @click="toggleLayer(l.key)">
               <span class="material-icons" aria-hidden="true">{{ layers[l.key] ? 'visibility' : 'visibility_off' }}</span>
               <span class="layer-label">{{ l.label }}</span>
+              <span v-if="l.key === 'furniture' && furnitureState !== 'ready'" class="layer-note">{{ furnitureState === 'error' ? 'unavailable' : 'loading' }}</span>
             </button>
             <button class="layer-solo" :title="`Show only ${l.label.toLowerCase()}`" @click="soloLayer(l.key)">only</button>
           </li>
         </ul>
       </div>
-      <ul class="layer-rows layer-extra">
-        <li :class="{ off: !showFurniture || furnitureState !== 'ready' }">
-          <button
-            class="layer-toggle"
-            :aria-pressed="showFurniture"
-            :disabled="furnitureState !== 'ready'"
-            :title="furnitureState === 'loading' ? 'Loading furniture…' : furnitureState === 'error' ? 'Furniture could not be loaded' : showFurniture ? 'Hide furniture' : 'Show furniture'"
-            @click="toggleFurniture"
-          >
-            <span class="material-icons" aria-hidden="true">{{ showFurniture && furnitureState === 'ready' ? 'visibility' : 'visibility_off' }}</span>
-            <span class="layer-label">Furniture</span>
-          </button>
-          <span class="layer-note">{{ furnitureState === 'loading' ? 'loading' : furnitureState === 'error' ? 'unavailable' : 'staging' }}</span>
-        </li>
-      </ul>
     </div>
 
     <div v-if="showTime" class="layers-pop time-pop" role="radiogroup" aria-label="Time of day">
@@ -3235,11 +3321,13 @@ defineExpose({ fit })
   display: flex;
   gap: 4px;
 }
-/* vertical peel slider: one stop per row edge (top = everything, bottom = nothing) */
+/* vertical peel slider: one stop per row edge (top = everything, bottom = nothing). The track is
+   the rows' height plus one thumb (16px), so the thumb centre runs from the top edge of the first
+   row to the bottom edge of the last; --rows is the number of layer rows. */
 .peel {
   writing-mode: vertical-lr;
   width: 20px;
-  height: calc(4 * 32px + 16px);
+  height: calc(var(--rows) * 32px + 16px);
   margin: -8px 0;
   accent-color: var(--brand);
   cursor: pointer;
@@ -3285,14 +3373,8 @@ defineExpose({ fit })
 .layer-rows li.off .layer-toggle {
   color: rgba(255, 255, 255, 0.45);
 }
-/* rows outside the roof -> floor peel order (furniture staging): aligned with the rows above */
-.layer-extra {
-  margin: 8px 0 0 24px;
-}
-.layer-toggle:disabled {
-  cursor: default;
-}
 .layer-note {
+  margin-left: auto;
   padding: 0 6px;
   font-size: 11px;
   color: rgba(255, 255, 255, 0.45);

@@ -62,12 +62,13 @@ describe('layerOf', () => {
 
 describe('peel', () => {
   it('hides layers from the top down', () => {
-    expect(peel(0)).toEqual({ roof: true, walls: true, track: true, deck: true, floor: true })
-    expect(peel(1)).toEqual({ roof: false, walls: true, track: true, deck: true, floor: true })
-    expect(peel(2)).toEqual({ roof: false, walls: false, track: true, deck: true, floor: true })
-    expect(peel(3)).toEqual({ roof: false, walls: false, track: false, deck: true, floor: true })
-    expect(peel(4)).toEqual({ roof: false, walls: false, track: false, deck: false, floor: true })
-    expect(peel(5)).toEqual({ roof: false, walls: false, track: false, deck: false, floor: false })
+    expect(peel(0)).toEqual({ roof: true, walls: true, furniture: true, track: true, deck: true, floor: true })
+    expect(peel(1)).toEqual({ roof: false, walls: true, furniture: true, track: true, deck: true, floor: true })
+    expect(peel(2)).toEqual({ roof: false, walls: false, furniture: true, track: true, deck: true, floor: true })
+    expect(peel(3)).toEqual({ roof: false, walls: false, furniture: false, track: true, deck: true, floor: true })
+    expect(peel(4)).toEqual({ roof: false, walls: false, furniture: false, track: false, deck: true, floor: true })
+    expect(peel(5)).toEqual({ roof: false, walls: false, furniture: false, track: false, deck: false, floor: true })
+    expect(peel(6)).toEqual({ roof: false, walls: false, furniture: false, track: false, deck: false, floor: false })
   })
 
   it('clamps and rounds slider values', () => {
@@ -85,8 +86,8 @@ describe('peel', () => {
 describe('solo', () => {
   it('shows one layer, and toggles back to all', () => {
     const r = solo(ALL_LAYERS_ON, 'track')
-    expect(r).toEqual({ roof: false, walls: false, track: true, deck: false, floor: false })
+    expect(r).toEqual({ roof: false, walls: false, furniture: false, track: true, deck: false, floor: false })
     expect(solo(r, 'track')).toEqual(ALL_LAYERS_ON)
-    expect(solo(r, 'roof')).toEqual({ roof: true, walls: false, track: false, deck: false, floor: false })
+    expect(solo(r, 'roof')).toEqual({ roof: true, walls: false, furniture: false, track: false, deck: false, floor: false })
   })
 })
