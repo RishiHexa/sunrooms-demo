@@ -2330,7 +2330,7 @@ defineExpose({ fit })
   border: 1px solid var(--line-key);
   background: var(--veil-92);
   color: var(--ink-0);
-  font: 600 12px/1 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 600 12px/1 var(--font);
   padding: 4px 7px;
   border-radius: 4px;
   cursor: pointer;
@@ -2359,7 +2359,7 @@ defineExpose({ fit })
   border: 1px solid var(--danger-border-3);
   background: var(--danger-bg-3);
   color: var(--danger-ink-4);
-  font: 600 11px/1.2 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 600 11px/1.2 var(--font);
   padding: 3px 6px;
   border-radius: 4px;
   white-space: nowrap;
@@ -2507,7 +2507,7 @@ defineExpose({ fit })
   border-radius: 8px;
   background: var(--danger-bg-3);
   color: var(--danger-ink-4);
-  font: 12px/1.4 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 12px/1.4 var(--font);
 }
 .resize-msg .material-icons {
   font-size: 18px;
@@ -2778,7 +2778,7 @@ kbd {
   color: #fff;
 }
 kbd {
-  font: 600 10px/1 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 600 10px/1 var(--font);
   padding: 2px 4px;
   border: 1px solid var(--line-key);
   border-bottom-width: 2px;
@@ -2794,12 +2794,16 @@ kbd {
   max-width: 740px; /* a wall is a few hundred px wide at most; keep the dock from stretching across the screen */
   z-index: 5;
 }
+/* the drawing alone (no side panel): a smaller dock, so more of the model stays in view */
+.elev-dock.narrow {
+  max-width: 600px;
+}
 .hint {
   position: absolute;
   left: 12px;
   bottom: 24px;
   max-width: calc(50% - 72px); /* stay clear of the 2D/3D toggle */
-  font: 12px/1.4 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 12px/1.4 var(--font);
   color: var(--text-muted);
   pointer-events: none;
 }

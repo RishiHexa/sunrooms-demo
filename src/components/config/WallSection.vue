@@ -54,38 +54,44 @@ function step(delta) {
 
 <template>
   <section>
-    <div class="sec-head">
-      <span class="dv-title">{{ planWall ? wallName : 'Choose a wall' }}</span>
-    </div>
+    <div class="field-label">Wall</div>
     <WallPicker :layout="layout" house />
-    <template v-if="planWall">
-      <LengthField
-        label="Width"
-        :value="width"
-        :unit="unit"
-        :min="shortest"
-        :error="widthError"
-        @change="(v) => wall3d.setLength(v)"
-      />
-      <div class="wall-tools">
+    <p v-if="!planWall" class="empty">Pick a wall above, or click one in the 3D view.</p>
+  </section>
+
+  <section v-if="planWall">
+    <div class="sec-head">
+      <span class="dv-title">{{ wallName }}</span>
+    </div>
+    <LengthField
+      label="Width"
+      :value="width"
+      :unit="unit"
+      :min="shortest"
+      :error="widthError"
+      @change="(v) => wall3d.setLength(v)"
+    />
+    <div class="wall-tools">
+      <div>
+        <div class="field-label">Keep while editing</div>
         <ConstraintToggles
+          labels
           :orientation="planWall.orientation"
           :locked="planWall.locked"
           @orientation="(o) => wall3d.orientation(o)"
           @lock="wall3d.lock()"
         />
-        <button class="house-btn dv-act" :class="{ on: planWall.house }" :disabled="planWall.house" @click="wall3d.house()">
-          <span class="material-icons" aria-hidden="true">home</span>
-          {{ planWall.house ? 'House wall' : 'Set as house wall' }}
-        </button>
       </div>
-    </template>
-    <p v-else class="empty">Pick a wall.</p>
+      <button class="house-btn dv-act" :class="{ on: planWall.house }" :disabled="planWall.house" @click="wall3d.house()">
+        <span class="material-icons" aria-hidden="true">home</span>
+        {{ planWall.house ? 'This is the house wall' : 'Set as house wall' }}
+      </button>
+    </div>
   </section>
 
   <section v-if="layoutWall && !planWall?.house">
     <div class="sec-head">
-      <span class="dv-title">Panels</span>
+      <span class="dv-title">Panels on this wall</span>
     </div>
     <div class="count-row">
       <div class="dv-stepper" role="group" aria-label="Panels">
@@ -97,10 +103,18 @@ function step(delta) {
           <span class="material-icons" aria-hidden="true">add</span>
         </button>
       </div>
-      <button v-if="layoutWall.requested != null" class="dv-act sm" title="Let the panel count be chosen automatically" @click="emit('count', layoutWall.index, null)">
+      <button v-if="layoutWall.requested != null" class="dv-act sm ghost" title="Let the panel count be chosen automatically" @click="emit('count', layoutWall.index, null)">
         <span class="material-icons" aria-hidden="true">restart_alt</span>
         Auto
       </button>
+      <span v-else class="auto-note">Chosen automatically</span>
     </div>
   </section>
 </template>
+
+<style scoped>
+.auto-note {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+}
+</style>

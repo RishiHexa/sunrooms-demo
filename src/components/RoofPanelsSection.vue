@@ -118,9 +118,9 @@ const countText = computed(() => {
     <div class="sec-head">
       <span class="dv-title">Roof panels</span>
       <span class="head-btns">
-        <button class="dv-act sm" :disabled="!stored" title="Overhangs, panel size and the partial panel back to the defaults" @click="reset">
+        <button class="dv-act sm ghost" :disabled="!stored" title="Overhangs, panel size and the partial panel back to the defaults" @click="reset">
           <span class="material-icons" aria-hidden="true">restart_alt</span>
-          Reset
+          Reset all
         </button>
         <button v-if="closable" class="close" title="Close (Esc)" aria-label="Close roof panels" @click="emit('close')">
           <span class="material-icons" aria-hidden="true">close</span>
@@ -128,17 +128,16 @@ const countText = computed(() => {
       </span>
     </div>
 
-    <!-- 1 + 2 -> 3: span and the panels cut from it -->
-    <div class="sub-head first">
-      <span class="step">1 · Span</span>
+    <!-- the span and the panels cut from it -->
+    <div class="layout-card">
+      <RoofStrip :roof="roof" :unit="unit" />
+      <p class="count">{{ countText }}</p>
     </div>
-    <RoofStrip :roof="roof" :unit="unit" />
-    <p class="count">{{ countText }}</p>
 
-    <!-- 2: overhangs -->
+    <!-- overhangs -->
     <div class="sub-head">
-      <span class="step">2 · Overhang</span>
-      <button class="dv-act sm" :disabled="!anyOverhang" title="Every edge back to its default overhang" @click="resetOverhangs">Reset</button>
+      <span class="sub-title">Overhang</span>
+      <button class="dv-act sm ghost" :disabled="!anyOverhang" title="Every edge back to its default overhang" @click="resetOverhangs">Reset</button>
     </div>
     <LengthField
       label="All edges"
@@ -147,39 +146,39 @@ const countText = computed(() => {
       :min="0"
       @change="setAll"
     />
-    <LengthField
-      v-for="e in edges"
-      :key="e.key"
-      :label="e.label"
-      :value="e.value"
-      :unit="unit"
-      :min="0"
-      @change="(v) => setEdge(e.key, v)"
-    />
-
-    <!-- 3: where the partial panel goes -->
-    <div class="sub-head">
-      <span class="step">3 · Partial panel</span>
+    <div class="pair">
+      <LengthField
+        v-for="e in edges"
+        :key="e.key"
+        :label="e.label"
+        :value="e.value"
+        :unit="unit"
+        :min="0"
+        @change="(v) => setEdge(e.key, v)"
+      />
     </div>
-    <div class="fill" role="group" aria-label="Where the partial panel goes">
+
+    <!-- where the partial panel goes -->
+    <div class="sub-head">
+      <span class="sub-title">Partial panel</span>
+    </div>
+    <div v-if="hasPartial" class="fill dv-choice" role="group" aria-label="Where the partial panel goes">
       <button
         v-for="o in fillOptions"
         :key="o.value"
-        class="dv-act sm"
-        :class="{ on: hasPartial && (roof.fill === o.value) }"
-        :aria-pressed="hasPartial && roof.fill === o.value"
-        :disabled="!hasPartial"
+        :class="{ on: roof.fill === o.value }"
+        :aria-pressed="roof.fill === o.value"
         :title="o.title"
         @click="setFill(o.value)"
       >
         {{ o.label }}
       </button>
     </div>
-    <p v-if="!hasPartial" class="note">No partial panel.</p>
+    <p v-else class="note">No partial panel.</p>
 
-    <!-- 4: the panel itself -->
+    <!-- the panel itself -->
     <div class="sub-head">
-      <span class="step">4 · Panel</span>
+      <span class="sub-title">Panel</span>
     </div>
     <label class="type-row">
       <span class="lbl">Type</span>
@@ -195,31 +194,39 @@ const countText = computed(() => {
       :hint="roof.custom.width ? `Not standard (standard ${exact(roof.panel.standardWidth)})` : ''"
       @change="setWidth"
     />
-    <LengthField
-      label="Length"
-      :value="roof.panel.length"
-      :unit="unit"
-      @change="setLength"
-    />
-    <LengthField
-      label="Depth"
-      :value="roof.panel.thickness"
-      :unit="unit"
-      :min="0.5"
-      :hint="roof.custom.thickness ? 'Not standard' : ''"
-      @change="setDepth"
-    />
+    <div class="pair">
+      <LengthField
+        label="Length"
+        :value="roof.panel.length"
+        :unit="unit"
+        @change="setLength"
+      />
+      <LengthField
+        label="Depth"
+        :value="roof.panel.thickness"
+        :unit="unit"
+        :min="0.5"
+        :hint="roof.custom.thickness ? 'Not standard' : ''"
+        @change="setDepth"
+      />
+    </div>
     <p v-if="error" class="error">{{ error }}</p>
 
-    <div class="rlist">
-      <div class="rrow head"><span>#</span><span class="rv">Width</span><span class="rv">Length</span><span class="rv">Depth</span></div>
-      <div v-for="p in roof.panels" :key="p.index" class="rrow" :class="{ part: p.partial }">
-        <span class="rnum">{{ p.index }}</span>
-        <span class="rv">{{ exact(p.width) }}<span v-if="p.partial" class="tag">partial</span></span>
-        <span class="rv">{{ exact(roof.panel.length) }}</span>
-        <span class="rv">{{ exact(roof.panel.thickness) }}</span>
+    <details class="rdetails">
+      <summary>
+        <span>Every roof panel ({{ roof.panels.length }})</span>
+        <span class="material-icons chev" aria-hidden="true">expand_more</span>
+      </summary>
+      <div class="rlist">
+        <div class="rrow head"><span>#</span><span class="rv">Width</span><span class="rv">Length</span><span class="rv">Depth</span></div>
+        <div v-for="p in roof.panels" :key="p.index" class="rrow" :class="{ part: p.partial }">
+          <span class="rnum">{{ p.index }}</span>
+          <span class="rv">{{ exact(p.width) }}<span v-if="p.partial" class="tag">partial</span></span>
+          <span class="rv">{{ exact(roof.panel.length) }}</span>
+          <span class="rv">{{ exact(roof.panel.thickness) }}</span>
+        </div>
       </div>
-    </div>
+    </details>
   </section>
 </template>
 
@@ -260,25 +267,29 @@ section.popup {
 }
 .sec-head {
   min-height: 36px;
-  padding: 6px 0;
+  padding: 4px 0 6px;
 }
 .sub-head {
-  min-height: 28px;
-  margin-top: 8px;
+  min-height: 32px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
 }
-.step {
-  margin: 0;
-  font: 600 10px var(--font-title);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+.sub-title {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text);
 }
-.sub-head.first {
-  margin-top: 0;
+/* the span diagram and the count, read together */
+.layout-card {
+  padding: 10px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
 .count {
-  margin: 0 0 4px;
-  font-size: 11px;
+  margin: 2px 0 0;
+  font-size: var(--fs-label);
   font-weight: 500;
   color: var(--text);
 }
@@ -286,7 +297,7 @@ section.popup {
 .error,
 .warn {
   margin: 6px 0 0;
-  font-size: 10px;
+  font-size: var(--fs-label);
   line-height: 1.4;
 }
 .note {
@@ -299,28 +310,59 @@ section.popup {
   color: var(--amber-ink);
 }
 .fill {
-  display: flex;
-  gap: 6px;
-}
-.fill .dv-act {
-  flex: 1;
-  justify-content: center;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .type-row {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 4px;
-  padding: 4px 0;
+  gap: 6px;
+  padding: 6px 0;
 }
 .type-row .lbl {
-  font-size: 11px;
+  font-size: var(--fs-label);
+  font-weight: 500;
   color: var(--text-2);
 }
-/* roof panel table. Own class names: the sidebar's shared .prow grid (window list) must not apply */
-.rlist {
-  margin-top: 8px;
+/* the full panel list, folded away: the strip above already shows the cut */
+.rdetails {
+  margin-top: 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
+}
+.rdetails summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 38px;
+  padding: 0 8px 0 12px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.rdetails summary::-webkit-details-marker {
+  display: none;
+}
+.rdetails summary:hover {
+  color: var(--text);
+}
+.rdetails summary:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+  border-radius: var(--r-md);
+}
+.rdetails .chev {
+  font-size: 20px;
+  transition: transform 0.2s;
+}
+.rdetails[open] .chev {
+  transform: rotate(180deg);
+}
+/* roof panel table. Own class names, apart from the sidebar's shared styles */
+.rlist {
+  border-top: 1px solid var(--border);
   overflow-x: auto;
 }
 .rrow {
@@ -328,21 +370,20 @@ section.popup {
   grid-template-columns: 18px repeat(3, minmax(max-content, 1fr));
   gap: 8px;
   align-items: center;
-  padding: 5px 10px;
-  font-size: 10px;
+  padding: 6px 12px;
+  font-size: var(--fs-label);
 }
 .rrow + .rrow {
   border-top: 1px solid var(--border-soft);
 }
 .rrow.head {
   background: var(--surface-2);
-  font: 700 9px var(--font-title);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  font-size: var(--fs-cap);
+  font-weight: 600;
+  color: var(--text-muted);
 }
 .rrow.part {
-  background: var(--amber-bg);
+  background: var(--note-bg);
 }
 .rv {
   text-align: right;
@@ -350,16 +391,19 @@ section.popup {
   color: var(--text);
   white-space: nowrap;
 }
+.rrow.head {
+  font-family: var(--font-title);
+}
 .rrow.head .rv {
   font-family: var(--font-title);
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 .rnum {
   color: var(--text-muted);
 }
 .tag {
   display: block;
-  font: 500 8px var(--font);
+  font-size: var(--fs-cap);
   color: var(--amber-ink);
 }
 </style>

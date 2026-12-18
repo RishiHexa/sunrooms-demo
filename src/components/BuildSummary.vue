@@ -120,7 +120,7 @@ function typesText(w) {
   overscroll-behavior: contain;
   background: var(--surface-2);
   border-right: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--text-2);
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -197,13 +197,13 @@ h2 {
   min-width: 0;
 }
 .stat .k {
-  font-size: 10px;
+  font-size: var(--fs-cap);
   color: var(--text-muted);
 }
 .stat .v {
   font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-body);
+  font-weight: 600;
   color: var(--text);
   white-space: nowrap;
 }
@@ -230,8 +230,8 @@ h2 {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--fs-body);
+  font-weight: 600;
   color: var(--text);
 }
 .name .side {
@@ -251,8 +251,8 @@ h2 {
   align-items: center;
   gap: 2px;
   padding-left: 22px;
-  font-size: 10px;
-  color: var(--text-faint);
+  font-size: var(--fs-label);
+  color: var(--text-muted);
 }
 .ends .material-icons {
   font-size: 16px;
@@ -262,7 +262,7 @@ h2 {
   border-radius: 6px;
   background: var(--border-soft);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--fs-body);
   font-weight: 500;
   color: var(--brand-ink);
   white-space: nowrap;
@@ -321,7 +321,7 @@ dd {
   gap: 6px;
   margin: 0;
   color: var(--danger-ink);
-  font-size: 11px;
+  font-size: var(--fs-label);
   line-height: 1.4;
 }
 .err + .err {
@@ -338,7 +338,7 @@ dd {
   padding: 8px 10px;
   border: 1px solid;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: var(--fs-label);
   line-height: 1.45;
 }
 .alert > .material-icons {

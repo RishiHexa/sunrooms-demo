@@ -73,9 +73,9 @@ function fixPeak() {
 <template>
   <section>
     <div class="sec-head">
-      <span class="dv-title">Height</span>
+      <span class="dv-title">Room height</span>
       <button
-        class="dv-act sm"
+        class="dv-act sm ghost"
         :disabled="!house?.customHeights"
         title="Use the system default heights"
         @click="roofStyle === 'studio' ? resetStudio() : reset()"

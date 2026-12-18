@@ -86,6 +86,10 @@ function pickRow(line, e) {
 
 <template>
   <section>
+    <div class="field-label">Wall</div>
+    <WallPicker :layout="layout" />
+  </section>
+  <section>
     <div class="sec-head">
       <span class="dv-title">Cells</span>
       <HelpTip label="How cells work">
@@ -96,8 +100,7 @@ function pickRow(line, e) {
         </ol>
       </HelpTip>
     </div>
-    <WallPicker :layout="layout" />
-    <p v-if="!planWall" class="empty">Pick a wall.</p>
+    <p v-if="!planWall" class="empty">Pick a wall above to see its cells.</p>
     <p v-else-if="planWall.house" class="empty">The house wall has no windows.</p>
     <p v-else-if="!grid" class="empty">This wall can't be built yet: change its width or panel count.</p>
     <template v-else>
@@ -124,7 +127,7 @@ function pickRow(line, e) {
     </div>
     <p v-if="picked" class="picked">
       <span class="material-icons" aria-hidden="true">check_circle</span>
-      {{ picked }} selected · edit it below the 3D view
+      {{ picked }} selected. Change it in the wall drawing under the 3D view.
     </p>
     </template>
   </section>
@@ -141,13 +144,13 @@ function pickRow(line, e) {
   align-items: center;
 }
 .head {
-  height: 26px;
+  height: 28px;
   padding: 0 4px;
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-muted);
-  font: 600 11px var(--font-mono);
+  color: var(--text-2);
+  font: 600 var(--fs-label) var(--font-mono);
   cursor: pointer;
 }
 .head.side {
@@ -162,18 +165,22 @@ function pickRow(line, e) {
 }
 .picked {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
-  margin: 8px 0 0;
-  font-size: 11px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--brand-tint);
+  font-size: var(--fs-label);
   font-weight: 500;
+  line-height: 1.4;
   color: var(--brand-ink);
 }
 .picked .material-icons {
-  font-size: 15px;
+  font-size: 16px;
 }
 .cell {
-  height: 28px;
+  height: 30px;
   min-width: 0;
   padding: 0;
   border: 1px solid var(--border);
@@ -196,7 +203,7 @@ function pickRow(line, e) {
   outline-offset: 1px;
 }
 .none {
-  height: 28px;
+  height: 30px;
   border-radius: 6px;
   background: repeating-linear-gradient(135deg, transparent 0 4px, var(--border-soft) 4px 5px);
 }

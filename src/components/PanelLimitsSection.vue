@@ -109,8 +109,8 @@ const summary = computed(() => {
 
 <style scoped>
 section {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 8px 0 12px;
+  border-bottom: none;
 }
 .sec-head {
   display: flex;
@@ -122,7 +122,7 @@ section {
 }
 .note {
   margin: 6px 0 0;
-  font-size: 10px;
+  font-size: var(--fs-label);
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -142,9 +142,13 @@ section {
 .fold-head .material-icons {
   font-size: 18px;
 }
+.fold-head .dv-title {
+  font-weight: 500;
+  color: var(--text-2);
+}
 .fold-head:hover .dv-title,
 .fold-head:hover {
-  color: var(--text-2);
+  color: var(--text);
 }
 .fold-head:focus-visible {
   outline: 2px solid var(--focus-border);
@@ -185,11 +189,11 @@ section {
 .type-name {
   flex: 1;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 .type-range {
-  font-size: 10px;
+  font-size: var(--fs-label);
   color: var(--text-muted);
   white-space: nowrap;
 }

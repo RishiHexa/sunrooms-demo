@@ -9,13 +9,13 @@ import { useLook } from '../../sunroom/useLook.js'
  */
 const { look, setLook } = useLook()
 const swatch = (c) => '#' + c.toString(16).padStart(6, '0')
+const nameOf = (list, key) => list.find((f) => f.key === key)?.label ?? ''
 </script>
 
 <template>
   <section>
-    <div class="sec-head"><span class="dv-title">Colors</span></div>
     <div class="look-row">
-      <span class="look-label">Frame</span>
+      <span class="look-label">Frame<small>{{ nameOf(FRAME_FINISHES, look.frame) }}</small></span>
       <div class="swatches" role="radiogroup" aria-label="Frame colour">
         <button
           v-for="f in FRAME_FINISHES"
@@ -32,7 +32,7 @@ const swatch = (c) => '#' + c.toString(16).padStart(6, '0')
       </div>
     </div>
     <div class="look-row">
-      <span class="look-label">Roof</span>
+      <span class="look-label">Roof<small>{{ nameOf(ROOF_FINISHES, look.roof) }}</small></span>
       <div class="swatches" role="radiogroup" aria-label="Roof colour">
         <button
           v-for="f in ROOF_FINISHES"

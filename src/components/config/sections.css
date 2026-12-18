@@ -1,8 +1,9 @@
-/* Shared styles of the sidebar tab sections (components/config/*). Carried over from the former
-   Dimensions panel (DaVinci side-panel language). Scoped under .cfg so nothing else is affected. */
+/* Shared styles of the sidebar step sections (components/config/*, and the roof / limits sections
+   shown inside it). Scoped under .cfg so nothing else is affected.
+   Rhythm: a group = title row (36px) + controls, groups separated by 1px rules and 8px air. */
 .cfg section {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 8px 0 16px;
+  border-bottom: 1px solid var(--border);
 }
 .cfg section:last-child {
   border-bottom: none;
@@ -13,24 +14,36 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 36px;
-  padding: 6px 0;
+  padding: 4px 0 6px;
+}
+/* small caption above a control that has no label of its own (wall picker, toggles) */
+.cfg .field-label {
+  margin: 4px 0 6px;
+  font-size: var(--fs-label);
+  font-weight: 500;
+  color: var(--text-2);
 }
 .cfg .note,
 .cfg .empty,
 .cfg .error,
 .cfg .notice,
 .cfg .warn {
-  margin: 6px 0 0;
-  font-size: 10px;
-  line-height: 1.4;
+  margin: 8px 0 0;
+  font-size: var(--fs-label);
+  line-height: 1.45;
 }
 .cfg .note,
 .cfg .empty {
   color: var(--text-muted);
 }
+/* an empty state is an invitation to act: give it a quiet box, not a stray grey line */
 .cfg .empty {
-  font-size: 11px;
-  margin: 0;
+  margin: 4px 0 0;
+  padding: 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  font-size: var(--fs-body);
+  text-align: center;
 }
 .cfg .error {
   color: var(--danger-ink);
@@ -51,12 +64,12 @@
 }
 .cfg .wall-tools {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-top: 4px;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
 }
 .cfg .house-btn {
-  flex: 1;
+  width: 100%;
 }
 .cfg .count-row {
   display: flex;
@@ -64,160 +77,203 @@
   justify-content: space-between;
   gap: 8px;
 }
-
-/* panel list: rounded-lg border gray-200 rows */
-.cfg .plist {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.cfg .prow {
+/* two fields side by side when the column is wide enough, stacked when it is not */
+.cfg .pair {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 50px auto;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  column-gap: 10px;
 }
-.cfg .prow.knee-col {
-  grid-template-columns: 16px minmax(0, 1fr) 50px 50px auto; /* + Solid knee column (Panel tab list) */
-}
-.cfg .prow + .prow {
-  border-top: 1px solid var(--border-soft);
-}
-.cfg .prow.head {
-  padding-top: 6px;
-  padding-bottom: 6px;
-  background: var(--surface-2);
-  font-family: var(--font-title);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-/* a two-word heading ("Solid knee") wraps inside its own column instead of running into the next */
-.cfg .prow.head > .th-c {
-  text-align: center;
-  overflow-wrap: break-word;
-}
-.cfg .prow .pnum {
-  font-family: var(--font-mono);
-  color: var(--text);
-  text-align: center;
-}
-.cfg .prow select {
-  height: 28px;
-  min-width: 0;
-  padding: 0 4px;
-}
-.cfg .prow .tr {
+
+/* ---- panel list (Panel step): one card per panel. It used to be a five-column table that
+   crushed the type list to a bare arrow at normal sidebar widths. ---- */
+.cfg .pcards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
 }
-.cfg .prow .tr input {
-  width: 14px;
-  height: 14px;
-  accent-color: var(--brand);
+.cfg .pcard {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
 }
-.cfg .prow .pw {
-  text-align: right;
+.cfg .pcard.bad {
+  border-color: var(--danger-border-2);
+}
+.cfg .pcard-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.cfg .pnum {
+  min-width: 26px;
+  height: 22px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--acc-soft);
+  color: var(--acc-ink);
   font-family: var(--font-mono);
+  font-size: var(--fs-cap);
+  font-weight: 500;
+}
+.cfg .pcard select {
+  min-width: 0;
+  width: 100%;
+}
+.cfg .pw {
+  font-family: var(--font-mono);
+  font-size: var(--fs-body);
+  font-weight: 500;
   color: var(--text);
   white-space: nowrap;
 }
-.cfg .prow .pw.locked {
+.cfg .pw.locked {
   color: var(--lock-ink);
 }
-.cfg .prow .pw .lock {
-  font-size: 12px;
+.cfg .pw .lock {
+  font-size: 14px;
   vertical-align: -2px;
   margin-right: 2px;
 }
-.cfg .prow.head .pw {
-  font-family: var(--font-title);
-  color: var(--text-faint);
+.cfg .pcard-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+  padding-left: 34px; /* under the type list, past the panel number */
 }
-.cfg .prow .full {
-  grid-column: 1 / -1;
+.cfg .chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cfg .chk input {
+  width: 16px;
+  height: 16px;
   margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.cfg .chk.off {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+.cfg .chk.off input {
+  cursor: not-allowed;
+}
+.cfg .pcard .error {
+  margin-top: 6px;
 }
 
-/* finish swatches (Color tab) */
+/* finish swatches (Color step) */
 .cfg .look-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 36px;
+  gap: 12px;
+  min-height: 52px;
+}
+.cfg .look-row + .look-row {
+  border-top: 1px solid var(--border-soft);
 }
 .cfg .look-label {
-  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text);
+}
+.cfg .look-label small {
+  font-size: var(--fs-label);
+  font-weight: 400;
+  color: var(--text-muted);
 }
 .cfg .swatches {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .cfg .swatch {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  border: 2px solid var(--border);
+  border: 1px solid rgba(0, 0, 0, 0.18);
   border-radius: 50%;
   cursor: pointer;
+  transition: box-shadow 0.15s;
 }
 .cfg .swatch:hover {
-  border-color: var(--text-faint);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--border-strong);
 }
 .cfg .swatch.on {
-  border-color: var(--surface);
-  box-shadow: 0 0 0 2px var(--brand);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand);
+}
+.cfg .swatch:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 4px;
 }
 
-/* option cards in one row (Model, Roof style): a picture box over the name; the chosen card is filled */
+/* option cards in one row (Roof style): a picture over the name; the chosen card is outlined
+   in navy with a tinted picture, so the drawing stays readable when chosen */
 .cfg .opt-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  padding: 2px 0 6px;
+  padding: 2px 0 4px;
 }
 .cfg .opt {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
   padding: 8px 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
   background: var(--surface);
   color: var(--text);
-  font: 600 12px var(--font);
+  font: 600 var(--fs-body) var(--font);
+  text-align: left;
   cursor: default;
 }
 .cfg button.opt {
   cursor: pointer;
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
 }
 .cfg button.opt:hover:not(.on) {
-  border-color: var(--brand-ink);
+  border-color: var(--text-faint);
 }
 .cfg button.opt:focus-visible {
   outline: 2px solid var(--focus-border);
   outline-offset: 1px;
 }
 .cfg .opt.on {
-  background: var(--brand);
   border-color: var(--brand);
-  color: #fff;
+  box-shadow: inset 0 0 0 1px var(--brand);
 }
 .cfg .opt-art {
   width: 100%;
   height: 62px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  transition: background-color 0.15s, color 0.15s;
+}
+.cfg .opt.on .opt-art {
+  background: var(--brand-tint);
   color: var(--brand-ink);
 }
 .cfg .opt-art svg {
@@ -227,15 +283,19 @@
 .cfg .opt-art .material-icons {
   font-size: 34px;
 }
+.cfg .opt-name {
+  padding: 0 2px;
+}
 .cfg .opt small {
+  padding: 0 2px;
   font-weight: 400;
-  font-size: 10px;
-  opacity: 0.8;
+  font-size: var(--fs-label);
+  color: var(--text-muted);
 }
 
 /* a section header's buttons (e.g. Reset + help) */
 .cfg .head-btns {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }

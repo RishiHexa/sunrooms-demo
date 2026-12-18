@@ -80,7 +80,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text-2);
   box-shadow: var(--panel-shadow);
-  font: 400 11px/1.5 var(--font);
+  font: 400 var(--fs-label) / 1.5 var(--font);
   text-align: left;
   text-transform: none;
   letter-spacing: normal;

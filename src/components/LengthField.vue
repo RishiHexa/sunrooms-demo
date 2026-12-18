@@ -98,7 +98,7 @@ function onBlur() {
         @blur="onBlur"
         @keydown="onKey"
       />
-      <span class="unit">{{ unit === 'mm' ? 'mm' : 'inch' }}</span>
+      <span class="unit">{{ unit === 'mm' ? 'mm' : 'in' }}</span>
       <button :disabled="disabled || value == null" :title="`Increase by ${fmt(step())}`" :aria-label="`Increase ${label}`" @click="bump(1)">
         <span class="material-icons" aria-hidden="true">add</span>
       </button>
@@ -113,8 +113,9 @@ function onBlur() {
   padding: 6px 0;
 }
 .label {
-  margin-bottom: 4px;
-  font-size: 11px;
+  margin-bottom: 6px;
+  font-size: var(--fs-label);
+  font-weight: 500;
   color: var(--text-2);
 }
 .row {
@@ -124,12 +125,14 @@ function onBlur() {
 .value {
   flex: 1;
   min-width: 0;
-  height: 24px;
+  height: 28px;
   border: none;
   background: transparent;
   text-align: center;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 .value:focus {
@@ -138,16 +141,16 @@ function onBlur() {
 .unit {
   padding: 0 6px 0 2px;
   font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-faint);
+  font-size: var(--fs-label);
+  color: var(--text-muted);
 }
 .invalid .row {
   border-color: var(--danger-border-2);
 }
 .hint,
 .error {
-  margin-top: 4px;
-  font-size: 10px;
+  margin-top: 6px;
+  font-size: var(--fs-label);
   line-height: 1.4;
 }
 .hint {

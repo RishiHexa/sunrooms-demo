@@ -58,22 +58,22 @@ function pick(i) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 2px 0 8px;
+  padding: 0 0 4px;
 }
 .chip {
-  min-width: 34px;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  min-width: 36px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--text);
-  font: 500 12px var(--font-mono);
+  font: 500 var(--fs-body) var(--font-mono);
   cursor: pointer;
   transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 .chip:hover {
-  border-color: var(--brand-ink);
+  border-color: var(--text-faint);
 }
 .chip.on {
   background: var(--brand);

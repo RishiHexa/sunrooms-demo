@@ -603,6 +603,12 @@ const bubble = computed(() => {
 const collapsed = ref(false)
 const showTips = ref(false) // the how-to tips live behind the ? button
 
+// The side panel holds actions for a selected panel or cell (and copy mode / several walls). With
+// just the wall selected it only repeated the panel count and size shown in the sidebar, so the
+// drawing gets the whole dock instead. It still opens at wall level for a message from an edit made
+// on the drawing (width lock badge, resize grips): errors must never be hidden.
+const showSide = computed(() => copying.value || multiWall.value || lvl.value !== 'wall' || !!actionError.value || !!noticeText.value)
+
 // ---- copy formatting mode (sunroom/copyFormat.js + useCopyFormat.js; UI only) -----------------
 // Normal mode: "Copy formatting" in the side panel when the selection is copyable (one panel, or
 // one cell of one panel: the whole panel's configuration is copied), the same condition as the 3D
@@ -629,18 +635,18 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 </script>
 
 <template>
-  <section class="elev dv-panel" :class="{ collapsed, copying }" @pointerdown.stop>
+  <section class="elev dv-panel" :class="{ collapsed, copying, narrow: !showSide }" @pointerdown.stop>
     <header class="bar">
-      <span class="title dv-title">Elevation</span>
-      <nav class="crumbs">
+      <span class="material-icons bar-ico" aria-hidden="true">view_week</span>
+      <nav class="crumbs" aria-label="Wall drawing">
         <template v-for="(c, i) in crumbs" :key="i">
           <span v-if="i" class="sep material-icons" aria-hidden="true">chevron_right</span>
           <button v-if="c.to && i < crumbs.length - 1" class="crumb" @click="emit('select', c.to)">{{ c.label }}</button>
           <span v-else class="crumb cur">{{ c.label }}</span>
         </template>
       </nav>
+      <span class="view-note">seen from outside</span>
       <span class="spacer" />
-      <span class="view-note"><span class="material-icons" aria-hidden="true">visibility</span>Outside view · left → right</span>
       <button class="icon help" :class="{ on: showTips }" title="Tips: selecting, resizing, locking" aria-label="Show tips" :aria-expanded="showTips" @click="showTips = !showTips">
         <span class="material-icons" aria-hidden="true">help_outline</span>
       </button>
@@ -863,29 +869,16 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         <p v-if="copyState.message" :class="copyState.message.kind === 'error' ? 'error' : 'notice'">{{ copyState.message.text }}</p>
         <button class="act dv-act" @click="copy.stop()">Done applying</button>
       </aside>
-      <aside v-else class="side">
+      <aside v-else-if="showSide" class="side">
         <!-- several walls (Ctrl + click in the 3D view): the drawn wall is the primary one -->
         <div v-if="multiWall" class="others">
           <span class="material-icons" aria-hidden="true">library_add</span>
           <span class="others-text">{{ othersSummary }}</span>
           <button class="mini dv-act sm" :title="`Keep only the ${wall ? wall.name + ' wall' : 'drawn wall'} selected`" @click="dropOthers">Only this wall</button>
         </div>
-        <p v-if="lvl === 'wall' && !wall?.panels.length" class="hint">This wall can't be built yet: change its width or panel count.</p>
-        <template v-else-if="lvl === 'wall'">
-          <div class="stats">
-            <div class="stat">
-              <b>{{ wall?.count ?? 0 }}</b>
-              <span>panel{{ wall?.count === 1 ? '' : 's' }}</span>
-            </div>
-            <div v-if="wall?.panelSize" class="stat">
-              <b>{{ exact(wall.panelSize) }}</b>
-              <span>panel size</span>
-            </div>
-          </div>
-        </template>
 
         <!-- one panel -->
-        <template v-else-if="lvl === 'panel' && selPanel">
+        <template v-if="lvl === 'panel' && selPanel">
           <p class="lead">Panel {{ selPanel.k + 1 }} · {{ typeLabel(selPanel.p.type) }}<span v-if="selPanel.p.transom"> + transom</span></p>
           <div class="types dv-choice">
             <button
@@ -1001,7 +994,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         <!-- copy formatting: copy this panel's configuration to paste it on other panels (same condition as the 3D copy button) -->
         <button
           v-if="copySrc"
-          class="act dv-act copy-act"
+          class="act dv-act sm ghost copy-act"
           :title="`Copy this panel's formatting (${copySrc.label}) and paste it on other panels${copySrc.widthNote ? `. ${copySrc.widthNote}` : ''}`"
           @click="copy.start(copySrc)"
         >
@@ -1105,10 +1098,13 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 .elev {
   display: flex;
   flex-direction: column;
-  height: 320px;
-  font: 12px/1.45 var(--font);
+  height: 340px; /* with the side panel: type row, copy, width field and its lock all fit unscrolled */
+  font: var(--fs-body) / 1.45 var(--font);
   color: var(--text-2);
   overflow: hidden;
+}
+.elev.narrow {
+  height: 260px; /* the drawing alone: a wall is wide and low */
 }
 .elev.collapsed {
   height: auto;
@@ -1118,9 +1114,13 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 8px 0 16px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--border);
   background: var(--surface);
+}
+.bar-ico {
+  font-size: 18px;
+  color: var(--brand-ink);
 }
 .title {
   letter-spacing: 0.08em;
@@ -1149,7 +1149,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   padding: 2px 6px;
   border-radius: 6px;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-body);
   color: var(--brand-ink);
   cursor: pointer;
   white-space: nowrap;
@@ -1177,7 +1177,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 }
 .crumb.cur {
   color: var(--text);
-  font-weight: 700;
+  font-weight: 600;
   cursor: default;
 }
 .sep {
@@ -1188,21 +1188,9 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   flex: 1;
 }
 .view-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 9px 0 7px;
-  border-radius: 11px;
-  background: var(--border-soft);
+  font-size: var(--fs-label);
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 10px;
   white-space: nowrap;
-}
-.view-note .material-icons {
-  font-size: 14px;
-  color: var(--text-faint);
 }
 .icon {
   width: 28px;
@@ -1256,50 +1244,45 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 }
 .side {
   flex: 0 0 300px;
-  border-left: 1px solid var(--border-soft);
+  border-left: 1px solid var(--border);
   background: var(--surface);
   padding: 14px 16px 16px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.stats {
+/* panel / row type: one row of segments sized to their words (it was a 3 + 2 grid) */
+.side .types.dv-choice {
   display: flex;
-  gap: 8px;
-  margin-bottom: 10px;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
 }
-.stat {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-3);
-}
-.stat b {
-  font-size: 15px;
-  line-height: 1.2;
-  font-weight: 700;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
+.side .types.dv-choice > button {
+  flex: 1 1 auto;
+  height: 30px;
+  padding: 0 8px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.stat span {
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+/* copy formatting: a quiet secondary action under the type row, not a boxed button */
+.side .copy-act {
+  margin: 2px 0 0 -8px;
+}
+.side .copy-act .material-icons {
+  font-size: 16px;
+}
+.side .sizes {
+  margin-top: 10px;
+  padding-top: 8px;
+}
+.side .size-tools {
+  margin: 0 0 4px;
 }
 .tips-pop {
   position: absolute;
   top: 48px;
   right: 12px;
   width: min(310px, calc(100% - 24px));
-  max-height: 250px; /* the dock is 320px tall: the card scrolls inside it */
+  max-height: calc(100% - 56px); /* under the title bar: the card scrolls inside the dock */
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -1595,9 +1578,9 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   text-align: center;
 }
 .lead {
-  margin: 0 0 4px;
-  font-size: 13px;
-  font-weight: 700;
+  margin: 0 0 6px;
+  font-size: var(--fs-lead);
+  font-weight: 600;
   color: var(--text);
 }
 .sub,
@@ -1606,7 +1589,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 .why,
 .error {
   margin: 6px 0;
-  font-size: 11.5px;
+  font-size: var(--fs-label);
   line-height: 1.5;
 }
 .sub,
@@ -1674,8 +1657,8 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   stroke: var(--lock-ink);
 }
 .wbadge.locked.show .wb-pill {
-  fill: var(--amber-bg);
-  stroke: var(--amber-line);
+  fill: var(--acc-soft);
+  stroke: var(--acc-mid);
 }
 .wbadge:not(.door):hover .wb-pill {
   stroke: var(--acc-ink);
@@ -1799,6 +1782,12 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .elev {
     height: min(340px, calc(100dvh - 210px));
+  }
+  .elev.narrow {
+    height: min(240px, calc(100dvh - 210px));
+  }
+  .elev.collapsed {
+    height: auto;
   }
   .body {
     flex-direction: column;
