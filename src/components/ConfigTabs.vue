@@ -95,10 +95,10 @@ function onWheel(e) {
   scrollbar-width: none;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  cursor: grab;
   user-select: none;
 }
-.strip.dragging {
+.strip.dragging,
+.strip.dragging .tab {
   cursor: grabbing;
 }
 .strip.dragging .tab {
@@ -121,7 +121,7 @@ function onWheel(e) {
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
-  cursor: inherit;
+  cursor: pointer; /* a tab is a button; the grab cursor shows only while the bar is being dragged */
   transition: background-color 0.15s, color 0.15s;
 }
 .tab:hover:not(.on) {

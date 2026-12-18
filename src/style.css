@@ -26,7 +26,20 @@
   --font: Roboto, 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-title: 'Syne', var(--font);
   --font-mono: 'DM Mono', Consolas, monospace;
+  /* type scale (px): caption 11 / label 12 / body 13 / lead 15 / step title 20 */
+  --fs-cap: 11px;
+  --fs-label: 12px;
+  --fs-body: 13px;
+  --fs-lead: 15px;
+  --fs-step: 20px;
+  /* control sizes and radii */
+  --ctl-h: 36px;
+  --ctl-h-sm: 28px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
   font-family: var(--font);
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
@@ -74,7 +87,8 @@
   --assumed-bg: #fff1c2;
   --assumed-ink: #7a5200;
   --row-active: #fff6db;
-  --lock-ink: #9a5b13;
+  /* a locked width is a deliberate choice, not a warning: brand ink, not amber */
+  --lock-ink: #2b4c6f;
   --why-ink: #9a6700;
   --rail-custom: #d9822b;
   --danger-bg: #fef2f2;
@@ -169,7 +183,7 @@
   --assumed-bg: #4a3a10;
   --assumed-ink: #f5cf7a;
   --row-active: #2e2812;
-  --lock-ink: #e0a15a;
+  --lock-ink: #8fb3e6;
   --why-ink: #e3b341;
   --rail-custom: #e0913a;
   --danger-bg: #2d1a1c;
@@ -264,7 +278,10 @@ button {
   align-items: center;
   justify-content: center;
   box-shadow: var(--q-shadow);
-  transition: background-color 0.2s;
+  transition: background-color 0.2s, transform 0.1s;
+}
+.dv-btn:active:not(:disabled) {
+  transform: scale(0.94); /* a press you can feel, also on touch */
 }
 .dv-btn > .material-icons {
   font-size: 1.715em; /* Quasar q-btn icon size: 24px */
@@ -334,9 +351,9 @@ button {
   transform: translateX(-50%) scale(0.9);
   padding: 6px 10px;
   border-radius: 4px;
-  background: #757575;
+  background: #33404f;
   color: #fafafa;
-  font: 400 10px/1.2 var(--font);
+  font: 500 11px/1.2 var(--font);
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
@@ -347,6 +364,11 @@ button {
 [data-tip]:focus-visible::after {
   opacity: 1;
   transform: translateX(-50%) scale(1);
+}
+/* a button whose panel is open says nothing more: its tooltip would hang over that panel's header */
+[data-tip][aria-pressed='true']::after,
+[data-tip][aria-expanded='true']::after {
+  display: none;
 }
 /* phones: iOS zooms the page into any focused input under 16px */
 @media (max-width: 768px) and (pointer: coarse) {
@@ -372,14 +394,16 @@ button {
   box-shadow: var(--panel-shadow);
 }
 
-/* section title (CanvasPanelSection: Syne 10px bold uppercase, tracking .14em, gray-400) */
+/* section title: sentence case, semibold, full ink. (It used to be 10px tracked capitals in a
+   light grey, which read as fine print next to the controls it names.) */
 .dv-title {
   font-family: var(--font-title);
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--text-faint);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
 }
 .dv-mono {
   font-family: var(--font-mono);
@@ -394,23 +418,54 @@ button {
 /* outline action button (h-8 rounded-md border #2b4c6f text-[11px] font-medium) */
 .dv-act {
   height: 32px;
-  padding: 0 8px;
+  padding: 0 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
   border: 1px solid var(--brand-ink);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--brand-ink);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--fs-label);
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s, color 0.15s;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
+}
+.dv-act:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .dv-act > .material-icons {
-  font-size: 14px;
+  font-size: 16px;
+}
+.dv-act:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 2px;
+}
+/* quiet text button (Reset, Auto): no box until hovered */
+.dv-act.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+}
+.dv-act.ghost:hover:not(:disabled) {
+  background: var(--border-soft);
+  color: var(--text);
+}
+.dv-act.ghost:disabled {
+  background: transparent;
+  border-color: transparent;
+}
+/* the one main action of a place (Next step) */
+.dv-act.primary {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+.dv-act.primary:hover:not(:disabled) {
+  border-color: var(--brand-hover);
+  background: var(--brand-hover);
 }
 .dv-act:hover:not(:disabled) {
   background: var(--brand-tint);
@@ -421,9 +476,12 @@ button {
   color: #fff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
 }
+/* disabled reads as unavailable at a glance (client review: "not clear disabled"): no fill, a
+   dashed outline and faded text, instead of a grey box that looked like a pressed button */
 .dv-act:disabled {
-  background: var(--surface-2);
-  border-color: var(--border);
+  background: transparent;
+  border-color: var(--border-strong);
+  border-style: dashed;
   color: var(--text-faint);
   cursor: not-allowed;
 }
@@ -431,13 +489,18 @@ button {
 .dv-act.on:disabled {
   background: var(--brand);
   border-color: var(--brand);
+  border-style: solid;
   color: #fff;
   cursor: default;
 }
 .dv-act.sm {
-  height: 24px;
-  padding: 0 6px;
-  font-size: 10px;
+  height: var(--ctl-h-sm);
+  padding: 0 8px;
+  gap: 4px;
+  font-size: var(--fs-label);
+}
+.dv-act.sm > .material-icons {
+  font-size: 15px;
 }
 
 /* choice segment (grid gap-1 p-1 bg-gray-100 rounded-lg; h-8 rounded-md text-[11px]) */
@@ -453,10 +516,10 @@ button {
   height: 32px;
   padding: 0 6px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
+  color: var(--text-2);
+  font-size: var(--fs-label);
   font-weight: 500;
   cursor: pointer;
   transition: background-color 0.15s, color 0.15s;
@@ -472,17 +535,26 @@ button {
 .dv-choice > button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+  text-decoration: line-through;
+}
+.dv-choice > button:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 1px;
 }
 
-/* stepper (rounded-md bg-white border-gray-200 p-0.5; w-6 h-6 gray-500 buttons; DM Mono value) */
+/* stepper: − value + in one 36px field; the value is the largest text in the control */
 .dv-stepper {
   display: inline-flex;
   align-items: center;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  height: var(--ctl-h);
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
   background: var(--surface);
   transition: border-color 0.15s, box-shadow 0.15s;
+}
+.dv-stepper:hover:not(:focus-within) {
+  border-color: var(--text-faint);
 }
 .dv-stepper:focus-within {
   border-color: var(--focus-border);
@@ -490,20 +562,24 @@ button {
 }
 .dv-stepper > button {
   flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-2);
   display: grid;
   place-items: center;
   cursor: pointer;
   transition: background-color 0.15s;
 }
 .dv-stepper > button > .material-icons {
-  font-size: 14px;
+  font-size: 18px;
+}
+.dv-stepper > button:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 0;
 }
 .dv-stepper > button:hover:not(:disabled) {
   background: var(--border-soft);
@@ -513,24 +589,29 @@ button {
   cursor: not-allowed;
 }
 .dv-stepper .dv-value {
-  min-width: 28px;
+  min-width: 36px;
   text-align: center;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-lead);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
 /* text input / select */
 .dv-input {
-  height: 32px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  height: var(--ctl-h);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 11px;
-  padding: 0 8px;
+  font-size: var(--fs-body);
+  padding: 0 10px;
   transition: border-color 0.15s, box-shadow 0.15s;
+}
+select.dv-input {
+  cursor: pointer;
 }
 .dv-input:hover:not(:disabled):not(:focus) {
   border-color: var(--border-strong);
@@ -553,7 +634,10 @@ button {
     height: 36px;
   }
   .dv-act.sm {
-    height: 30px;
+    height: 32px;
+  }
+  .dv-stepper {
+    height: 40px;
   }
   .dv-stepper > button {
     width: 32px;
@@ -561,5 +645,18 @@ button {
   }
   .dv-stepper .dv-value {
     min-width: 36px;
+  }
+}
+
+/* "Reduce motion" in the OS: UI animations and transitions finish at once (the 3D / 2D views
+   check the same setting in script and jump instead of gliding) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

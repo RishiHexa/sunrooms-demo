@@ -208,23 +208,18 @@ onBeforeUnmount(() => {
       <div v-else-if="!checking" class="ar-qr">
         <template v-if="qr.state === 'ready'">
           <div class="ar-qr-code" role="img" aria-label="QR code: scan with a phone to open this layout in AR" v-html="qr.svg"></div>
-          <p class="ar-note">
-            Scan with your phone's camera to open this layout there, then tap "View in your space". Needs Chrome on Android or
-            Safari on iPhone / iPad.
-          </p>
+          <p class="ar-note">Scan with your phone to see your sunroom in your space.</p>
           <button class="ar-copy" @click="copyLink">{{ linkCopied ? 'Link copied' : 'Copy link' }}</button>
         </template>
         <p v-else-if="qr.state === 'toolong'" class="ar-note warn">
-          This layout is too large for a QR code. Download the .glb / .usdz below and send it to your phone.
+          Too large for a QR code: download the file below and open it on your phone.
         </p>
         <p v-else-if="qr.state === 'error'" class="ar-note warn">The phone link could not be made.</p>
         <p v-else class="ar-note">
-          AR runs on a phone or tablet: open this page in Chrome on Android or Safari on iPhone / iPad.
-          <template v-if="!secure"> The page must be served over https.</template>
+          Open this page on a phone or tablet to see it in your space.
         </p>
       </div>
-      <p class="ar-note">Full size, as shown on screen (hidden layers stay hidden). The house and props are not included.</p>
-      <div class="ar-files">
+      <div v-if="qr.state === 'toolong'" class="ar-files">
         <span>Download</span>
         <button :disabled="!!busy" @click="download('glb')">{{ busy === 'glb' ? '…' : '.glb' }}</button>
         <button :disabled="!!busy" @click="download('usdz')">{{ busy === 'usdz' ? '…' : '.usdz' }}</button>

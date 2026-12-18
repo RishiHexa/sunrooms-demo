@@ -17,10 +17,6 @@ function toggle(key) {
 
 <template>
   <section>
-    <div class="sec-head"><span class="dv-title">Floor</span></div>
-    <p class="empty">No floor options yet. The floor track (the walls' bottom channels) is part of each wall.</p>
-  </section>
-  <section>
     <div class="sec-head"><span class="dv-title">Show in 3D</span></div>
     <ul class="layer-list">
       <li v-for="l in FLOOR_LAYERS" :key="l.key">
@@ -30,21 +26,20 @@ function toggle(key) {
         </button>
       </li>
     </ul>
-    <p class="note">View only: hiding a layer does not change the plan or the parts list.</p>
   </section>
 </template>
 
 <style scoped>
+/* one row: the toggles side by side, like the other two-way choices in the panel */
 .layer-list {
   margin: 0;
   padding: 0;
   list-style: none;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
   gap: 6px;
 }
 .layer-list .dv-act {
   width: 100%;
-  justify-content: flex-start;
 }
 </style>

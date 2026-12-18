@@ -49,7 +49,7 @@ const { showDimensions } = useViewPrefs()
   position: absolute;
   top: 12px;
   right: 12px;
-  z-index: 7;
+  z-index: 8; /* tooltips above every popover / dock of the views (z 5-7) */
   display: flex;
   flex-direction: column;
   align-items: flex-end;

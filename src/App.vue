@@ -24,6 +24,7 @@ const { look, setLook } = useLook()
 const { layout, roof } = useSunroom()
 
 const view = ref('2d')
+const touring = ref(false) // the 3D walk-through is on: the 2D / 3D switch is hidden
 const viewerMounted = ref(false) // create the WebGL context only once 3D is first opened
 const notes = ref([])
 
@@ -151,12 +152,12 @@ async function onFileChosen(e) {
   if (!file) return
   const res = await readConfigFile(file)
   if (!res.ok) {
-    say('error', `Could not load ${file.name}: ${res.error}`)
+    say('error', `Could not open ${file.name}: ${res.error}`)
     return
   }
   loadConfig(res.plan, res.unit)
   if (res.look) setLook(res.look) // older files have no colours: keep the current ones
-  say('ok', `Loaded ${file.name} (Undo restores the previous plan)`)
+  say('ok', `Opened ${file.name} (Undo restores the previous plan)`)
 }
 
 // ---- drawing set (PDF): plan, wall elevations, parts, connection details, cut list ----
@@ -211,6 +212,30 @@ async function openSharedLink() {
 }
 openSharedLink()
 
+// ---- Export menu (drawing set PDF, parts list Excel): one header button instead of two ----
+const exportOpen = ref(false)
+const exportWrap = ref(null)
+function onDocDown(e) {
+  if (exportWrap.value && !exportWrap.value.contains(e.target)) exportOpen.value = false
+}
+function onDocKey(e) {
+  if (e.key === 'Escape') exportOpen.value = false
+}
+watch(exportOpen, (on) => {
+  const f = on ? 'addEventListener' : 'removeEventListener'
+  document[f]('pointerdown', onDocDown)
+  document[f]('keydown', onDocKey)
+  if (on) nextTick(() => exportWrap.value?.querySelector('[role="menuitem"]')?.focus())
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocDown)
+  document.removeEventListener('keydown', onDocKey)
+})
+function runExport(fn) {
+  exportOpen.value = false
+  fn()
+}
+
 function onCount(wallIndex, count) {
   const res = setPanelCount(plan.value, wallIndex, count)
   if (res.ok) commit(res.plan)
@@ -220,36 +245,48 @@ function onCount(wallIndex, count) {
 <template>
   <div class="app">
     <header class="header">
-      <span class="logo material-icons" aria-hidden="true">home</span>
+      <span class="logo" aria-hidden="true"><span class="material-icons">home</span></span>
       <span class="brand">Sunroom Configurator</span>
       <div class="file-actions">
-        <button class="file-btn" type="button" title="Download this configuration as a JSON file" @click="onSave">
-          <span class="material-icons" aria-hidden="true">file_download</span>
+        <button class="file-btn" type="button" title="Download this configuration as a file" @click="onSave">
+          <span class="material-icons" aria-hidden="true">save_alt</span>
           <span class="file-label">Save</span>
         </button>
-        <button class="file-btn" type="button" title="Load a saved configuration (JSON file)" @click="fileInput.click()">
-          <span class="material-icons" aria-hidden="true">file_upload</span>
-          <span class="file-label">Load</span>
+        <button class="file-btn" type="button" title="Open a saved configuration file" @click="fileInput.click()">
+          <span class="material-icons" aria-hidden="true">folder_open</span>
+          <span class="file-label">Open</span>
         </button>
-        <button
-          class="file-btn"
-          type="button"
-          title="Download the drawing set (PDF): plan, wall elevations, parts, connection details, cut list"
-          :disabled="exporting"
-          @click="onPdf"
-        >
-          <span class="material-icons" aria-hidden="true">picture_as_pdf</span>
-          <span class="file-label">{{ exporting ? 'PDF…' : 'PDF' }}</span>
-        </button>
-        <button
-          class="file-btn"
-          type="button"
-          title="Download the parts list (cut list) as an Excel workbook"
-          @click="onParts"
-        >
-          <span class="material-icons" aria-hidden="true">list_alt</span>
-          <span class="file-label">Parts</span>
-        </button>
+        <div ref="exportWrap" class="menu-wrap">
+          <button
+            class="file-btn"
+            type="button"
+            aria-haspopup="menu"
+            :aria-expanded="exportOpen"
+            :disabled="exporting"
+            title="Download the drawing set or the parts list"
+            @click="exportOpen = !exportOpen"
+          >
+            <span class="material-icons" aria-hidden="true">ios_share</span>
+            <span class="file-label">{{ exporting ? 'Exporting…' : 'Export' }}</span>
+            <span class="material-icons caret" aria-hidden="true">expand_more</span>
+          </button>
+          <div v-if="exportOpen" class="menu" role="menu" aria-label="Export">
+            <button class="menu-item" role="menuitem" type="button" @click="runExport(onPdf)">
+              <span class="material-icons" aria-hidden="true">picture_as_pdf</span>
+              <span class="mi-text">
+                <span class="mi-name">Drawing set</span>
+                <span class="mi-sub">PDF: plan, wall elevations, parts, details</span>
+              </span>
+            </button>
+            <button class="menu-item" role="menuitem" type="button" @click="runExport(onParts)">
+              <span class="material-icons" aria-hidden="true">table_view</span>
+              <span class="mi-text">
+                <span class="mi-name">Parts list</span>
+                <span class="mi-sub">Excel workbook</span>
+              </span>
+            </button>
+          </div>
+        </div>
         <input ref="fileInput" class="file-input" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" @change="onFileChosen" />
       </div>
       <button
@@ -294,6 +331,7 @@ function onCount(wallIndex, count) {
         :unit="unit"
         :notes="view === '3d' ? notes : []"
         @count="onCount"
+        @step="onSelectTab"
       />
       <div
         v-if="!isPhone"
@@ -306,11 +344,13 @@ function onCount(wallIndex, count) {
         :aria-valuemax="SIDE_MAX"
         :aria-valuenow="sideWidth"
         tabindex="0"
-        title="Drag to resize (double-click to reset)"
+        title="Drag to resize the panel (double-click to reset)"
         @pointerdown="onSplitDown"
         @keydown="onSplitKey"
         @dblclick="resetSide"
-      ></div>
+      >
+        <span class="split-grip" aria-hidden="true"></span>
+      </div>
       <div class="stage">
         <FloorPlanEditor v-show="view === '2d'" />
         <SunroomViewer3D
@@ -319,8 +359,9 @@ function onCount(wallIndex, count) {
           :layout="layout"
           :active="view === '3d'"
           @notes="notes = $event"
+          @tour="touring = $event"
         />
-        <div class="view-toggle dv-seg lg">
+        <div v-show="!(touring && view === '3d')" class="view-toggle dv-seg lg">
           <button :class="{ on: view === '2d' }" title="2D floor plan" @click="show('2d')">2D</button>
           <button :class="{ on: view === '3d' }" title="3D view" @click="show('3d')">3D</button>
         </div>
@@ -338,23 +379,37 @@ function onCount(wallIndex, count) {
   flex-direction: column;
   height: 100%;
 }
+/* One bar: brand, the steps, file actions. (It used to be a navy header plus a separate tab row,
+   with the same steps repeated again as accordion headers in the sidebar.) */
 .header {
-  height: 38px;
+  position: relative;
+  z-index: 40; /* the Export menu opens over the workspace */
+  height: 52px;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
-  background: var(--header);
-  color: #fff;
+  gap: 16px;
+  padding: 0 12px 0 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
 }
 .logo {
-  font-size: 24px;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--brand);
+  color: #fff;
+  font-size: 19px;
 }
 .brand {
-  font-size: 19px;
-  font-weight: 400;
-  letter-spacing: 0.1px;
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -367,6 +422,7 @@ function onCount(wallIndex, count) {
 }
 .side {
   flex: 0 0 320px; /* the real width is set inline from sideWidth */
+  min-width: 0; /* never wider than sideWidth, whatever a section holds */
 }
 .workspace.resizing {
   user-select: none;
@@ -380,23 +436,55 @@ function onCount(wallIndex, count) {
   cursor: col-resize;
   touch-action: none;
 }
-.splitter::after {
+/* the panel edge: a full-height line that lights up on hover / drag */
+.splitter::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color 0.15s;
+}
+.splitter:hover::before,
+.splitter.on::before,
+.splitter:focus-visible::before {
+  background: var(--brand);
+}
+/* the grip: a visible handle with grip dots, so the panel reads as resizable at a glance */
+.split-grip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-muted);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+/* 2 x 3 grip dots, drawn (an icon glyph sat off-centre in the pill) */
+.split-grip::after {
   content: '';
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 6px;
-  height: 56px;
+  width: 8px; /* two 4px columns of dots, centred at 2 and 6 */
+  height: 15px; /* three 5px rows, centred at 2.5, 7.5, 12.5 */
   transform: translate(-50%, -50%);
-  border-radius: 3px;
-  background: var(--brand);
-  box-shadow: 0 0 0 2px var(--surface);
-  transition: background-color 0.15s;
+  background: radial-gradient(circle, currentColor 1.2px, transparent 1.6px) 0 0 / 4px 5px;
 }
-.splitter:hover::after,
-.splitter.on::after,
-.splitter:focus-visible::after {
-  background: var(--brand-hover);
+.splitter:hover .split-grip,
+.splitter.on .split-grip,
+.splitter:focus-visible .split-grip {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
 }
 .splitter:focus-visible {
   outline: none;
@@ -423,7 +511,8 @@ function onCount(wallIndex, count) {
   margin-left: auto;
   flex: 0 0 auto;
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 2px;
 }
 .file-input {
   display: none;
@@ -431,49 +520,125 @@ function onCount(wallIndex, count) {
 .file-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 10px 0 8px;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
-  color: #fff;
-  font-size: 13px;
+  color: var(--text-2);
+  font-size: var(--fs-body);
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.15s;
+  transition: background-color 0.15s, color 0.15s;
 }
 .file-btn .material-icons {
-  font-size: 20px;
+  font-size: 19px;
 }
-.file-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.15);
+.file-btn .caret {
+  margin-left: -4px;
+  font-size: 18px;
+}
+.file-label {
+  white-space: nowrap;
+}
+.file-btn:hover:not(:disabled),
+.file-btn[aria-expanded='true'] {
+  background: var(--border-soft);
+  color: var(--text);
 }
 .file-btn:disabled {
   opacity: 0.6;
   cursor: progress;
 }
 .file-btn:focus-visible {
-  outline: 2px solid #7fa3d6;
+  outline: 2px solid var(--focus-border);
   outline-offset: 1px;
+}
+/* ---- Export menu ---- */
+.menu-wrap {
+  position: relative;
+}
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  width: 270px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+  transform-origin: top right;
+  animation: menu-in 0.16s ease-out;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+.menu-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item > .material-icons {
+  margin-top: 1px;
+  font-size: 20px;
+  color: var(--brand-ink);
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  outline: none;
+  background: var(--brand-tint);
+}
+.mi-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mi-name {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.mi-sub {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+}
+@keyframes status-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
 }
 .status {
   position: absolute;
-  top: 90px; /* under the header and the tab bar */
+  top: 104px; /* under the header and the tab bar */
   left: 50%;
   transform: translateX(-50%);
+  animation: status-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
   z-index: 30;
   max-width: min(560px, 92vw);
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 8px 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--surface, #fff);
   color: var(--text);
   border: 1px solid var(--border);
   box-shadow: var(--panel-shadow);
-  font-size: 13px;
+  font-size: var(--fs-body);
 }
 .status.ok > .material-icons:first-child {
   color: #2f855a;
@@ -511,24 +676,25 @@ function onCount(wallIndex, count) {
 .theme-btn {
   margin-left: 0;
   flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   display: grid;
   place-items: center;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
-  color: #fff;
-  font-size: 20px;
+  color: var(--text-2);
+  font-size: 19px;
   cursor: pointer;
-  transition: background-color 0.15s;
+  transition: background-color 0.15s, color 0.15s;
 }
 .theme-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--border-soft);
+  color: var(--text);
 }
 .theme-btn:focus-visible {
-  outline: 2px solid #7fa3d6;
+  outline: 2px solid var(--focus-border);
   outline-offset: 1px;
 }
 
@@ -538,13 +704,13 @@ function onCount(wallIndex, count) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 30px;
+  height: 34px;
   padding: 0 10px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
   background: transparent;
-  color: #fff;
-  font-size: 13px;
+  color: var(--text);
+  font-size: var(--fs-body);
   font-weight: 500;
   cursor: pointer;
 }
@@ -552,7 +718,9 @@ function onCount(wallIndex, count) {
   font-size: 18px;
 }
 .summary-btn.on {
-  background: rgba(255, 255, 255, 0.15);
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
 }
 .summary-btn.alert:not(.on)::after {
   content: '';
@@ -583,16 +751,24 @@ function onCount(wallIndex, count) {
 .side.drawer.open {
   transform: none;
 }
+@media (max-width: 960px) {
+  .file-label,
+  .file-btn .caret {
+    display: none;
+  }
+  .file-btn {
+    padding: 0 8px;
+  }
+}
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .header {
+    height: 48px;
     padding: 0 8px 0 12px;
     gap: 8px;
   }
-  .logo {
-    font-size: 22px;
-  }
   .brand {
-    font-size: 16px;
+    display: block;
+    font-size: var(--fs-body);
   }
   .file-label {
     display: none; /* icon-only on phones, so the header fits */

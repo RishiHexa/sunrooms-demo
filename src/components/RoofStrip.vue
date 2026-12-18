@@ -13,7 +13,7 @@ const props = defineProps({
   unit: { type: String, default: 'in' },
 })
 
-const VBW = 272 // drawing width
+const VBW = 248 // drawing width (a narrower box draws the labels larger at sidebar width)
 const PAD = 2
 const fmt = (v) => (props.unit === 'mm' ? formatMm(v).replace(' mm', '') : formatInches(v))
 
@@ -42,24 +42,24 @@ const alt = computed(() => {
 </script>
 
 <template>
-  <svg class="strip" :viewBox="`0 0 ${VBW} 62`" role="img" :aria-label="alt">
+  <svg class="strip" :viewBox="`0 0 ${VBW} 70`" role="img" :aria-label="alt">
     <!-- room + overhangs -->
     <g class="bar">
-      <rect v-if="geo.startOv.w > 0.5" class="ov" :x="geo.startOv.x" y="8" :width="geo.startOv.w" height="6" />
-      <rect class="room" :x="geo.roomX" y="8" :width="geo.roomW" height="6" />
-      <rect v-if="geo.endOv.w > 0.5" class="ov" :x="geo.endOv.x" y="8" :width="geo.endOv.w" height="6" />
+      <rect v-if="geo.startOv.w > 0.5" class="ov" :x="geo.startOv.x" y="11" :width="geo.startOv.w" height="5" rx="1" />
+      <rect class="room" :x="geo.roomX" y="11" :width="geo.roomW" height="5" rx="1" />
+      <rect v-if="geo.endOv.w > 0.5" class="ov" :x="geo.endOv.x" y="11" :width="geo.endOv.w" height="5" rx="1" />
     </g>
-    <text v-if="geo.startOv.w > 14" class="lbl" :x="geo.startOv.x + geo.startOv.w / 2" y="5" text-anchor="middle">{{ fmt(geo.startOv.v) }}</text>
-    <text class="lbl strong" :x="geo.roomX + geo.roomW / 2" y="5" text-anchor="middle">{{ lean ? 'room' : 'room depth' }} {{ fmt(roof.footprint.roomLength) }}</text>
-    <text v-if="geo.endOv.w > 14" class="lbl" :x="geo.endOv.x + geo.endOv.w / 2" y="5" text-anchor="middle">{{ fmt(geo.endOv.v) }}</text>
+    <text v-if="geo.startOv.w > 18" class="lbl" :x="geo.startOv.x + geo.startOv.w / 2" y="7" text-anchor="middle">{{ fmt(geo.startOv.v) }}</text>
+    <text class="lbl strong" :x="geo.roomX + geo.roomW / 2" y="7" text-anchor="middle">{{ lean ? 'Room' : 'Room depth' }} {{ fmt(roof.footprint.roomLength) }}</text>
+    <text v-if="geo.endOv.w > 18" class="lbl" :x="geo.endOv.x + geo.endOv.w / 2" y="7" text-anchor="middle">{{ fmt(geo.endOv.v) }}</text>
     <!-- panels -->
     <g v-for="p in geo.panels" :key="p.index">
-      <rect class="pnl" :class="{ part: p.partial }" :x="p.px" y="20" :width="Math.max(p.pw - 0.6, 0.5)" height="22" rx="1.5" />
-      <text v-if="p.pw > 17" class="wlbl" :x="p.px + p.pw / 2" y="34" text-anchor="middle">{{ fmt(p.width) }}</text>
+      <rect class="pnl" :class="{ part: p.partial }" :x="p.px" y="22" :width="Math.max(p.pw - 0.8, 0.5)" height="26" rx="2" />
+      <text v-if="p.pw > 34" class="wlbl" :x="p.px + p.pw / 2" y="38" text-anchor="middle">{{ fmt(p.width) }}</text>
     </g>
-    <text class="lbl" x="2" y="56">{{ startLabel }} end</text>
-    <text class="lbl strong" :x="VBW / 2" y="56" text-anchor="middle">span {{ fmt(roof.footprint.span) }}</text>
-    <text class="lbl" :x="VBW - 2" y="56" text-anchor="end">{{ lean ? (roof.startSide === 'left' ? 'right' : 'left') : 'front' }} end</text>
+    <text class="lbl" x="2" y="64">{{ startLabel }} end</text>
+    <text class="lbl strong" :x="VBW / 2" y="64" text-anchor="middle">Span {{ fmt(roof.footprint.span) }}</text>
+    <text class="lbl" :x="VBW - 2" y="64" text-anchor="end">{{ lean ? (roof.startSide === 'left' ? 'right' : 'left') : 'front' }} end</text>
   </svg>
 </template>
 
@@ -71,14 +71,15 @@ const alt = computed(() => {
   margin: 2px 0 4px;
 }
 .lbl {
-  font: 500 7px var(--font-mono);
+  font: 500 8.5px var(--font-mono);
   fill: var(--text-muted);
 }
 .lbl.strong {
+  font-weight: 600;
   fill: var(--text-2);
 }
 .wlbl {
-  font: 500 6.5px var(--font-mono);
+  font: 500 8px var(--font-mono);
   fill: #fff;
 }
 .ov {

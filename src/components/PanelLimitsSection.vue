@@ -17,7 +17,10 @@ const props = defineProps({
 })
 
 const { plan, commit } = useFloorPlan()
-const open = ref(false)
+// one panel type expanded at a time (client review: keep them closed, open the one to change)
+const openType = ref(null)
+const showLimits = ref(false) // supplier settings: folded away unless asked for
+const toggleType = (id) => (openType.value = openType.value === id ? null : id)
 const error = ref('')
 const errorKey = ref('')
 watch(plan, () => (error.value = ''))
@@ -47,62 +50,67 @@ function reset(id = null) {
 }
 
 const summary = computed(() => {
-  if (!anyOverride.value) return 'Supplier limits.'
-  const n = Object.values(overrides.value).reduce((s, o) => s + Object.keys(o).length, 0)
-  return `${n} limit${n === 1 ? '' : 's'} changed from the supplier values (this plan only).`
+  if (!anyOverride.value) return ''
+  return 'Custom limits in use (not supplier standard).'
 })
 </script>
 
 <template>
   <section>
     <div class="sec-head">
-      <span class="dv-title">Panel width limits</span>
-      <button class="dv-act sm" :class="{ on: open }" :aria-expanded="open" title="Smallest and largest width of each panel type" @click="open = !open">
-        <span class="material-icons" aria-hidden="true">tune</span>
-        {{ open ? 'Close' : 'Edit' }}
+      <button class="fold-head" type="button" :aria-expanded="showLimits" @click="showLimits = !showLimits">
+        <span class="dv-title">Panel width limits</span>
+        <span class="material-icons" aria-hidden="true">{{ showLimits ? 'expand_less' : 'expand_more' }}</span>
+      </button>
+      <button v-if="showLimits && anyOverride" class="dv-act sm" title="Every panel type back to the supplier limits" @click="reset()">
+        <span class="material-icons" aria-hidden="true">restart_alt</span>
+        Reset all
       </button>
     </div>
-    <p class="note" :class="{ warn: anyOverride }">{{ summary }}</p>
+    <p v-if="anyOverride" class="note warn">{{ summary }}</p>
 
-    <template v-if="open">
-      <div v-for="t in types" :key="t.id" class="type">
-        <div class="type-head">
+    <div v-if="showLimits" class="types">
+      <div v-for="t in types" :key="t.id" class="type" :class="{ open: openType === t.id }">
+        <button class="type-head" type="button" :aria-expanded="openType === t.id" @click="toggleType(t.id)">
           <span class="type-name">{{ t.label }}</span>
+          <span class="type-range dv-mono" :class="{ changed: overrides[t.id] }" :title="overrides[t.id] ? 'Changed from the supplier limits (this plan only)' : 'Supplier limits'">
+            {{ nice(current(t.id, 'min')) }} – {{ nice(current(t.id, 'max')) }}
+          </span>
+          <span class="material-icons chev" aria-hidden="true">{{ openType === t.id ? 'expand_less' : 'expand_more' }}</span>
+        </button>
+        <div v-if="openType === t.id" class="type-body">
+          <div class="minmax">
+            <LengthField
+              label="Min width"
+              :value="current(t.id, 'min')"
+              :unit="unit"
+              :error="errorKey === t.id + '.min' ? error : ''"
+              :hint="changed(t.id, 'min') ? `Changed; supplier ${nice(t.min)}` : `Supplier ${nice(t.min)}`"
+              @change="(v) => set(t.id, 'min', v)"
+            />
+            <LengthField
+              label="Max width"
+              :value="current(t.id, 'max')"
+              :unit="unit"
+              :error="errorKey === t.id + '.max' ? error : ''"
+              :hint="changed(t.id, 'max') ? `Changed; supplier ${nice(t.max)}` : `Supplier ${nice(t.max)}`"
+              @change="(v) => set(t.id, 'max', v)"
+            />
+          </div>
           <button v-if="overrides[t.id]" class="dv-act sm" title="Back to the supplier limits for this type" @click="reset(t.id)">
             <span class="material-icons" aria-hidden="true">restart_alt</span>
-            Reset
+            Reset {{ t.label.toLowerCase() }}
           </button>
         </div>
-        <LengthField
-          label="Min width"
-          :value="current(t.id, 'min')"
-          :unit="unit"
-          :error="errorKey === t.id + '.min' ? error : ''"
-          :hint="changed(t.id, 'min') ? `Changed; supplier ${nice(t.min)}` : `Supplier ${nice(t.min)}`"
-          @change="(v) => set(t.id, 'min', v)"
-        />
-        <LengthField
-          label="Max width"
-          :value="current(t.id, 'max')"
-          :unit="unit"
-          :error="errorKey === t.id + '.max' ? error : ''"
-          :hint="changed(t.id, 'max') ? `Changed; supplier ${nice(t.max)}` : `Supplier ${nice(t.max)}`"
-          @change="(v) => set(t.id, 'max', v)"
-        />
       </div>
-      <p class="note">The door is a fixed {{ nice(spec.doorWidth) }} and has no limits. A changed limit is not a supplier standard: it is marked on the cut list. It changes how many panels a wall gets, so check the walls afterwards.</p>
-      <button class="dv-act sm all" :disabled="!anyOverride" @click="reset()">
-        <span class="material-icons" aria-hidden="true">restart_alt</span>
-        Reset all to supplier limits
-      </button>
-    </template>
+    </div>
   </section>
 </template>
 
 <style scoped>
 section {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 8px 0 12px;
+  border-bottom: none;
 }
 .sec-head {
   display: flex;
@@ -114,33 +122,96 @@ section {
 }
 .note {
   margin: 6px 0 0;
-  font-size: 10px;
+  font-size: var(--fs-label);
   line-height: 1.4;
   color: var(--text-muted);
 }
 .note.warn {
   color: var(--amber-ink);
 }
-.type {
+.fold-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.fold-head .material-icons {
+  font-size: 18px;
+}
+.fold-head .dv-title {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.fold-head:hover .dv-title,
+.fold-head:hover {
+  color: var(--text);
+}
+.fold-head:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 2px;
+}
+.types {
   margin-top: 8px;
-  padding-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.type + .type {
   border-top: 1px solid var(--border-soft);
 }
 .type-head {
+  width: 100%;
+  min-height: 34px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+  padding: 0 6px 0 10px;
+  border: none;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.type-head:hover {
+  background: var(--surface-2);
+}
+.type-head:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+}
+.type.open .type-head {
+  background: var(--surface-2);
 }
 .type-name {
-  font-family: var(--font-title);
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
 }
-.all {
-  margin-top: 8px;
+.type-range {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.type-range.changed {
+  color: var(--amber-ink);
+}
+.chev {
+  font-size: 18px;
+  color: var(--text-faint);
+}
+.type-body {
+  padding: 2px 10px 10px;
+  background: var(--surface-2);
+}
+/* Min and Max side by side; they stack only when the panel is too narrow for two */
+.minmax {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  column-gap: 8px;
 }
 </style>

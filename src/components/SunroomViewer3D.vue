@@ -4,6 +4,10 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { TIMES, applyLight, lightOf, mixLight, useTimeOfDay } from '../sunroom/timeOfDay.js'
+import { SCENES, buildScenery, useScenery } from '../sunroom/scenery.js'
+import { TOUR, roomOutline, startPose, tourStops } from '../sunroom/tour.js'
+import { createWalk } from '../sunroom/walkTour.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { buildSunroom, disposeGroup } from '../sunroom/build3d.js'
 import { CEILING_PROPS, PROP_IDS, planFurniture } from '../sunroom/furnish.js'
@@ -53,7 +57,7 @@ const props = defineProps({
   active: { type: Boolean, default: true },
   elevation: { type: Boolean, default: true }, // allow the wall elevation dock; independent of the config tabs (shows whenever a wall is selected)
 })
-const emit = defineEmits(['notes'])
+const emit = defineEmits(['notes', 'tour'])
 
 const { plan, unit, undo, redo } = useFloorPlan()
 const { showDimensions } = useViewPrefs()
@@ -98,6 +102,238 @@ let drawDirect = new Set() // model meshes drawn per member (moving sashes)
 function invalidateShadows() {
   if (renderer) renderer.shadowMap.needsUpdate = true
 }
+
+// ---- time of day (sunroom/timeOfDay.js; visual only) -------------------------------------------
+let hemi = null
+let sunFrame = null // { center, radius } of the assembled model, set in rebuild()
+const timeOfDay = useTimeOfDay()
+const showTime = ref(false)
+let light = null // the light state shown now (timeOfDay.js lightOf / mixLight)
+let lightFade = null // { from, to, start } while one time of day blends into another
+const LIGHT_FADE_MS = 900
+const lightCtx = () => ({ scene, renderer, sun, hemi, center: sunFrame?.center, radius: sunFrame?.radius })
+/** Light for the chosen time of day at once (first light, and the model moved: the sun follows). */
+function lightForTime() {
+  if (!scene || !sun || !hemi) return
+  if (lightFade) return stepLight(performance.now()) // mid-blend: keep blending, around the new model
+  light = lightOf(timeOfDay.value)
+  applyLight(light, lightCtx())
+  tintScenery()
+  invalidateShadows() // the sun moved: shadows follow
+}
+/** Called every frame from loop(): advances a blend between two times of day. */
+function stepLight(now) {
+  if (!lightFade) return
+  if (!lightFade.start) lightFade.start = now
+  const k = Math.min(1, (now - lightFade.start) / LIGHT_FADE_MS)
+  light = mixLight(lightFade.from, lightFade.to, k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2)
+  applyLight(light, lightCtx())
+  tintScenery()
+  invalidateShadows()
+  if (k >= 1) lightFade = null
+}
+watch(timeOfDay, (id) => {
+  if (!scene) return
+  if (!light || reduceMotion()) {
+    lightFade = null
+    return lightForTime()
+  }
+  lightFade = { from: light, to: lightOf(id), start: 0 } // from what is shown now, also mid-blend
+})
+function toggleTimePanel() {
+  showTime.value = !showTime.value
+  if (showTime.value) {
+    showLayers.value = false
+    showParts.value = false
+    showAr.value = false
+    showScenery.value = false
+  }
+}
+
+// ---- outside view (sunroom/scenery.js; visual only) ---------------------------------------------
+// A Poly Haven HDRI on a grounded skybox round the room, for the view out of the glass. 'plain' is
+// the viewer as before. While one shows, the textured ground and the fog are off (the photo has its
+// own ground and haze) and a shadow catcher keeps the room's shadow on the photo's ground.
+const scenery = useScenery()
+const showScenery = ref(false)
+const sceneryLoading = ref(false)
+const sceneryError = ref('')
+let sceneryObj = null // buildScenery result, or null ('plain')
+let sceneryKey = '' // scene + room centre it was built for
+let sceneryReq = 0 // the latest request: an older load that finishes late is dropped
+let shadowCatcher = null
+let savedFog = null
+const MIDDAY_BG = lightOf('midday').background
+/** The photo follows the time of day: the backdrop colour relative to midday's (white at midday). */
+function tintScenery() {
+  if (!sceneryObj || !light) return
+  const b = light.background
+  const k = (x, m) => Math.min(1.1, Math.sqrt(x / m))
+  sceneryObj.setTint(new THREE.Color(k(b.r, MIDDAY_BG.r), k(b.g, MIDDAY_BG.g), k(b.b, MIDDAY_BG.b)))
+}
+function showSceneryObj(obj) {
+  if (sceneryObj) {
+    scene.remove(sceneryObj.mesh)
+    sceneryObj.dispose()
+  }
+  sceneryObj = obj
+  const on = !!obj
+  if (on) {
+    scene.add(obj.mesh)
+    tintScenery()
+    if (scene.fog) savedFog = scene.fog
+    scene.fog = null
+  } else if (savedFog) {
+    scene.fog = savedFog
+    savedFog = null
+    if (light) scene.fog.color.copy(light.background)
+  }
+  if (!shadowCatcher) {
+    shadowCatcher = new THREE.Mesh(new THREE.CircleGeometry(GROUND_DIAMETER / 2, 64), new THREE.ShadowMaterial({ opacity: 0.3 }))
+    shadowCatcher.rotation.x = -Math.PI / 2
+    shadowCatcher.position.y = -0.05
+    shadowCatcher.receiveShadow = true
+    scene.add(shadowCatcher)
+  }
+  shadowCatcher.visible = on && layers.value.floor
+  if (ground) ground.visible = !on && layers.value.floor
+  invalidateShadows()
+}
+/** Show the chosen outside view round the room; skipped when the scene and room centre are unchanged. */
+async function syncScenery(force = false) {
+  if (!scene) return
+  const v = props.layout?.planRef?.vertices ?? []
+  const c = v.length ? { x: v.reduce((t, p) => t + p.x, 0) / v.length, y: v.reduce((t, p) => t + p.y, 0) / v.length } : { x: 0, y: 0 }
+  const key = `${scenery.value}|${c.x.toFixed(0)},${c.y.toFixed(0)}`
+  if (!force && key === sceneryKey) return
+  sceneryKey = key
+  const req = ++sceneryReq
+  sceneryError.value = ''
+  sceneryLoading.value = scenery.value !== 'plain'
+  try {
+    const obj = await buildScenery(scenery.value, c)
+    if (req !== sceneryReq || unmounted) return obj?.dispose()
+    showSceneryObj(obj)
+  } catch {
+    if (req !== sceneryReq) return
+    sceneryError.value = 'The outside view could not be loaded.'
+    sceneryKey = ''
+    showSceneryObj(null)
+  } finally {
+    if (req === sceneryReq) sceneryLoading.value = false
+  }
+}
+watch(scenery, () => syncScenery(true))
+function toggleSceneryPanel() {
+  showScenery.value = !showScenery.value
+  if (showScenery.value) {
+    showLayers.value = false
+    showParts.value = false
+    showAr.value = false
+    showTime.value = false
+  }
+}
+
+// ---- walk-through tour (sunroom/tour.js + walkTour.js; visual only) ------------------------------
+// First-person view from inside the room at standing eye height. Where the visitor may stand comes
+// from the plan outline (numbers), never from the 3D model. The orbit camera is put back on exit.
+let walk = null
+const touring = ref(false) // walking, or flying in / out
+const tourGuided = ref(false)
+let orbitView = null // { position, target } of the orbit camera before the walk
+const tourStop = ref(null) // the guided-tour stop being held, { wall?, ... }, else null
+function onWalkState(st) {
+  touring.value = st.active
+  tourGuided.value = st.guided
+  tourStop.value = st.active && st.guided ? st.stop : null
+}
+
+// Guided tour: at each stop, a callout with a pointer names the wall in view and gives its length
+// (from the plan, as the dimensions). Placed each frame from the wall's middle (visual only).
+const calloutEl = ref(null)
+const tourCallout = computed(() => {
+  const i = tourStop.value?.wall
+  const w = i == null ? null : plan.value.walls[i]
+  if (!w) return null
+  const len = wallLength(plan.value, i)
+  return {
+    wall: i,
+    title: w.house ? 'House wall' : `Wall ${i + 1}`,
+    name: w.house ? '' : w.name ?? '',
+    length: unit.value === 'mm' ? formatMm(len) : formatInches(len),
+  }
+})
+const calloutAt = new THREE.Vector3()
+function placeCallout() {
+  const el = calloutEl.value
+  const c = tourCallout.value
+  if (!el || !c) return
+  const [a, b] = wallEndpoints(plan.value, c.wall)
+  calloutAt.set((a.x + b.x) / 2, TOUR.eyeHeight * 0.8, (a.y + b.y) / 2).project(camera)
+  const r = renderer.domElement
+  const off = calloutAt.z > 1 || Math.abs(calloutAt.x) > 1.2 || Math.abs(calloutAt.y) > 1.2
+  el.style.visibility = off ? 'hidden' : ''
+  if (off) return
+  const x = ((calloutAt.x + 1) / 2) * r.clientWidth
+  const y = ((1 - calloutAt.y) / 2) * r.clientHeight
+  el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
+}
+const canTour = computed(() => !!startPose(props.layout))
+function enterTour() {
+  if (!walk || walk.active) return
+  const outline = roomOutline(props.layout)
+  const pose = startPose(props.layout, outline)
+  if (!pose) return
+  if (copy.state.active) copy.stop()
+  if (isolated.value) exitIsolation()
+  if (exploded.value) toggleExplode()
+  showParts.value = false
+  showLayers.value = false
+  showAr.value = false
+  cancelFlight()
+  wheelPending = 0
+  orbitView = { position: camera.position.clone(), target: controls.target.clone() }
+  controls.enabled = false
+  setHover(null)
+  setHoverCell(null)
+  renderer.domElement.style.cursor = 'grab'
+  walk.enter(outline, pose)
+}
+function exitTour() {
+  if (!walk?.active) return
+  const view = orbitView ?? { position: camera.position.clone(), target: controls.target.clone() }
+  walk.exit(view, () => {
+    controls.target.copy(view.target)
+    controls.enabled = true
+    controls.update()
+    renderer.domElement.style.cursor = ''
+    orbitView = null
+  })
+}
+const toggleTour = () => (walk?.active ? exitTour() : enterTour())
+function toggleGuidedTour() {
+  walk?.toggleGuide(tourStops(props.layout))
+}
+/** On-screen walk buttons (touch): held while pressed. */
+function holdWalk(action, on) {
+  walk?.hold(action, on)
+}
+const WALK_PAD = Object.freeze([
+  { action: 'turnL', icon: 'rotate_left', label: 'Turn left' },
+  { action: 'fwd', icon: 'arrow_upward', label: 'Walk forward' },
+  { action: 'turnR', icon: 'rotate_right', label: 'Turn right' },
+  { action: 'left', icon: 'arrow_back', label: 'Step left' },
+  { action: 'back', icon: 'arrow_downward', label: 'Walk back' },
+  { action: 'right', icon: 'arrow_forward', label: 'Step right' },
+])
+// walking: the dimension labels, wall tabs and grips are hidden (they are for editing from outside)
+watch(touring, (on) => {
+  emit('tour', on) // App.vue hides the 2D / 3D switch while walking
+  if (labelRenderer) labelRenderer.domElement.style.display = on ? 'none' : ''
+})
+const onWalkPointerDown = (e) => walk?.pointerDown(e)
+const onWalkPointerMove = (e) => walk?.pointerMove(e)
+const onWalkPointerUp = (e) => walk?.pointerUp(e)
 
 const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x))
 
@@ -202,13 +438,15 @@ function init() {
   scene.environment = envMap
   scene.environmentIntensity = 0.3
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b0a0, 0.6))
+  hemi = new THREE.HemisphereLight(0xffffff, 0xb8b0a0, 0.6)
+  scene.add(hemi)
   sun = new THREE.DirectionalLight(0xfff4e6, 2.6)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.0005
   sun.shadow.normalBias = 0.5
   scene.add(sun, sun.target)
+  lightForTime() // colours / strengths for the chosen time of day (the sun is placed with the model)
 
   ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_DIAMETER / 2, 64), new THREE.MeshStandardMaterial({ color: 0xcfd3cc, roughness: 1 }))
   ground.rotation.x = -Math.PI / 2
@@ -216,6 +454,7 @@ function init() {
   ground.receiveShadow = true
   dressGround(ground, GROUND_DIAMETER)
   scene.add(ground)
+  walk = createWalk({ camera, dom: renderer.domElement, reduceMotion, onState: onWalkState })
   scene.add(batches.group)
   // picking works on the per-member meshes and the hidden wall pick surfaces (LOGICAL_LAYER)
   raycaster.layers.enable(LOGICAL_LAYER)
@@ -227,10 +466,15 @@ function init() {
   el.addEventListener('pointerleave', onPointerLeave)
   el.addEventListener('dblclick', onDoubleClick)
   el.addEventListener('webglcontextrestored', onContextRestored)
+  el.addEventListener('pointerdown', onWalkPointerDown)
+  el.addEventListener('pointermove', onWalkPointerMove)
+  el.addEventListener('pointerup', onWalkPointerUp)
+  el.addEventListener('pointercancel', onWalkPointerUp)
   controls.addEventListener('start', cancelFlight) // user takes over the camera
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', onBlur)
+  window.addEventListener('resize', onWindowResize)
 
   resizeObserver = new ResizeObserver(resize)
   resizeObserver.observe(root.value)
@@ -238,13 +482,37 @@ function init() {
   loop()
 }
 
+// The camera frames a fixed rectangle of the window (the anchor): the canvas as it was when the view
+// was last fitted or the window last resized. When only the canvas moves or changes size inside the
+// window (dragging the sidebar edge), the canvas shows more or less of that same picture, so the
+// model stays where it is on screen instead of sliding and rescaling with the canvas edge. A window
+// resize or Fit re-anchors to the canvas as it is. View only.
+let anchor = null // { left, top, w, h } in window px
+let reanchor = true
+const onWindowResize = () => (reanchor = true)
+
 function resize() {
   const w = root.value.clientWidth
   const h = root.value.clientHeight
   if (!w || !h) return
   renderer.setSize(w, h)
   labelRenderer.setSize(w, h)
-  camera.aspect = w / h
+  if (reanchor || !anchor) setAnchor()
+  applyView()
+}
+
+function setAnchor() {
+  const r = root.value.getBoundingClientRect()
+  if (!r.width || !r.height) return
+  anchor = { left: r.left, top: r.top, w: r.width, h: r.height }
+  reanchor = false
+}
+function applyView() {
+  if (!anchor) return
+  const r = root.value.getBoundingClientRect()
+  if (!r.width || !r.height) return
+  camera.aspect = anchor.w / anchor.h
+  camera.setViewOffset(anchor.w, anchor.h, r.left - anchor.left, r.top - anchor.top, r.width, r.height)
   camera.updateProjectionMatrix()
 }
 
@@ -260,6 +528,7 @@ function onWheelCapture(e) {
   e.preventDefault()
   e.stopPropagation()
   const unitPx = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+  if (walk?.active) return walk.zoom(Math.max(-240, Math.min(240, e.deltaY * unitPx))) // walking: the wheel zooms the view
   wheelPending += Math.max(-240, Math.min(240, e.deltaY * unitPx))
   wheelAt = { x: e.clientX, y: e.clientY }
 }
@@ -284,17 +553,24 @@ function loop(now = performance.now()) {
   stepExplode(dt)
   stepSlides(dt)
   stepFlight(now)
+  stepLight(now)
   stepWheel(dt)
   // frame-rate independent damping: same glide at 60, 120 or 144 Hz, and with uneven frame times
   // (about 0.10 per frame at 60 Hz: a short glide; lower the 6.5 for a longer one)
-  controls.dampingFactor = 1 - Math.exp(-dt * 6.5)
-  controls.update()
+  if (walk?.active) {
+    walk.update(dt) // walking: the walk moves the camera, the orbit is off
+    placeCallout()
+  } else {
+    controls.dampingFactor = 1 - Math.exp(-dt * 6.5)
+    controls.update()
+  }
   syncBatches()
   // renderer.info is reset once per frame (autoReset off) so the stats count the whole frame,
   // shadow-map pass included.
   renderer.info.reset()
   renderer.render(scene, camera)
   batches.flushRetired() // the new model has drawn: the old batch materials can go
+  updateDimOcclusion()
   labelRenderer.render(scene, camera)
   sampleStats(now)
 }
@@ -413,6 +689,35 @@ function applyDimsVisible() {
   for (const c of dims.children) c.visible = showDimensions.value || c.userData.keep === true
 }
 watch(showDimensions, applyDimsVisible)
+
+// The dimension labels are HTML (CSS2D), drawn over the canvas: the depth test never hides them, so
+// a wall's length showed through the walls / the house in front of it (client review). Each frame,
+// a wall dimension is faded out while a wall surface or the house wall lies between it and the
+// camera. Visual only: the labels' values and the plan are untouched; the unbuilt-corner chips
+// (userData.keep) always stay.
+const occluder = new THREE.Raycaster()
+occluder.layers.enableAll() // the pick surfaces live on LOGICAL_LAYER
+const occTo = new THREE.Vector3()
+const occDir = new THREE.Vector3()
+function updateDimOcclusion() {
+  if (!dims) return
+  const targets = picks && picks.visible && layers.value.walls ? [...picks.children] : []
+  const house = model?.getObjectByName('house-wall')
+  if (house && house.visible && layers.value.walls) targets.push(house)
+  const from = camera.position
+  for (const o of dims.children) {
+    if (!o.isCSS2DObject || o.userData.keep) continue
+    o.getWorldPosition(occTo)
+    const dist = from.distanceTo(occTo)
+    let behind = false
+    if (targets.length && dist > 2) {
+      occluder.set(from, occDir.subVectors(occTo, from).divideScalar(dist))
+      occluder.far = dist - 1 // a surface right at the label is not "in front of" it
+      behind = occluder.intersectObjects(targets, false).length > 0
+    }
+    if (o.element.classList.contains('behind') !== behind) o.element.classList.toggle('behind', behind)
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Wall selection (visual only). Each plan wall gets an invisible pick surface on its exterior
@@ -574,13 +879,17 @@ function applySelection() {
     // a wall selected alone (no panels / rows drilled) has the same yellow look as a selected panel
     const drill = on && (drilled ? !!wallGroup && drilled(o.name) : true)
     const prev = wallGroup && previewed && wallGroup.name === `wall-${previewed.wall}` && previewed.test(o.name)
-    const state = hovered ? STATE.hover : drill ? STATE.drill : prev ? STATE.preview : on ? STATE.highlight : STATE.base
+    // only what is selected lights up: with panels / cells drilled, the rest of their wall stays
+    // plain (it used to take the light-yellow wall highlight, which read as "all of it selected")
+    const state = hovered ? STATE.hover : drill ? STATE.drill : prev ? STATE.preview : on && !drilled ? STATE.highlight : STATE.base
     o.material = state === STATE.hover ? hoverOf(base) : state === STATE.drill ? drillOf(base) : state === STATE.preview ? previewOf(base) : state === STATE.highlight ? highlightOf(base) : base
     meshState.set(o, state)
   })
   statesDirty = true
   for (const m of picks.children) {
-    m.material = parts.has(`wall-${m.userData.wallIndex}`) ? pickSelected : m.userData.unbuilt ? pickUnbuilt : pickHidden
+    // the yellow wash over the wall only when the wall itself is the selection (no panels / cells)
+    const key = `wall-${m.userData.wallIndex}`
+    m.material = parts.has(key) && !parts.get(key) ? pickSelected : m.userData.unbuilt ? pickUnbuilt : pickHidden
     // a hidden pick surface draws nothing (colour and depth writes off): keep it off the drawn layer
     m.layers.set(LOGICAL_LAYER)
     if (m.material !== pickHidden) m.layers.enable(0)
@@ -635,6 +944,7 @@ function pickHit(e) {
 const CLICK_SLOP_PX = 5
 let down = null
 function onPointerDown(e) {
+  if (walk?.active) return (down = null) // walking: walkTour.js has the pointer
   down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null
 }
 function onPointerUp(e) {
@@ -654,6 +964,7 @@ function onPointerUp(e) {
 }
 // Double-click drills down: wall -> panel -> row (see sunroom/drill.js)
 function onDoubleClick(e) {
+  if (walk?.active) return
   if (e.shiftKey || isolated.value || copy.state.active) return
   applyDrill(drillDoubleClick(selection.value, drillHitAt(e)))
 }
@@ -672,7 +983,7 @@ function setHover(key) {
   applySelection()
 }
 function updateHover() {
-  if (!renderer || !lastPointer) return
+  if (!renderer || !lastPointer || walk?.active) return
   if (copy.state.active) return clearHoverForCopy() // copy formatting mode: no hover tints / tabs / grips
   const mesh = shiftDown ? pickComponent(lastPointer) : null
   setHover(mesh ? componentKey(mesh) : null)
@@ -681,6 +992,7 @@ function updateHover() {
   renderer.domElement.style.cursor = over ? 'pointer' : ''
 }
 function onPointerMove(e) {
+  if (walk?.active) return
   shiftDown = e.shiftKey
   if (e.buttons) {
     // orbit / pan drag: no hover feedback
@@ -1154,6 +1466,41 @@ watch(
   },
 )
 watch([() => props.layout, copySrc, () => copyState.active, () => copyState.last, copy.targets], syncCopyMarks)
+
+// ---- quick cell type: an anchor at the one selected cell, which the wall drawing (WallElevation)
+// fills with a small type dropdown (same edits as its side panel). Placed like the copy button,
+// from the layout's cell centre (cellCentre), never from the 3D geometry. View only. ----
+const cellPopEl = document.createElement('div')
+cellPopEl.className = 'cell-pop'
+let cellPop = null // CSS2DObject holding cellPopEl
+const cellPopBase = new THREE.Vector3()
+const cellPopOffset = new THREE.Vector3()
+function syncCellPop() {
+  if (!scene) return
+  if (!cellPop) {
+    cellPop = new CSS2DObject(cellPopEl)
+    cellPop.name = 'cell-pop'
+    scene.add(cellPop)
+  }
+  const sel = selection.value
+  const one = drillLevel(sel) === 'row' && sel.cells.length === 1 && !isMultiWall(sel)
+  const lw = one ? props.layout.walls.find((w) => w.index === sel.wall) : null
+  const c = lw ? cellCentre(lw, sel.cells[0].panel, sel.cells[0].role) : null
+  cellPop.userData.on = !!c
+  cellPop.userData.wallIndex = sel.wall
+  if (c) outsidePoint(lw, c.s, c.z, cellPopBase)
+  updateOverlays()
+}
+/** Called from updateOverlays: follows its wall in the exploded view, hidden where tabs are. */
+function updateCellPop() {
+  if (!cellPop) return
+  cellPop.visible = !!cellPop.userData.on && !isolated.value && !!layers.value.walls && !copyState.active
+  if (cellPop.visible) {
+    cellPop.position.copy(cellPopBase)
+    if (model) cellPop.position.add(wallExplodeOffset(model, cellPop.userData.wallIndex, explodeT, cellPopOffset))
+  }
+}
+watch([() => props.layout, selection], syncCellPop)
 // the mode belongs to this view: leaving the 3D view or unmounting ends it
 watch(
   () => props.active,
@@ -1167,6 +1514,12 @@ onBeforeUnmount(() => {
 })
 
 function onKeyDown(e) {
+  if (walk?.active && props.active) {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.target?.isContentEditable
+    if (e.key === 'Escape') return exitTour()
+    if (!typing && walk.keyDown(e)) e.preventDefault()
+    return // walking: selection keys are off
+  }
   if (e.key === 'Escape' && props.active && copy.state.active) return copy.stop() // ends copy formatting mode, nothing else
   if (e.key === 'Escape' && props.active) {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')
@@ -1179,12 +1532,14 @@ function onKeyDown(e) {
   }
 }
 function onKeyUp(e) {
+  walk?.keyUp(e)
   if (e.key === 'Shift') {
     shiftDown = false
     updateHover()
   }
 }
 function onBlur() {
+  walk?.releaseAll() // keys released outside the window never send keyup here
   shiftDown = false // a Shift released outside the window never sends keyup here
   setHover(null)
 }
@@ -1321,15 +1676,18 @@ function onPeel(e) {
 function toggleLayersPanel() {
   showLayers.value = !showLayers.value
   if (showLayers.value) {
+    showScenery.value = false
     showParts.value = false
     showAr.value = false
+    showTime.value = false
   }
 }
 
 /** Mesh / ground visibility from the layer toggles, or the isolated component alone. */
 function applyVisibility() {
   const vis = layers.value
-  if (ground) ground.visible = vis.floor
+  if (ground) ground.visible = vis.floor && !sceneryObj
+  if (shadowCatcher) shadowCatcher.visible = vis.floor && !!sceneryObj
   syncFurnitureVisibility()
   if (!model) return
   const iso = isolatedMeshes.length > 0
@@ -1588,8 +1946,10 @@ const partsError = ref('')
 function toggleParts() {
   showParts.value = !showParts.value
   if (showParts.value) {
+    showScenery.value = false
     showLayers.value = false
     showAr.value = false
+    showTime.value = false
   }
 }
 
@@ -1615,8 +1975,10 @@ const arBlocked = computed(() =>
 function toggleArPanel() {
   showAr.value = !showAr.value
   if (showAr.value) {
+    showScenery.value = false
     showLayers.value = false
     showParts.value = false
+    showTime.value = false
   }
 }
 function makeArModel(opts) {
@@ -1737,6 +2099,7 @@ function updateOverlays() {
     if (model) grips.position.copy(wallExplodeOffset(model, gripWall, explodeT, gripOffset))
   }
   updateCopyOverlay()
+  updateCellPop()
 }
 
 // ---------------------------------------------------------------------------
@@ -1831,11 +2194,12 @@ function toggleAllSliders() {
 // ---------------------------------------------------------------------------
 const FLIGHT_MS = 380
 let flight = null
-function flyTo(position, target) {
+function flyTo(position, target, ms = FLIGHT_MS) {
   flight = {
     p0: camera.position.clone(), p1: position.clone(),
     t0: controls.target.clone(), t1: target.clone(),
     start: performance.now(),
+    ms,
   }
 }
 function cancelFlight() {
@@ -1843,7 +2207,7 @@ function cancelFlight() {
 }
 function stepFlight(now) {
   if (!flight) return
-  const k = Math.min(1, (now - flight.start) / FLIGHT_MS)
+  const k = Math.min(1, (now - flight.start) / flight.ms)
   const e = ease(k)
   camera.position.lerpVectors(flight.p0, flight.p1, e)
   controls.target.lerpVectors(flight.t0, flight.t1, e)
@@ -1899,6 +2263,7 @@ function rebuild() {
   buildDims()
   syncTabs() // the layout changed: tabs follow the new openings / rails
   syncGrips()
+  syncCellPop()
   buildPicks()
   applySelection()
   applyVisibility()
@@ -1908,8 +2273,8 @@ function rebuild() {
   const box = new THREE.Box3().setFromObject(model)
   const c = box.getCenter(new THREE.Vector3())
   const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 50)
-  sun.position.set(c.x + r * 0.8, c.y + r * 1.6, c.z + r * 1.1)
-  sun.target.position.copy(c)
+  sunFrame = { center: c, radius: r }
+  lightForTime() // places the sun around the model for the chosen time of day
   const sc = sun.shadow.camera
   sc.left = -r * 1.3
   sc.right = r * 1.3
@@ -1923,6 +2288,13 @@ function rebuild() {
   prepareExplode(model, props.layout)
   applyExplodeNow()
   buildFurniture() // after prepareExplode: it measures the roof unexploded, then restores
+  syncScenery() // follows the room's position (rebuilt only when that or the scene changed)
+  if (walk?.active) {
+    const outline = roomOutline(props.layout)
+    const pose = startPose(props.layout, outline)
+    if (outline && pose) walk.setOutline(outline, pose)
+    else exitTour() // the room is no longer valid or too small to stand in
+  }
   // keep open windows open across layout edits
   collectSliders()
   applySlides()
@@ -1941,9 +2313,15 @@ function rebuild() {
   }
 }
 
-function fit() {
+/** Frame the model. `animate` (the Fit button) flies the camera there; the first fit jumps. View only. */
+function fit(animate = false) {
   if (!model) return
+  if (walk?.active) return exitTour() // Fit while walking: back to the outside view
+  // frame the canvas as it is now (see setAnchor)
+  setAnchor()
+  applyView()
   if (isolated.value) return frameObjects(isolatedMeshes, true)
+  const fly = animate && !reduceMotion()
   const box = new THREE.Box3()
   // frame what is shown (hidden layers excluded); everything when nothing is shown
   model.traverse((o) => {
@@ -1968,13 +2346,22 @@ function fit() {
   const out = h ? new THREE.Vector3(h.eout.x, 0, h.eout.y) : new THREE.Vector3(0, 0, 1)
   const side = new THREE.Vector3(h ? h.ea.x : 1, 0, h ? h.ea.y : 0)
   const dir = out.multiplyScalar(0.8).addScaledVector(side, 0.55).add(new THREE.Vector3(0, 0.45, 0)).normalize()
-  controls.target.copy(c)
-  camera.position.copy(c).addScaledVector(dir, dist)
-  camera.near = Math.max(dist / 200, 0.5)
-  camera.far = dist * 20
+  const pos = c.clone().addScaledVector(dir, dist)
+  // near / far cover both ends of the flight, so nothing is clipped on the way
+  camera.near = Math.max(Math.min(dist / 200, fly ? camera.near : Infinity), 0.5)
+  camera.far = Math.max(dist * 20, fly ? camera.far : 0)
   camera.updateProjectionMatrix()
+  if (fly) {
+    flyTo(pos, c, FIT_FLIGHT_MS)
+    return
+  }
+  cancelFlight()
+  controls.target.copy(c)
+  camera.position.copy(pos)
   controls.update()
 }
+const FIT_FLIGHT_MS = 650
+const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 let pending = false
 watch(
@@ -2014,7 +2401,18 @@ onMounted(() => {
   rebuild()
   loadProps()
 })
+// Fill-window mode: the viewer (canvas + its overlays) covers the browser window
+// via CSS, not the browser Fullscreen API; the ResizeObserver above resizes the
+// renderer. Display only.
+const isFullscreen = ref(false)
+function toggleFullscreen() { isFullscreen.value = !isFullscreen.value }
+function onFullscreenKey(e) {
+  if (e.key === 'Escape' && isFullscreen.value && !touring.value) isFullscreen.value = false
+}
+window.addEventListener('keydown', onFullscreenKey)
+
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onFullscreenKey)
   unmounted = true
   cancelAnimationFrame(frame)
   resizeObserver?.disconnect()
@@ -2025,9 +2423,17 @@ onBeforeUnmount(() => {
   renderer?.domElement.removeEventListener('pointerleave', onPointerLeave)
   renderer?.domElement.removeEventListener('dblclick', onDoubleClick)
   renderer?.domElement.removeEventListener('webglcontextrestored', onContextRestored)
+  renderer?.domElement.removeEventListener('pointerdown', onWalkPointerDown)
+  renderer?.domElement.removeEventListener('pointermove', onWalkPointerMove)
+  renderer?.domElement.removeEventListener('pointerup', onWalkPointerUp)
+  renderer?.domElement.removeEventListener('pointercancel', onWalkPointerUp)
+  sceneryObj?.dispose()
+  shadowCatcher?.geometry.dispose()
+  shadowCatcher?.material.dispose()
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('blur', onBlur)
+  window.removeEventListener('resize', onWindowResize)
   disposeDims()
   disposePicks()
   disposeTabs()
@@ -2054,15 +2460,26 @@ defineExpose({ fit })
 </script>
 
 <template>
-  <div ref="root" class="viewer">
-    <CanvasToolbar @undo="undo" @redo="redo" @fit="fit()" />
+  <div ref="root" class="viewer" :class="{ 'fill-window': isFullscreen }">
+    <CanvasToolbar @undo="undo" @redo="redo" @fit="fit(true)" />
     <div class="tools dv-bar">
+      <button
+        class="dv-btn"
+        :class="{ on: isFullscreen }"
+        :data-tip="isFullscreen ? 'Exit full screen (Esc)' : 'Full screen'"
+        :aria-label="isFullscreen ? 'Exit full screen' : 'Full screen'"
+        :aria-pressed="isFullscreen"
+        @click="toggleFullscreen"
+      >
+        <span class="material-icons" aria-hidden="true">{{ isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span>
+      </button>
       <button
         class="dv-btn"
         :class="{ on: exploded }"
         :data-tip="exploded ? 'Collapse View' : 'Explode View'"
         :aria-label="exploded ? 'Collapse View' : 'Explode View'"
         :aria-pressed="exploded"
+        :disabled="touring"
         @click="toggleExplode"
       >
         <span class="material-icons" aria-hidden="true">{{ exploded ? 'close_fullscreen' : 'open_in_full' }}</span>
@@ -2090,10 +2507,42 @@ defineExpose({ fit })
       </button>
       <button
         class="dv-btn"
+        :class="{ on: showTime }"
+        data-tip="Time of day"
+        aria-label="Time of day"
+        :aria-expanded="showTime"
+        @click="toggleTimePanel"
+      >
+        <span class="material-icons" aria-hidden="true">{{ TIMES.find((t) => t.id === timeOfDay)?.icon ?? 'light_mode' }}</span>
+      </button>
+      <button
+        class="dv-btn"
+        :class="{ on: showScenery || scenery !== 'plain' }"
+        data-tip="Outside view"
+        aria-label="Outside view"
+        :aria-expanded="showScenery"
+        @click="toggleSceneryPanel"
+      >
+        <span class="material-icons" aria-hidden="true">landscape</span>
+      </button>
+      <button
+        class="dv-btn"
+        :class="{ on: touring }"
+        :disabled="!touring && !canTour"
+        :data-tip="touring ? 'Leave the walk-through' : canTour ? 'Walk inside the room' : 'The room needs a valid layout to walk inside'"
+        :aria-label="touring ? 'Leave the walk-through' : 'Walk inside the room'"
+        :aria-pressed="touring"
+        @click="toggleTour"
+      >
+        <span class="material-icons" aria-hidden="true">directions_walk</span>
+      </button>
+      <button
+        class="dv-btn"
         :class="{ on: showParts }"
         data-tip="Parts list"
         aria-label="Parts list"
         :aria-pressed="showParts"
+        :disabled="touring"
         @click="toggleParts"
       >
         <span class="material-icons" aria-hidden="true">list_alt</span>
@@ -2115,19 +2564,10 @@ defineExpose({ fit })
         data-tip="View in AR"
         aria-label="View in AR"
         :aria-expanded="showAr"
+        :disabled="touring"
         @click="toggleArPanel"
       >
         <span class="material-icons" aria-hidden="true">view_in_ar</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: showStats }"
-        data-tip="Render stats"
-        aria-label="Render stats"
-        :aria-pressed="showStats"
-        @click="toggleStats"
-      >
-        <span class="material-icons" aria-hidden="true">speed</span>
       </button>
     </div>
 
@@ -2139,16 +2579,6 @@ defineExpose({ fit })
       @close="showAr = false"
       @session="onArSession"
     />
-
-    <div v-if="showStats && !showLayers && !showParts && !showAr" class="layers-pop stats-pop" role="status" aria-label="Render stats">
-      <div class="layers-head"><span>Render stats</span></div>
-      <dl class="stats-rows dv-mono">
-        <div><dt>Frame rate</dt><dd>{{ stats.fps.toFixed(0) }} fps <small>{{ stats.ms.toFixed(1) }} ms</small></dd></div>
-        <div><dt>Draw calls</dt><dd>{{ fmtCount(stats.calls) }}</dd></div>
-        <div><dt>Triangles</dt><dd>{{ fmtCount(stats.triangles) }}</dd></div>
-      </dl>
-      <p class="look-note">Last frame, incl. shadow pass.</p>
-    </div>
 
     <div v-if="showLayers" class="layers-pop" role="group" aria-label="Layers">
       <div class="layers-head">
@@ -2195,6 +2625,89 @@ defineExpose({ fit })
       </ul>
     </div>
 
+    <div v-if="showTime" class="layers-pop time-pop" role="radiogroup" aria-label="Time of day">
+      <div class="layers-head"><span>Time of day</span></div>
+      <button
+        v-for="t in TIMES"
+        :key="t.id"
+        class="time-opt"
+        :class="{ on: timeOfDay === t.id }"
+        role="radio"
+        :aria-checked="timeOfDay === t.id"
+        @click="timeOfDay = t.id"
+      >
+        <span class="material-icons" aria-hidden="true">{{ t.icon }}</span>
+        {{ t.label }}
+      </button>
+    </div>
+
+    <div v-if="showScenery" class="layers-pop time-pop" role="radiogroup" aria-label="Outside view">
+      <div class="layers-head"><span>Outside view</span></div>
+      <button
+        v-for="sc in SCENES"
+        :key="sc.id"
+        class="time-opt"
+        :class="{ on: scenery === sc.id }"
+        role="radio"
+        :aria-checked="scenery === sc.id"
+        @click="scenery = sc.id"
+      >
+        <span class="material-icons" aria-hidden="true">{{ sc.icon }}</span>
+        {{ sc.label }}
+        <span v-if="sceneryLoading && scenery === sc.id" class="material-icons scenery-spin" aria-label="Loading">autorenew</span>
+      </button>
+      <p v-if="sceneryError" class="scenery-err" role="alert">{{ sceneryError }}</p>
+      <p class="scenery-credit">Photos: Poly Haven (CC0)</p>
+    </div>
+
+    <!-- ---- walk-through: hints, guided tour, exit; walk buttons for touch ---- -->
+    <Transition name="dock">
+      <div v-if="touring" class="tour-hud" role="toolbar" aria-label="Walk-through">
+        <span class="tour-hint">Drag to look · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows to walk · click the floor to go there</span>
+        <button type="button" class="tour-btn" :class="{ on: tourGuided }" :aria-pressed="tourGuided" @click="toggleGuidedTour">
+          <span class="material-icons" aria-hidden="true">{{ tourGuided ? 'pause' : 'play_arrow' }}</span>
+          {{ tourGuided ? 'Stop tour' : 'Guided tour' }}
+        </button>
+        <button type="button" class="tour-btn" :class="{ on: showScenery }" :aria-expanded="showScenery" @click="toggleSceneryPanel">
+          <span class="material-icons" aria-hidden="true">landscape</span>
+          Outside
+        </button>
+        <button type="button" class="tour-btn tour-exit" title="Back to the outside view (Esc)" @click="exitTour">
+          <span class="material-icons" aria-hidden="true">logout</span>
+          Exit
+          <kbd>Esc</kbd>
+        </button>
+      </div>
+    </Transition>
+    <Transition name="callout">
+      <div v-if="tourCallout" :key="tourCallout.wall" ref="calloutEl" class="tour-callout" role="status">
+        <div class="tc-card">
+          <span class="tc-title">{{ tourCallout.title }}<template v-if="tourCallout.name"> · {{ tourCallout.name }}</template></span>
+          <span class="tc-len"><span class="material-icons" aria-hidden="true">straighten</span>{{ tourCallout.length }}</span>
+        </div>
+        <span class="tc-stem" aria-hidden="true"></span>
+        <span class="tc-dot" aria-hidden="true"></span>
+      </div>
+    </Transition>
+    <div v-if="touring" class="tour-pad" role="group" aria-label="Walk buttons">
+      <button
+        v-for="b in WALK_PAD"
+        :key="b.action"
+        type="button"
+        class="tour-pad-btn"
+        :style="{ gridArea: b.action }"
+        :aria-label="b.label"
+        :title="b.label"
+        @pointerdown.prevent="holdWalk(b.action, true)"
+        @pointerup="holdWalk(b.action, false)"
+        @pointerleave="holdWalk(b.action, false)"
+        @pointercancel="holdWalk(b.action, false)"
+        @contextmenu.prevent
+      >
+        <span class="material-icons" aria-hidden="true">{{ b.icon }}</span>
+      </button>
+    </div>
+
     <PartsList
       v-if="showParts"
       class="parts-dock"
@@ -2238,8 +2751,8 @@ defineExpose({ fit })
         <span class="material-icons copy-ico" aria-hidden="true">content_copy</span>
         <span class="copy-what" :title="copyState.source.widthNote ?? ''">
           Copying <b>{{ copyState.source.label }}</b> —
-          <template v-if="copyOk">click <span class="material-icons copy-check" aria-hidden="true">check</span> on a panel to paste ({{ copyOk }} panel{{ copyOk === 1 ? '' : 's' }})</template>
-          <template v-else>no other panel can take it: every other panel already has this formatting, or would not fit it</template>
+          <template v-if="copyOk">click <span class="material-icons copy-check" aria-hidden="true">check</span> on a panel to paste</template>
+          <template v-else>no other panel can take it</template>
         </span>
         <span v-if="copyState.applied.length" class="copy-n">{{ copyState.applied.length }} applied</span>
         <button class="copy-done" type="button" title="Back to normal mode (Esc)" @click="copy.stop()">
@@ -2247,14 +2760,15 @@ defineExpose({ fit })
           <kbd>Esc</kbd>
         </button>
       </div>
-      <p v-if="copyState.source.widthNote" class="copy-msg">{{ copyState.source.widthNote }}</p>
       <p v-if="copyState.message" class="copy-msg" :class="copyState.message.kind" :role="copyState.message.kind === 'error' ? 'alert' : null">
         {{ copyState.message.text }}
       </p>
     </div>
+    <Transition name="dock">
     <WallElevation
-      v-if="elevation && showElevation && !isolated && !showParts"
+      v-if="elevation && showElevation && !isolated && !showParts && !touring"
       class="elev-dock"
+      :quick-target="cellPopEl"
       :layout="layout"
       :unit="unit"
       :selection="selection"
@@ -2263,15 +2777,25 @@ defineExpose({ fit })
       @select="applyDrill"
       @slide="setSlide"
     />
+    </Transition>
   </div>
 </template>
 
 <style scoped>
+.viewer.fill-window {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 1000;
+  background: var(--bg, #fff);
+}
 .viewer {
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
+  container: viewer / inline-size; /* the elevation dock sizes itself from the canvas width */
 }
 .viewer :deep(canvas) {
   display: block;
@@ -2289,11 +2813,19 @@ defineExpose({ fit })
   border: 1px solid var(--line-key);
   background: var(--veil-92);
   color: var(--ink-0);
-  font: 600 12px/1 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 600 12px/1 var(--font);
   padding: 4px 7px;
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
+}
+/* a wall dimension behind a wall / the house (updateDimOcclusion): hidden, and not clickable */
+.viewer :deep(.dim3d) {
+  transition: opacity 0.15s;
+}
+.viewer :deep(.dim3d.behind) {
+  opacity: 0;
+  pointer-events: none;
 }
 .viewer :deep(.dim3d:hover),
 .viewer :deep(.dim3d.active) {
@@ -2310,7 +2842,7 @@ defineExpose({ fit })
   border: 1px solid var(--danger-border-3);
   background: var(--danger-bg-3);
   color: var(--danger-ink-4);
-  font: 600 11px/1.2 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 600 11px/1.2 var(--font);
   padding: 3px 6px;
   border-radius: 4px;
   white-space: nowrap;
@@ -2458,7 +2990,7 @@ defineExpose({ fit })
   border-radius: 8px;
   background: var(--danger-bg-3);
   color: var(--danger-ink-4);
-  font: 12px/1.4 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 12px/1.4 var(--font);
 }
 .resize-msg .material-icons {
   font-size: 18px;
@@ -2477,7 +3009,9 @@ defineExpose({ fit })
   position: absolute;
   top: 12px;
   left: 12px;
-  z-index: 5;
+  /* above the popovers and docks it opens (z 5-7): its tooltips hang down over them and must not be
+     drawn underneath ("Parts list" used to hide behind the Layers popover's "Show all") */
+  z-index: 8;
 }
 .isolation {
   position: absolute;
@@ -2727,7 +3261,7 @@ kbd {
   color: #fff;
 }
 kbd {
-  font: 600 10px/1 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 600 10px/1 var(--font);
   padding: 2px 4px;
   border: 1px solid var(--line-key);
   border-bottom-width: 2px;
@@ -2743,12 +3277,301 @@ kbd {
   max-width: 740px; /* a wall is a few hundred px wide at most; keep the dock from stretching across the screen */
   z-index: 5;
 }
+/* desktop: drawing only, in the bottom-right corner, on the same bottom line as the 2D / 3D toggle
+   (App.vue: centred, bottom 12px). It stays right of the toggle: at most half the canvas less the
+   toggle's half width and a gap. The panel / cell controls are in the sidebar (WallElevation
+   teleports them there). */
+.elev-dock.narrow {
+  left: auto;
+  bottom: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  width: min(560px, calc(50% - 84px));
+  max-width: none;
+}
+/* a narrow canvas has no room beside the toggle: the dock goes back above it, wider */
+@container viewer (max-width: 860px) {
+  .elev-dock.narrow {
+    bottom: 68px;
+    width: min(560px, calc(100% - 24px));
+  }
+}
+/* the dock rises in from the corner and sinks back (transform + opacity only: cheap on phones) */
+.dock-enter-active,
+.dock-leave-active {
+  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dock-enter-from,
+.dock-leave-to {
+  opacity: 0;
+  transform: translateY(16px) scale(0.98);
+  transform-origin: bottom right;
+}
+/* walk-through: a dark bar at the bottom centre (centred with margins, not a transform, so the
+   dock transition's transform does not fight it) and a walk pad for touch at the bottom left */
+.tour-callout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+/* the dot sits on the wall's middle; stem and card rise above it */
+.tour-callout > * {
+  position: absolute;
+  left: 0;
+}
+.tc-dot {
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #e0a100;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.tc-stem {
+  top: -64px;
+  width: 2px;
+  height: 64px;
+  margin-left: -1px;
+  background: linear-gradient(to top, #e0a100, rgba(255, 255, 255, 0.9));
+  transform-origin: bottom;
+}
+.tc-card {
+  top: -64px;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border-bottom: 3px solid #e0a100;
+  background: var(--canvas-btn);
+  color: #fff;
+  font: 13px/1.2 var(--font);
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+.tc-title {
+  font-weight: 600;
+}
+.tc-len {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.tc-len .material-icons {
+  font-size: 16px;
+  color: #e0a100;
+}
+.callout-enter-active,
+.callout-leave-active {
+  transition: opacity 0.25s ease;
+}
+.callout-enter-active .tc-card {
+  transition: opacity 0.3s ease 0.15s, translate 0.3s ease 0.15s;
+}
+.callout-enter-active .tc-stem {
+  transition: scale 0.2s ease;
+}
+.callout-enter-from,
+.callout-leave-to {
+  opacity: 0;
+}
+.callout-enter-from .tc-card {
+  opacity: 0;
+  translate: 0 6px;
+}
+.callout-enter-from .tc-stem {
+  scale: 1 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .callout-enter-active,
+  .callout-leave-active,
+  .callout-enter-active .tc-card,
+  .callout-enter-active .tc-stem {
+    transition: none;
+  }
+}
+.tour-hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  margin: 0 auto;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 14px;
+  border-radius: 8px;
+  background: var(--canvas-btn);
+  color: #fff;
+  font: 13px/1.2 var(--font);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+}
+.tour-hint {
+  color: rgba(255, 255, 255, 0.75);
+  white-space: nowrap;
+  margin-right: 6px;
+}
+.tour-hint kbd {
+  margin: 0 1px;
+}
+.tour-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tour-btn .material-icons {
+  font-size: 18px;
+}
+.tour-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.tour-btn.on {
+  background: var(--brand);
+}
+.tour-btn:focus-visible,
+.tour-pad-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+.tour-pad {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 6;
+  display: grid;
+  grid-template-areas: 'turnL fwd turnR' 'left back right';
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(2, 44px);
+  gap: 4px;
+  touch-action: none;
+  user-select: none;
+}
+.tour-pad-btn {
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 8px;
+  background: var(--canvas-btn);
+  color: #fff;
+  cursor: pointer;
+  touch-action: none;
+}
+.tour-pad-btn:hover {
+  background: var(--canvas-btn-hover);
+}
+.tour-pad-btn:active {
+  background: var(--brand);
+}
+@media (max-width: 900px) {
+  .tour-hint {
+    display: none;
+  }
+  .tour-hud {
+    bottom: 124px; /* above the walk pad */
+    padding-left: 4px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  /* mouse and keyboard: the pad is a help, smaller and quieter */
+  .tour-pad {
+    grid-template-columns: repeat(3, 36px);
+    grid-template-rows: repeat(2, 36px);
+    opacity: 0.75;
+  }
+  .tour-pad:hover {
+    opacity: 1;
+  }
+}
+.scenery-spin {
+  margin-left: auto;
+  animation: scenery-spin 1s linear infinite;
+}
+@keyframes scenery-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.scenery-err,
+.scenery-credit {
+  margin: 6px 10px 0;
+  font: 11px/1.3 var(--font);
+  color: rgba(255, 255, 255, 0.55);
+}
+.scenery-err {
+  color: #ffb4a8;
+}
+/* time of day: a short list of lighting choices, the same dark card as Layers */
+.time-pop {
+  width: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.time-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font: 13px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.time-opt .material-icons {
+  font-size: 18px;
+  opacity: 0.8;
+}
+.time-opt:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.time-opt.on {
+  background: var(--brand);
+  color: #fff;
+}
+.time-opt:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+/* popovers opened from the toolbar fade and drop in */
+.layers-pop,
+.parts-dock {
+  animation: pop-in 0.18s ease-out;
+  transform-origin: top left;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
 .hint {
   position: absolute;
   left: 12px;
   bottom: 24px;
   max-width: calc(50% - 72px); /* stay clear of the 2D/3D toggle */
-  font: 12px/1.4 Roboto, 'Segoe UI', system-ui, sans-serif;
+  font: 12px/1.4 var(--font);
   color: var(--text-muted);
   pointer-events: none;
 }
@@ -2898,6 +3721,10 @@ kbd {
   .layers-pop {
     top: 52px;
     left: 8px;
+  }
+  .viewer > .elev-dock.narrow {
+    left: 8px;
+    width: auto;
   }
   .viewer > .parts-dock {
     top: 52px;

@@ -5,7 +5,6 @@ import ConstraintToggles from '../ConstraintToggles.vue'
 import WallPicker from './WallPicker.vue'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
 import { MIN_WALL_LENGTH_IN, wallLength } from '../../floorplan/geometry.js'
-import { formatMm } from '../../floorplan/units.js'
 import { wallLabel, wallNumbers } from '../../sunroom/wallNumbers.js'
 
 /**
@@ -24,8 +23,6 @@ const emit = defineEmits(['count'])
 const { plan } = useFloorPlan()
 const wall3d = inject('wall3d')
 const wall = computed(() => (wall3d.editor.open ? wall3d.editor.wall : -1))
-/** Exact value for computed sizes (no 1/16" rounding, which could understate a minimum). */
-const exact = (v) => (props.unit === 'mm' ? formatMm(v) : `${parseFloat(v.toFixed(4))}"`)
 
 const planWall = computed(() => (wall.value >= 0 ? plan.value.walls[wall.value] : null))
 const layoutWall = computed(() => props.layout.walls.find((w) => w.index === wall.value) ?? null)
@@ -42,15 +39,6 @@ const shortest = computed(() => {
   const w = layoutWall.value
   return w ? w.length - w.run + w.limits.min : MIN_WALL_LENGTH_IN
 })
-const widthHint = computed(() => {
-  if (planWall.value?.house) return 'No panels on the house wall. Changing it moves the walls that meet it.'
-  const w = layoutWall.value
-  if (!w) return ''
-  const parts = []
-  if (w.count != null && w.panelSize != null) parts.push(`${w.count} panel${w.count > 1 ? 's' : ''} × ${exact(w.panelSize)}`)
-  parts.push(`shortest buildable ${exact(shortest.value)}`)
-  return parts.join(' · ')
-})
 const widthError = computed(() => wall3d.editor.error || layoutWall.value?.error || '')
 
 // panel count: same stepping as the build summary (BuildSummary.vue step)
@@ -66,46 +54,46 @@ function step(delta) {
 
 <template>
   <section>
-    <div class="sec-head">
-      <span class="dv-title">{{ planWall ? wallName : 'Choose a wall' }}</span>
-    </div>
+    <div class="field-label">Wall</div>
     <WallPicker :layout="layout" house />
-    <template v-if="planWall">
-      <LengthField
-        label="Width"
-        :value="width"
-        :unit="unit"
-        :min="shortest"
-        :hint="widthHint"
-        :error="widthError"
-        @change="(v) => wall3d.setLength(v)"
-      />
-      <div class="wall-tools">
+    <p v-if="!planWall" class="empty">Pick a wall above, or click one in the 3D view.</p>
+  </section>
+
+  <section v-if="planWall">
+    <div class="sec-head">
+      <span class="dv-title">{{ wallName }}</span>
+    </div>
+    <LengthField
+      label="Width"
+      :value="width"
+      :unit="unit"
+      :min="shortest"
+      :error="widthError"
+      @change="(v) => wall3d.setLength(v)"
+    />
+    <div class="wall-tools">
+      <div>
+        <div class="field-label">Keep while editing</div>
         <ConstraintToggles
+          labels
           :orientation="planWall.orientation"
           :locked="planWall.locked"
           @orientation="(o) => wall3d.orientation(o)"
           @lock="wall3d.lock()"
         />
-        <button class="house-btn dv-act" :class="{ on: planWall.house }" :disabled="planWall.house" @click="wall3d.house()">
-          <span class="material-icons" aria-hidden="true">home</span>
-          {{ planWall.house ? 'House wall' : 'Set as house wall' }}
-        </button>
       </div>
-    </template>
-    <p v-else class="empty">Pick a wall above, or click a wall (or its dimension) in the 3D view.</p>
+      <button class="house-btn dv-act" :class="{ on: planWall.house }" :disabled="planWall.house" @click="wall3d.house()">
+        <span class="material-icons" aria-hidden="true">home</span>
+        {{ planWall.house ? 'This is the house wall' : 'Set as house wall' }}
+      </button>
+    </div>
   </section>
 
   <section v-if="layoutWall && !planWall?.house">
     <div class="sec-head">
-      <span class="dv-title">Panels</span>
+      <span class="dv-title">Panels on this wall</span>
     </div>
     <div class="count-row">
-      <button v-if="layoutWall.requested != null" class="dv-act sm" title="Use the automatic panel count" @click="emit('count', layoutWall.index, null)">
-        <span class="material-icons" aria-hidden="true">restart_alt</span>
-        Auto
-      </button>
-      <span v-else class="dv-badge" title="Panel count is chosen automatically">AUTO</span>
       <div class="dv-stepper" role="group" aria-label="Panels">
         <button :disabled="(layoutWall.count ?? 1) <= 1" title="Fewer panels" aria-label="Fewer panels" @click="step(-1)">
           <span class="material-icons" aria-hidden="true">remove</span>
@@ -115,10 +103,18 @@ function step(delta) {
           <span class="material-icons" aria-hidden="true">add</span>
         </button>
       </div>
+      <button v-if="layoutWall.requested != null" class="dv-act sm ghost" title="Let the panel count be chosen automatically" @click="emit('count', layoutWall.index, null)">
+        <span class="material-icons" aria-hidden="true">restart_alt</span>
+        Auto
+      </button>
+      <span v-else class="auto-note">Chosen automatically</span>
     </div>
-    <p v-if="layoutWall.panelSize != null" class="note">
-      Panel size (X) <span class="dv-mono">{{ exact(layoutWall.panelSize) }}</span> ·
-      {{ layoutWall.limits.label.toLowerCase() }} {{ exact(layoutWall.limits.min) }}–{{ exact(layoutWall.limits.max) }}
-    </p>
   </section>
 </template>
+
+<style scoped>
+.auto-note {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+}
+</style>

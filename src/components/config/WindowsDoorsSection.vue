@@ -74,74 +74,74 @@ function resetOptions() {
 
 <template>
   <section>
+    <div class="field-label">Wall</div>
+    <WallPicker :layout="layout" />
+  </section>
+  <section>
     <div class="sec-head">
       <span class="dv-title">Windows &amp; doors</span>
       <span class="head-btns">
         <HelpTip label="How to edit panels">
           <p>
-            In the wall elevation under the 3D view: double-click a panel to select it (Ctrl + click for several) and change
-            its type or width there; drag the joint between two panels to resize them. With one panel selected, "Copy
-            formatting" copies it to other panels.
+            Set each panel here. Or, in the wall drawing under the 3D view, double-click a panel to select it (Ctrl + click
+            for several): its controls appear in Cells, and "Copy formatting" there copies it to other panels. Drag the joint
+            between two panels in the drawing to resize them.
           </p>
         </HelpTip>
-      <button class="dv-act sm" :disabled="!planWall || planWall.house || !planWall.windows" title="All panels back to Fixed, no transom" @click="resetOptions">
-        <span class="material-icons" aria-hidden="true">restart_alt</span>
-        Reset
-      </button>
+        <button class="dv-act sm ghost" :disabled="!planWall || planWall.house || !planWall.windows" title="All panels back to Fixed, no transom" @click="resetOptions">
+          <span class="material-icons" aria-hidden="true">restart_alt</span>
+          Reset
+        </button>
       </span>
     </div>
-    <WallPicker :layout="layout" />
-    <p v-if="!planWall" class="empty">Pick a wall above, or click a wall in the 3D view.</p>
-    <p v-else-if="planWall.house" class="empty">The house wall has no panels. Pick another wall.</p>
+    <p v-if="!planWall" class="empty">Pick a wall above to choose its windows and doors.</p>
+    <p v-else-if="planWall.house" class="empty">The house wall has no windows.</p>
     <template v-else-if="panelRows.length">
-      <div class="plist">
-        <div class="prow knee-col head">
-          <span>#</span><span>Type</span><span>Transom</span><span title="Knee opening filled solid instead of glass (SK-1, assumed)">Solid knee</span><span class="pw">Opening</span>
-        </div>
-        <div v-for="r in panelRows" :key="r.k" class="prow knee-col">
-          <span class="pnum">{{ r.k + 1 }}</span>
-          <select class="dv-input" :value="r.type" :aria-label="`Panel ${r.k + 1} type`" @change="setOption(r.k, { type: $event.target.value })">
-            <option
-              v-for="t in spec.panelTypes"
-              :key="t.id"
-              :value="t.id"
-              :disabled="availability[r.k]?.[t.id] && !availability[r.k][t.id].ok"
-              :title="availability[r.k]?.[t.id]?.reason ?? ''"
-            >
-              {{ t.label }}
-            </option>
-          </select>
-          <label class="tr" :title="r.type === 'door' ? 'A door gets its header from the door rule (raked walls only)' : r.type === 'solid' ? 'Solid panels have no rails' : '3V: transom rail 10&quot; below the top'">
-            <input
-              type="checkbox"
-              :checked="r.transom"
-              :disabled="r.type === 'door' || r.type === 'solid'"
-              @change="setOption(r.k, { transom: $event.target.checked })"
-            />
-          </label>
-          <label class="tr" :title="r.type === 'door' || r.type === 'solid' ? 'No knee opening on a door or solid panel' : 'Fill the knee opening solid instead of glass (SK-1, assumed: no glass stops there)'">
-            <input
-              type="checkbox"
-              :checked="r.kneeSolid"
-              :disabled="!supportsTransom(r.type)"
-              :aria-label="`Panel ${r.k + 1} solid knee`"
-              @change="setOption(r.k, { kneeSolid: $event.target.checked })"
-            />
-          </label>
-          <span class="pw" :class="{ locked: r.locked }" :title="r.locked ? 'Width locked: other panels take up wall changes' : ''">
-            <span v-if="r.locked" class="material-icons lock" aria-label="Locked width">lock</span>{{ r.width != null ? exact(r.width) : '–' }}
-          </span>
-          <p v-for="(e, i) in r.errors" :key="i" class="error full">{{ e }}</p>
-        </div>
-      </div>
+      <ol class="pcards">
+        <li v-for="r in panelRows" :key="r.k" class="pcard" :class="{ bad: r.errors.length }">
+          <div class="pcard-top">
+            <span class="pnum">P{{ r.k + 1 }}</span>
+            <select class="dv-input" :value="r.type" :aria-label="`Panel ${r.k + 1} type`" @change="setOption(r.k, { type: $event.target.value })">
+              <option
+                v-for="t in spec.panelTypes"
+                :key="t.id"
+                :value="t.id"
+                :disabled="availability[r.k]?.[t.id] && !availability[r.k][t.id].ok"
+                :title="availability[r.k]?.[t.id]?.reason ?? ''"
+              >
+                {{ availability[r.k]?.[t.id] && !availability[r.k][t.id].ok ? `${t.label} (not available)` : t.label }}
+              </option>
+            </select>
+            <span class="pw" :class="{ locked: r.locked }" :title="r.locked ? 'Width locked: other panels take up wall changes' : 'Panel width'">
+              <span v-if="r.locked" class="material-icons lock" aria-label="Locked width">lock</span>{{ r.width != null ? exact(r.width) : '–' }}
+            </span>
+          </div>
+          <div class="pcard-opts">
+            <label class="chk" :class="{ off: r.type === 'door' || r.type === 'solid' }" :title="r.type === 'door' || r.type === 'solid' ? 'Not for this panel type' : 'Add a transom near the top'">
+              <input
+                type="checkbox"
+                :checked="r.transom"
+                :disabled="r.type === 'door' || r.type === 'solid'"
+                @change="setOption(r.k, { transom: $event.target.checked })"
+              />
+              Transom
+            </label>
+            <label class="chk" :class="{ off: !supportsTransom(r.type) }" :title="!supportsTransom(r.type) ? 'Not for this panel type' : 'Solid lower panel instead of glass'">
+              <input
+                type="checkbox"
+                :checked="r.kneeSolid"
+                :disabled="!supportsTransom(r.type)"
+                @change="setOption(r.k, { kneeSolid: $event.target.checked })"
+              />
+              Solid knee
+            </label>
+          </div>
+          <p v-for="(e, i) in r.errors" :key="i" class="error">{{ e }}</p>
+        </li>
+      </ol>
       <p v-if="optionError" class="error">{{ optionError }}</p>
       <p v-if="optionNoticeText" class="notice">{{ optionNoticeText }}</p>
-      <p class="note">
-        Panels numbered left → right, seen from outside. Width limits:
-        {{ layoutWall.limits.label.toLowerCase() }} {{ exact(layoutWall.limits.min) }}–{{ exact(layoutWall.limits.max) }}.
-        A door is a fixed {{ exact(spec.doorWidth) }} opening, one per wall. Glass, sashes and the door leaf are visual only.
-      </p>
     </template>
-    <p v-else class="empty">Fix this wall's width or panel count first; panel options need a valid layout.</p>
+    <p v-else class="empty">This wall can't be built yet: change its width or panel count.</p>
   </section>
 </template>
