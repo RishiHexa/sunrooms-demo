@@ -8,8 +8,8 @@ import { computeFloor, floorLevels, floorOptions, FLOOR_SPEC } from '../../sunro
 import { LAYERS } from '../../sunroom/layers.js'
 
 /**
- * Floor tab: the framed floor under the room (plan.floor; absent = no floor) — on / off, the
- * finished floor height above grade and the finish, then what it takes (summary, bill of
+ * Floor tab: the framed floor under the room (every room has one; plan.floor absent = defaults) —
+ * the finished floor height above grade and the finish, then what it takes (summary, bill of
  * materials, assumptions) from computeFloor (sunroom/floor.js, supplier Sunroom_Floor.FCStd).
  * Below: show / hide the floor track, floor and ground layers of the 3D view ('layers3d').
  */
@@ -33,10 +33,6 @@ function store(next) {
   }
   error.value = ''
   commit(res.plan)
-}
-function turn(on) {
-  if (on === opts.value.on) return
-  store(on ? { aboveGrade: null, finish: null } : null)
 }
 function setAbove(v) {
   const assembly = floorLevels({ finish: opts.value.finish }).assembly
@@ -90,26 +86,10 @@ function toggle(key) {
 </script>
 
 <template>
-  <section>
-    <div class="sec-head"><span class="dv-title">Floor</span></div>
-    <div class="opt-row" role="radiogroup" aria-label="Floor">
-      <button class="opt" :class="{ on: !opts.on }" role="radio" :aria-checked="!opts.on" @click="turn(false)">
-        <span class="opt-art"><span class="material-icons" aria-hidden="true">texture</span></span>
-        <span class="opt-name">No floor</span>
-        <small>Walls on your slab or deck</small>
-      </button>
-      <button class="opt" :class="{ on: opts.on }" role="radio" :aria-checked="opts.on" @click="turn(true)">
-        <span class="opt-art"><span class="material-icons" aria-hidden="true">grid_on</span></span>
-        <span class="opt-name">Framed floor</span>
-        <small>2x10 joists on helical piles</small>
-      </button>
-    </div>
-    <p v-if="error" class="error">{{ error }}</p>
-  </section>
-
   <template v-if="opts.on">
     <section>
-      <div class="sec-head"><span class="dv-title">Height and finish</span></div>
+      <div class="sec-head"><span class="dv-title">Framed floor</span></div>
+      <p class="note">2x10 joists on helical piles, under every room.</p>
       <LengthField
         label="Finished floor above grade"
         :value="opts.aboveGrade"
@@ -129,6 +109,7 @@ function toggle(key) {
           <small>5/8" T&amp;G plywood</small>
         </button>
       </div>
+      <p v-if="error" class="error">{{ error }}</p>
     </section>
 
     <section v-if="floor && !floor.ok">

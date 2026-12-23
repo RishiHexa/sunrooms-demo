@@ -55,7 +55,7 @@ describe('layerOf', () => {
       seen.add(l)
     })
     // the floor layer is the viewer's ground plane, not part of the built model
-    expect([...seen].sort()).toEqual(['roof', 'track', 'walls'])
+    expect([...seen].sort()).toEqual(['deck', 'roof', 'track', 'walls']) // every room has the framed floor
     disposeGroup(group)
   })
 })

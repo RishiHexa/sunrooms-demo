@@ -537,6 +537,69 @@ export function chamferCorner(plan, i, setback) {
   return finish(next, '45° corner failed.')
 }
 
+/**
+ * Whether wall i can be removed by deleteWall: a sunroom wall (not the house wall) of a plan with
+ * more than 3 walls. Whether the neighbours can meet is only known by trying (deleteWall).
+ */
+export function canDeleteWall(plan, i) {
+  const n = plan.vertices.length
+  if (!(Number.isInteger(i) && i >= 0 && i < n)) return false
+  return n > 3 && !plan.walls[i].house
+}
+
+/**
+ * Remove wall i; the walls on either side extend along their own lines until they meet (client
+ * ticket 2026-12-21: "delete a wall, the other walls fill in the space"). So:
+ *   - a wall in line with its neighbour (180° joint): the neighbour takes its length;
+ *   - a 45° corner wall: the square corner comes back (undoes chamferCorner);
+ * Both of wall i's corners are replaced by the one meeting point. The neighbours keep their
+ * orientation, lock flag and stored panel data (as chamferCorner, which also changes their
+ * lengths); the removed wall's panel data goes with it. Refused when the house wall is picked,
+ * when 3 walls would be left, when the neighbours are parallel (they never meet), or when they
+ * would have to turn back to meet. Geometry only: the layout decides whether the walls can be built.
+ */
+export function deleteWall(plan, i) {
+  const n = plan.vertices.length
+  if (!(Number.isInteger(i) && i >= 0 && i < n)) return { ok: false, error: 'Unknown wall.' }
+  if (plan.walls[i].house) return { ok: false, error: 'The house wall cannot be deleted.' }
+  if (n <= 3) return { ok: false, error: 'A floor needs at least 3 walls.' }
+  const p0 = plan.vertices[mod(i - 1, n)] // start of the wall before
+  const a = plan.vertices[i] // wall i: a -> b
+  const b = plan.vertices[mod(i + 1, n)]
+  const p3 = plan.vertices[mod(i + 2, n)] // end of the wall after
+  const d1 = { x: a.x - p0.x, y: a.y - p0.y } // direction of the wall before
+  const d2 = { x: p3.x - b.x, y: p3.y - b.y } // direction of the wall after
+  const cross = d1.x * d2.y - d1.y * d2.x
+  const scale = Math.hypot(d1.x, d1.y) * Math.hypot(d2.x, d2.y)
+  if (!(scale > 0) || Math.abs(cross) <= 1e-9 * scale) {
+    return { ok: false, error: 'The walls on either side are parallel, so they cannot meet. Drag a corner instead.' }
+  }
+  // meeting point X = a + t * d1 = b + u * d2
+  const t = ((b.x - a.x) * d2.y - (b.y - a.y) * d2.x) / cross
+  const u = ((b.x - a.x) * d1.y - (b.y - a.y) * d1.x) / cross
+  // each neighbour must keep its direction: the wall before ends past p0, the wall after starts before p3
+  if (!(1 + t > EPS) || !(1 - u > EPS)) {
+    return { ok: false, error: 'The walls on either side would have to turn back to meet. Drag a corner instead.' }
+  }
+  const x = { x: a.x + t * d1.x, y: a.y + t * d1.y }
+  // an axis-aligned neighbour keeps its exact coordinate (no float drift off its line)
+  if (d1.y === 0) x.y = a.y
+  if (d1.x === 0) x.x = a.x
+  if (d2.y === 0) x.y = b.y
+  if (d2.x === 0) x.x = b.x
+  const next = clonePlan(plan)
+  if (i + 1 < n) {
+    next.vertices.splice(i, 2, x)
+  } else {
+    // wall n-1 runs from the last vertex to vertex 0
+    next.vertices.splice(i, 1)
+    next.vertices[0] = x
+  }
+  next.walls.splice(i, 1)
+  if (next.vertices.length !== n - 1 || next.walls.length !== n - 1) return { ok: false, error: 'Delete failed.' }
+  return finish(next, 'Delete failed.')
+}
+
 /** Corners within this many degrees of a snap angle are snapped onto it exactly while dragging. */
 export const RIGHT_ANGLE_SNAP_DEG = 1.5
 
@@ -823,6 +886,49 @@ export function setPanelCount(plan, i, count) {
   if (plan.walls[i].house) return { ok: false, error: 'The house wall has no panels.' }
   const next = clonePlan(plan)
   next.walls[i].panels = count
+  return { ok: true, plan: next }
+}
+
+/**
+ * Panel count change from the panel stepper (client ticket 2026-12-21). Like setPanelCount, but
+ * when the count GROWS the new panels (added at the right end, indices currentCount .. count-1)
+ * copy the style of an existing panel instead of starting at the defaults: the nearest panel to
+ * their left that is not a door (so with one panel, that panel). Copied: the stored option
+ * { type, transom, kneeSolid } and the stored kneeTop / transomClear overrides, as stored (null
+ * stays null). Not copied: the width lock (new panels share the run, as before). Entries left
+ * stored beyond the old count (from an earlier, larger count) are replaced by the copy, since the
+ * user is adding a new panel there. When every panel is a door (or the count shrinks or goes to
+ * automatic) this is exactly setPanelCount. Validity is checked by the layout.
+ * @param currentCount the wall's panel count as laid out now (used when the count is automatic)
+ */
+export function growPanelCount(plan, i, count, currentCount) {
+  const res = setPanelCount(plan, i, count)
+  if (!res.ok || count === null) return res
+  const w = plan.walls[i]
+  const from = w.panels ?? currentCount
+  if (!(Number.isInteger(from) && from >= 1 && count > from)) return res
+  let src = -1
+  for (let k = from - 1; k >= 0; k--) {
+    if (w.windows?.[k]?.type !== 'door') {
+      src = k
+      break
+    }
+  }
+  if (src < 0) return res
+  const next = res.plan
+  const nw = next.walls[i]
+  const opt = nw.windows?.[src] ?? null
+  const size = nw.sizes?.[src] ?? null
+  const sizeCopy = size && (size.kneeTop != null || size.transomClear != null) ? { width: null, kneeTop: size.kneeTop ?? null, transomClear: size.transomClear ?? null } : null
+  const fill = (list, make) => {
+    const out = list ? [...list] : []
+    while (out.length < count) out.push(null)
+    for (let k = from; k < count; k++) out[k] = make()
+    while (out.length && out[out.length - 1] === null) out.pop()
+    return out.length ? out : null
+  }
+  nw.windows = fill(nw.windows, () => (opt ? { type: opt.type, transom: !!opt.transom, ...(opt.kneeSolid ? { kneeSolid: true } : {}) } : null))
+  nw.sizes = fill(nw.sizes, () => (sizeCopy ? { ...sizeCopy } : null))
   return { ok: true, plan: next }
 }
 

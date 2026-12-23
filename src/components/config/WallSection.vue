@@ -4,7 +4,7 @@ import LengthField from '../LengthField.vue'
 import ConstraintToggles from '../ConstraintToggles.vue'
 import WallPicker from './WallPicker.vue'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
-import { MIN_WALL_LENGTH_IN, wallLength } from '../../floorplan/geometry.js'
+import { MIN_WALL_LENGTH_IN, canDeleteWall, wallLength } from '../../floorplan/geometry.js'
 import { wallLabel, wallNumbers } from '../../sunroom/wallNumbers.js'
 
 /**
@@ -39,6 +39,7 @@ const shortest = computed(() => {
   const w = layoutWall.value
   return w ? w.length - w.run + w.limits.min : MIN_WALL_LENGTH_IN
 })
+const canDelete = computed(() => wall.value >= 0 && canDeleteWall(plan.value, wall.value))
 const widthError = computed(() => wall3d.editor.error || layoutWall.value?.error || '')
 
 // panel count: same stepping as the build summary (BuildSummary.vue step)
@@ -62,6 +63,16 @@ function step(delta) {
   <section v-if="planWall">
     <div class="sec-head">
       <span class="dv-title">{{ wallName }}</span>
+      <button
+        v-if="!planWall.house"
+        class="dv-act sm ghost del-btn"
+        :disabled="!canDelete"
+        :title="canDelete ? 'Delete this wall: the walls on either side extend to fill the space' : 'A floor needs at least 3 walls'"
+        aria-label="Delete this wall"
+        @click="wall3d.remove()"
+      >
+        <span class="material-icons" aria-hidden="true">delete</span>
+      </button>
     </div>
     <LengthField
       label="Width"
@@ -113,6 +124,12 @@ function step(delta) {
 </template>
 
 <style scoped>
+.del-btn {
+  margin-left: auto;
+}
+.del-btn:not(:disabled):hover {
+  color: var(--danger-ink);
+}
 .auto-note {
   font-size: var(--fs-label);
   color: var(--text-muted);

@@ -524,16 +524,14 @@ export function buildSunroom(layout, sections) {
   else notes.push('Roof is not built until every wall and corner is valid.')
 
   // house wall context (visual only)
-  // framed floor (floor.js / floor3d.js): only when the plan has one; the walls stay at y = 0
+  // framed floor (floor.js / floor3d.js): every room has one; the walls stay at y = 0
   // (finished floor) and the house wall runs down to grade
   let grade = 0
-  if (plan.floor) {
-    const floor = computeFloor(plan)
-    if (floor.ok) {
-      group.add(buildFloor3d(floor))
-      grade = floor.levels.grade
-    } else notes.push(`Floor not shown: ${floor.error}`)
-  }
+  const floor = computeFloor(plan)
+  if (floor.ok) {
+    group.add(buildFloor3d(floor))
+    grade = floor.levels.grade
+  } else notes.push(`Floor not shown: ${floor.error}`)
   group.add(buildHouseContext(layout, mats, grade))
 
   return { group, notes, materials: mats }

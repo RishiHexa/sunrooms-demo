@@ -110,9 +110,9 @@ export function buildCutListWorkbook(cutList, { layout, generatedAt = new Date()
   return buildXlsx(floor ? [cut, summary, floor, notes] : [cut, summary, notes])
 }
 
-/** 'Floor' sheet: the framed floor's bill of materials (floor.js), or null when there is no floor. */
+/** 'Floor' sheet: the framed floor's bill of materials (floor.js; every room has the floor). */
 export function floorSheet(plan) {
-  if (!plan?.floor) return null
+  if (!plan) return null
   const f = computeFloor(plan)
   if (!f.ok) {
     return { name: 'Floor', columns: [{ header: 'Floor', width: 100, format: 'wrap' }], rows: [[`Floor not listed: ${f.error}`]], autoFilter: false }

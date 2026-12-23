@@ -1,5 +1,6 @@
 /**
- * Copy formatting: the copied payload (a whole panel: option + stored size overrides + width),
+ * Copy formatting: the copied payload (a panel's style: option + stored knee / transom overrides;
+ * never the width, client ticket 2026-12-21),
  * which panels it can be pasted onto, and that a paste is exactly choosePanelOption then
  * choosePanelSize, all or nothing.
  * Room 216" x 144" (house = back wall 0): Right (1) 2 × 67.743", Front (2) 3 × 67.324",
@@ -62,30 +63,30 @@ function byHand(p, i, k, s) {
 
 describe('copySourceOf: a selection copies its whole panel', () => {
   const p = withTypes(room(), [[FRONT, 0, 'slider', true]]) // 3V slider, width locked at 67.324
-  const x = p.walls[FRONT].sizes[0].width // stored lock
-  const payload = { wall: FRONT, panel: 0, option: { type: 'slider', transom: true }, sizes: { width: x, kneeTop: null, transomClear: null }, door: false, width: x, widthLocked: true }
+  const payload = { wall: FRONT, panel: 0, option: { type: 'slider', transom: true }, sizes: { kneeTop: null, transomClear: null }, door: false }
 
-  it('one panel (panel level): option, stored sizes, stored width; role = its main cell', () => {
+  it('one panel (panel level): option and stored knee / transom sizes, NOT the width; role = its main cell', () => {
     const s = src(p, makeSelection(FRONT, [0]))
-    expect(s).toMatchObject({ ...payload, role: 'main', typeLabel: 'Slider', widthNote: null })
-    expect(s.label).toBe('Slider · transom · 67 5/16"')
-    expect(s.width).toBe(p.walls[FRONT].sizes[0].width) // the stored value itself
+    expect(s).toMatchObject({ ...payload, role: 'main', typeLabel: 'Slider' })
+    expect(s.sizes).toEqual({ kneeTop: null, transomClear: null }) // the locked width is not copied
+    expect(s.label).toBe('Slider · transom')
+    expect(s.widthNote).toMatch(/keeps its own width/)
   })
   it('any single cell of the panel copies the same panel (knee, main, transom)', () => {
     for (const role of ['knee', 'main', 'transom']) {
       expect(src(p, makeSelection(FRONT, [], [{ panel: 0, role }]))).toMatchObject({ ...payload, role })
     }
   })
-  it('an unlocked panel copies the shared layout width (what "Lock at this width" stores)', () => {
+  it('an unlocked panel: no width either', () => {
     const s = src(p, makeSelection(FRONT, [1]))
-    expect(s).toMatchObject({ option: { type: 'fixed', transom: false }, sizes: { width: W(p, FRONT).panelSize, kneeTop: null }, widthLocked: false })
-    expect('transomClear' in s.sizes).toBe(false) // no transom: not part of the payload
+    expect(s).toMatchObject({ option: { type: 'fixed', transom: false } })
+    expect(s.sizes).toEqual({ kneeTop: null }) // no transom: not part of the payload
   })
   it('stored knee / transom overrides are copied as stored', () => {
     const q = ok(choosePanelSize(p, FRONT, 0, { kneeTop: 20, transomClear: 12 }, S))
     const s = src(q, makeSelection(FRONT, [0]))
-    expect(s.sizes).toEqual({ width: x, kneeTop: 20, transomClear: 12 })
-    expect(s.label).toBe('Slider · transom · 67 5/16" · knee 20" · transom 12" below top')
+    expect(s.sizes).toEqual({ kneeTop: 20, transomClear: 12 })
+    expect(s.label).toBe('Slider · transom · knee 20" · transom 12" below top')
   })
   it('several cells, several panels, a wall, nothing: not copyable', () => {
     expect(src(p, makeSelection(FRONT, [], [{ panel: 0, role: 'main' }, { panel: 1, role: 'main' }]))).toBe(null)
@@ -107,40 +108,38 @@ describe('copySourceOf: a selection copies its whole panel', () => {
     expect(src(p, { ...sel, others: [{ wall: RIGHT, panels: [0], cells: [] }] })).toBe(null)
     expect(src(p, { ...sel, others: [] })).toMatchObject(payload)
   })
-  it('a door copies no width (door width comes from the door product), no knee, no transom', () => {
+  it('a door copies no width, no knee, no transom', () => {
     const d = ok(choosePanelSize(withTypes(room(), [[FRONT, 1, 'door']]), FRONT, 1, { width: 30, kneeTop: 20 }, S)) // unused leftovers
     const s = src(d, makeSelection(FRONT, [], [{ panel: 1, role: 'door' }]))
-    expect(s).toMatchObject({ option: { type: 'door', transom: false }, sizes: {}, door: true, width: null, widthLocked: false, role: 'door' })
-    expect(s.label).toBe('Door · door width fixed')
-    expect(s.widthNote).toMatch(/door product/)
+    expect(s).toMatchObject({ option: { type: 'door', transom: false }, sizes: {}, door: true, role: 'door' })
+    expect(s.label).toBe('Door')
   })
-  it('a solid panel copies its width but no knee height (it has no knee rail)', () => {
+  it('a solid panel copies no width and no knee height (it has no knee rail)', () => {
     const q = withTypes(room(), [[FRONT, 1, 'solid']])
     const s = src(q, makeSelection(FRONT, [1]))
-    expect(s.sizes).toEqual({ width: q.walls[FRONT].sizes[1].width })
+    expect(s.sizes).toEqual({})
   })
 })
 
 describe('pasteTargets: every panel where the real paste works and changes something', () => {
-  it('a normal room: same-type panels ARE targets (width / partitions differ)', () => {
+  it('a normal room: same-type panels ARE targets when their rows differ', () => {
     const p = withTypes(room(), [[FRONT, 0, 'fixed', true]]) // fixed + transom, locked
     const s = src(p, makeSelection(FRONT, [0]))
     const ts = targets(p, s)
     expect(ts.map(key).sort()).toEqual([`${FRONT}:1`, `${FRONT}:2`, `${LEFT}:0`, `${LEFT}:1`, `${RIGHT}:0`, `${RIGHT}:1`].sort())
     const f1 = ts.find((t) => key(t) === `${FRONT}:1`)
     expect(f1).toMatchObject({ role: 'main', count: 3 })
-    expect(f1.changes).toEqual(['add transom', 'lock width at 67 5/16"'])
-    expect(f1.title).toBe('Panel 2: add transom, lock width at 67 5/16"')
+    expect(f1.changes).toEqual(['add transom'])
+    expect(f1.title).toBe('Panel 2: add transom')
     const r0 = ts.find((t) => key(t) === `${RIGHT}:0`)
-    expect(r0.changes).toEqual(['add transom', 'width 67 3/4" → 67 5/16"'])
+    expect(r0.changes).toEqual(['add transom']) // its own width is kept
   })
-  it('identical panels are not targets', () => {
-    // every front panel chosen as fixed: all locked at the same width, same option
+  it('panels already in that style are not targets, whatever their width', () => {
+    // every front panel chosen as fixed (locked); the side panels are fixed too, at other widths
     const p = withTypes(room(), [[FRONT, 0, 'fixed'], [FRONT, 1, 'fixed'], [FRONT, 2, 'fixed']])
     const s = src(p, makeSelection(FRONT, [1]))
     const ts = targets(p, s)
-    expect(ts.some((t) => t.wall === FRONT)).toBe(false)
-    expect(ts.map(key).sort()).toEqual([`${LEFT}:0`, `${LEFT}:1`, `${RIGHT}:0`, `${RIGHT}:1`].sort())
+    expect(ts).toEqual([])
     expect(pasteFormat(p, { wall: FRONT, panel: 0 }, s, S)).toMatchObject({ ok: false, error: expect.stringMatching(/already has this formatting/) })
   })
   it('no house wall, never the source; nothing copied = no targets', () => {
@@ -182,11 +181,11 @@ describe('pasteFormat: choosePanelOption then choosePanelSize, all or nothing', 
       expect(r.notice).toBe(h.notice)
     }
   })
-  it('the target gets the option and the copied width as a lock', () => {
+  it('the target gets the option; its width stays its own (not locked at the source width)', () => {
     const r = pasteFormat(p, ts.find((t) => t.wall === RIGHT && t.panel === 1), s, S)
     expect(r.plan.walls[RIGHT].windows[1]).toEqual({ type: 'slider', transom: true })
-    expect(r.plan.walls[RIGHT].sizes[1]).toEqual({ width: s.width, kneeTop: null, transomClear: null })
-    expect(W(r.plan, RIGHT).panels[1].width).toBeCloseTo(s.width, 9)
+    expect(r.plan.walls[RIGHT].sizes?.[1] ?? null).toBe(null)
+    expect(W(r.plan, RIGHT).panels[1].locked).toBe(false)
   })
   it('does not mutate the input plan', () => {
     const before = JSON.stringify(p)
@@ -199,26 +198,25 @@ describe('pasteFormat: choosePanelOption then choosePanelSize, all or nothing', 
     expect(s.sizes.transomClear).toBe(null)
     const r = pasteFormat(q, { wall: RIGHT, panel: 0 }, s, S)
     expect(r.ok).toBe(true)
-    expect(r.plan.walls[RIGHT].sizes[0]).toEqual({ width: s.width, kneeTop: null, transomClear: null })
-    expect(r.changes).toEqual(['width 67 3/4" → 67 5/16"', 'knee rail to standard height', 'transom to standard height'])
+    expect(r.plan.walls[RIGHT].sizes[0]).toEqual({ width: q.walls[RIGHT].sizes[0].width, kneeTop: null, transomClear: null }) // its own lock kept
+    expect(r.changes).toEqual(['knee rail to standard height', 'transom to standard height'])
   })
   it('all or nothing: the option step works, the size step is refused -> nothing changes', () => {
-    // source: fixed + transom locked at 30" on a 4-panel front; on the 2-panel right wall a 30"
-    // panel leaves the other one over the fixed maximum
-    let q = ok(setPanelCount(room(), FRONT, 4))
-    q = ok(choosePanelOption(q, FRONT, 0, { type: 'fixed', transom: true }, S))
-    q = ok(choosePanelSize(q, FRONT, 0, { width: 30 }, S))
-    const s30 = src(q, makeSelection(FRONT, [0]))
-    expect(s30.sizes).toEqual({ width: 30, kneeTop: null, transomClear: null })
-    const step1 = choosePanelOption(q, RIGHT, 0, s30.option, S)
+    // source: a slider with its knee rail at 84" on the tall (house) end of the right wall; the
+    // front wall is too low for a knee rail that high
+    let q = ok(choosePanelOption(room(), RIGHT, 1, { type: 'slider', transom: false }, S))
+    q = ok(choosePanelSize(q, RIGHT, 1, { kneeTop: 84 }, S))
+    const s84 = src(q, makeSelection(RIGHT, [1]))
+    expect(s84.sizes).toEqual({ kneeTop: 84 })
+    const step1 = choosePanelOption(q, FRONT, 0, s84.option, S)
     expect(step1.ok).toBe(true) // the option alone would be stored
-    expect(choosePanelSize(step1.plan, RIGHT, 0, s30.sizes, S).ok).toBe(false)
+    expect(choosePanelSize(step1.plan, FRONT, 0, s84.sizes, S).ok).toBe(false)
     const before = JSON.stringify(q)
-    const r = pasteFormat(q, { wall: RIGHT, panel: 0 }, s30, S)
+    const r = pasteFormat(q, { wall: FRONT, panel: 0 }, s84, S)
     expect(r.ok).toBe(false)
-    expect(r.error).toMatch(/72/)
+    expect(r.error).toMatch(/knee rail does not fit/)
     expect(JSON.stringify(q)).toBe(before)
-    expect(targets(q, s30).some((t) => t.wall === RIGHT)).toBe(false)
+    expect(targets(q, s84).some((t) => t.wall === FRONT)).toBe(false)
   })
   it('an automatic count change comes back with its notice (as the manual choice), panel kept', () => {
     const c = room() // all fixed, automatic counts
@@ -232,7 +230,6 @@ describe('pasteFormat: choosePanelOption then choosePanelSize, all or nothing', 
     expect(r.notice).toBe(h.notice)
     expect(r.notice).toMatch(/Panel count changed from 3 to/)
     expect(r.plan.walls[FRONT].windows[0]).toEqual({ type: 'casement', transom: false })
-    expect(r.plan.walls[FRONT].sizes[0].width).toBe(s2.width)
   })
   it('door source: option only, no width; a target with a stored width keeps it (unused, as the manual door choice)', () => {
     const d = withTypes(room(), [[FRONT, 1, 'door'], [RIGHT, 0, 'fixed']])
@@ -246,7 +243,7 @@ describe('pasteFormat: choosePanelOption then choosePanelSize, all or nothing', 
     expect(W(r.plan, RIGHT).panels[0].width).toBeCloseTo(S.doorWidth, 9)
     expect(r.changes).toEqual(['Fixed → Door'])
   })
-  it('door target: a window source turns it into that window, locked at the copied width', () => {
+  it('door target: a window source turns it into that window', () => {
     const d = withTypes(room(), [[RIGHT, 0, 'door'], [FRONT, 0, 'slider']])
     const ws = src(d, makeSelection(FRONT, [0]))
     const r = pasteFormat(d, { wall: RIGHT, panel: 0 }, ws, S)
@@ -254,27 +251,26 @@ describe('pasteFormat: choosePanelOption then choosePanelSize, all or nothing', 
     expect(r.ok).toBe(true)
     expect(r.plan).toEqual(h.plan)
     expect(r.plan.walls[RIGHT].windows[0]).toEqual({ type: 'slider', transom: false })
-    expect(r.plan.walls[RIGHT].sizes[0].width).toBe(ws.width)
   })
   it('solid source (no knee rail): the target keeps its own stored knee height (unused), as the manual choice', () => {
     const sol = withTypes(room(), [[FRONT, 1, 'solid']]) // front: 5 panels, the solid locked
     const q = ok(choosePanelSize(sol, FRONT, 0, { kneeTop: 20 }, S))
     const ss = src(q, makeSelection(FRONT, [1]))
-    expect(ss.sizes).toEqual({ width: q.walls[FRONT].sizes[1].width })
+    expect(ss.sizes).toEqual({})
     const r = pasteFormat(q, { wall: FRONT, panel: 0 }, ss, S)
     expect(r.ok).toBe(true)
     expect(r.plan).toEqual(byHand(q, FRONT, 0, ss).plan)
-    expect(r.plan.walls[FRONT].sizes[0]).toEqual({ width: ss.width, kneeTop: 20, transomClear: null })
+    expect(r.plan.walls[FRONT].sizes[0]).toEqual({ width: null, kneeTop: 20, transomClear: null })
     expect(W(r.plan, FRONT).panels[0].kneeTop).toBe(null) // not used by a solid panel
   })
-  it('a type change into a stored count that does not fit, then a size refusal: nothing stored', () => {
+  it('a type change the stored count cannot take: refused, nothing stored', () => {
     const sol = withTypes(room(), [[FRONT, 1, 'solid']])
     const ss = src(sol, makeSelection(FRONT, [1]))
-    const q = ok(setPanelCount(sol, RIGHT, 2)) // stored count: the solid option is kept, the 39.8" lock leaves 95.7" for the other panel
+    const q = ok(setPanelCount(sol, RIGHT, 2)) // stored count 2: 67.743" panels, over the solid maximum
     const before = JSON.stringify(q)
     const r = pasteFormat(q, { wall: RIGHT, panel: 0 }, ss, S)
     expect(r.ok).toBe(false)
-    expect(r.error).toMatch(/fixed section must be 8"–72"/)
+    expect(r.error).toMatch(/solid \+ fixed width must be 8"–48"/)
     expect(JSON.stringify(q)).toBe(before)
   })
   it('the source itself, the house wall and a missing panel are refused', () => {

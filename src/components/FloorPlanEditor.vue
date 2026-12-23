@@ -1,11 +1,13 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
 import {
   bounds,
   canChamferCorner,
+  canDeleteWall,
   chamferCorner,
+  deleteWall,
   interiorAngle,
   moveVertex,
   outwardNormal,
@@ -23,15 +25,18 @@ import ConstraintToggles from './ConstraintToggles.vue'
 import CanvasToolbar from './CanvasToolbar.vue'
 import { useViewPrefs } from '../useViewPrefs.js'
 import { useSunroom } from '../sunroom/useSunroom.js'
-import { wallLabel, wallNumbers } from '../sunroom/wallNumbers.js'
+import { wallNumbers } from '../sunroom/wallNumbers.js'
 
 const { plan, unit, commit, preview, commitFrom, undo, redo } = useFloorPlan()
 const { showDimensions } = useViewPrefs()
 const { layout } = useSunroom()
-// "Wall 2 (Front)": same numbering as the build summary (display only; see wallNumbers.js)
+// the wall selected in the sidebar / 3D view (App.vue's shared wall editor); null when used alone
+const wall3d = inject('wall3d', null)
+// "Wall 2": same numbering as the build summary (display only; see wallNumbers.js). The plan shows
+// the number only; the "(Front 2)" name stays on the sidebar and the exports (client 2026-12-21).
 const wallNames = computed(() => {
   const nums = wallNumbers(layout.value.walls)
-  return new Map(layout.value.walls.map((w) => [w.index, wallLabel(nums.get(w.index), w.name)]))
+  return new Map(layout.value.walls.map((w) => [w.index, `Wall ${nums.get(w.index)}`]))
 })
 
 // ---------------------------------------------------------------------------
@@ -100,6 +105,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
   stopAnim()
   endPointer()
+  clearTimeout(hoverTimer)
 })
 
 // ---------------------------------------------------------------------------
@@ -138,14 +144,19 @@ const walls = computed(() => {
     let nameAngle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI
     if (nameAngle > 90) nameAngle -= 180
     else if (nameAngle <= -90) nameAngle += 180
-    const nameOffset = 34
+    const screenLength = Math.hypot(b.x - a.x, b.y - a.y)
+    // the name fits along the wall clear of the corner arcs; on a short wall (a 45° corner wall,
+    // a short in-line wall) it moves further into the room, past the arcs and angle labels, so
+    // every wall keeps its name (client 2026-12-21: names were missing on the 45° walls)
+    const nameFitsAlong = screenLength > nameW + 2 * ARC_RADIUS_PX + 16
+    const nameOffset = nameFitsAlong ? 34 : 66
     return {
       index: i,
       wall,
       a,
       b,
       mid,
-      screenLength: Math.hypot(b.x - a.x, b.y - a.y),
+      screenLength,
       lengthIn,
       dimA: off(a, DIM_OFFSET_PX),
       dimB: off(b, DIM_OFFSET_PX),
@@ -159,13 +170,51 @@ const walls = computed(() => {
       name,
       nameAt: off(mid, -nameOffset),
       nameAngle,
-      // only when the wall is long enough to hold the name along it (clear of the corner arcs)
-      nameFits: Math.hypot(b.x - a.x, b.y - a.y) > nameW + 2 * ARC_RADIUS_PX + 16,
+      // hidden only when the wall is too small on screen to point at (zoomed far out)
+      nameFits: screenLength > 12,
+      // delete button: outside the room, between the wall and its dimension line
+      trashAt: off(mid, 32),
+      deletable: canDeleteWall(p, i),
     }
   })
 })
 
 const houseWalls = computed(() => walls.value.filter((w) => w.wall.house))
+
+// The wall selected in the sidebar (or the 3D view): highlighted in the plan, and brought into view
+// when it is off screen (client 2026-12-21). View only.
+const selectedWall = computed(() => (wall3d?.editor.open ? walls.value[wall3d.editor.wall] ?? null : null))
+const SCROLL_MARGIN_PX = 40
+watch(
+  () => (wall3d?.editor.open ? wall3d.editor.wall : -1),
+  (i) => {
+    const w = i >= 0 ? walls.value[i] : null
+    if (!w || !size.w || !size.h) return
+    const inView = (q) => q.x >= SCROLL_MARGIN_PX && q.x <= size.w - SCROLL_MARGIN_PX && q.y >= SCROLL_MARGIN_PX && q.y <= size.h - SCROLL_MARGIN_PX
+    if (inView(w.a) && inView(w.b)) return
+    stopAnim()
+    const to = { scale: view.scale, tx: view.tx + size.w / 2 - w.mid.x, ty: view.ty + size.h / 2 - w.mid.y }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) Object.assign(view, to)
+    else {
+      fitAnim = { from: { scale: view.scale, tx: view.tx, ty: view.ty }, to, start: 0 }
+      kickAnim()
+    }
+  },
+)
+
+// Delete-wall button: shown while the pointer is on a wall (or its buttons), and on the selected
+// wall (touch screens have no hover). A short delay on leave lets the pointer reach the button.
+const hoverWall = ref(-1)
+let hoverTimer = 0
+function wallEnter(i) {
+  clearTimeout(hoverTimer)
+  hoverWall.value = i
+}
+function wallLeave() {
+  clearTimeout(hoverTimer)
+  hoverTimer = setTimeout(() => (hoverWall.value = -1), 300)
+}
+const showTrash = (w) => w.deletable && !w.wall.house && (hoverWall.value === w.index || selectedWall.value?.index === w.index)
 
 const angles = computed(() => {
   const p = plan.value
@@ -495,6 +544,18 @@ function onSplit(i) {
   apply(splitWall(plan.value, i))
 }
 
+/** Delete wall i: the walls on either side extend to meet (geometry.js deleteWall). */
+function onDeleteWall(i) {
+  closeEditor()
+  closeChamfer()
+  const sel = wall3d?.editor.open ? wall3d.editor.wall : -1
+  if (!apply(deleteWall(plan.value, i))) return
+  hoverWall.value = -1
+  // keep the sidebar's selection on the same wall (indices after i move down by one)
+  if (sel === i) wall3d.close()
+  else if (sel > i) wall3d.open(sel - 1)
+}
+
 // ---------------------------------------------------------------------------
 // 45° corner: replace a square corner by a corner wall (geometry.js chamferCorner)
 // ---------------------------------------------------------------------------
@@ -635,6 +696,27 @@ function onFit() {
 
       <!-- walls -->
       <polygon class="walls" :points="polygonPoints" />
+      <!-- the wall selected in the sidebar / 3D view -->
+      <line
+        v-if="selectedWall"
+        class="wall-sel"
+        :x1="selectedWall.a.x"
+        :y1="selectedWall.a.y"
+        :x2="selectedWall.b.x"
+        :y2="selectedWall.b.y"
+      />
+      <!-- invisible hover band along each wall (shows its delete button) -->
+      <line
+        v-for="w in walls"
+        :key="'hb' + w.index"
+        class="wall-hover"
+        :x1="w.a.x"
+        :y1="w.a.y"
+        :x2="w.b.x"
+        :y2="w.b.y"
+        @pointerenter="wallEnter(w.index)"
+        @pointerleave="wallLeave"
+      />
       <line
         v-for="w in houseWalls"
         :key="'h' + w.index"
@@ -681,9 +763,24 @@ function onFit() {
           title="Add corner"
           :style="{ left: w.mid.x + 'px', top: w.mid.y + 'px' }"
           @pointerdown.stop
+          @pointerenter="wallEnter(w.index)"
+          @pointerleave="wallLeave"
           @click="onSplit(w.index)"
         >
           <span class="material-icons" aria-hidden="true">add</span>
+        </button>
+        <button
+          v-if="showTrash(w)"
+          class="trash-btn"
+          :title="`Delete ${w.name || 'this wall'}: the walls on either side extend to fill the space`"
+          :aria-label="`Delete ${w.name || 'this wall'}`"
+          :style="{ left: w.trashAt.x + 'px', top: w.trashAt.y + 'px' }"
+          @pointerdown.stop
+          @pointerenter="wallEnter(w.index)"
+          @pointerleave="wallLeave"
+          @click="onDeleteWall(w.index)"
+        >
+          <span class="material-icons" aria-hidden="true">delete</span>
         </button>
 
         <button
@@ -820,6 +917,17 @@ function onFit() {
   stroke-width: 4;
   stroke-linejoin: miter;
 }
+.wall-sel {
+  stroke: var(--sel-line);
+  stroke-width: 8;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.wall-hover {
+  stroke: transparent;
+  stroke-width: 26;
+  pointer-events: stroke;
+}
 .house-line {
   stroke: var(--line-3);
   stroke-width: 9;
@@ -908,6 +1016,29 @@ function onFit() {
 }
 .split-btn:hover {
   background: var(--brand);
+  color: #fff;
+}
+
+.trash-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: var(--surface);
+  color: var(--danger-ink);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+.trash-btn .material-icons {
+  font-size: 18px;
+}
+.trash-btn:hover {
+  background: var(--danger-ink);
   color: #fff;
 }
 

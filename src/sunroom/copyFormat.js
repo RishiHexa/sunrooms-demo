@@ -1,19 +1,16 @@
 /**
- * Copy formatting ("format painter"): copy the whole configuration of one panel and paste it onto
- * other panels, on any wall. Pure logic; the mode itself is UI state only (sunroom/useCopyFormat.js)
- * and nothing about it is stored on the plan.
+ * Copy formatting ("format painter"): copy the STYLE of one panel and paste it onto other panels,
+ * on any wall. Pure logic; the mode itself is UI state only (sunroom/useCopyFormat.js) and nothing
+ * about it is stored on the plan.
  *
  * WHAT IS COPIED (copySourceOf). Selecting one panel, or any single cell of one panel (knee / main /
- * transom / header / door / solid), copies that PANEL:
- *   option       { type, transom } exactly as panelOption(plan.walls[i], k, spec) gives it (the type
- *                and the 3V transom partition, i.e. the panel's rows).
- *   sizes.width  only for non-door panels: the STORED width when the panel is locked
- *                (plan.walls[i].sizes[k].width); otherwise the wall's shared panel size
- *                (computeLayout(...).walls[..].panelSize, the exact unrounded sizing value an
- *                unlocked panel is laid out at, the same value "Lock at this width" and
- *                panelOptions.js lockChosen store). The target is locked at that width.
- *                DOORS: no width is copied (lockChosen's rule: a door is the fixed supplier door
- *                width, spec.doorWidth; a stored width on a door is not used by the layout).
+ * transom / header / door / solid), copies that PANEL's style:
+ *   option       { type, transom, kneeSolid } exactly as panelOption(plan.walls[i], k, spec) gives
+ *                it (the type and the 3V transom partition, i.e. the panel's rows).
+ *   WIDTH: never copied (client ticket 2026-12-21: "copy the Style and not the exact dimensions";
+ *                until then the width was copied and locked, which refused every panel the width
+ *                did not fit). The target keeps its own stored width / lock, as the manual type
+ *                choice through choosePanelOption does.
  *   sizes.kneeTop       the STORED override (null = supplier height), only when the source panel
  *                       has a knee rail (laid-out panel kneeTop != null; doors and solid panels
  *                       have none).
@@ -40,7 +37,8 @@
  *      layout error to the wall.
  *   3. Whole-paste check (stricter than the manual path, for a bulk tool the user does not
  *      inspect panel by panel): the result may not add a layout error anywhere, and the pasted
- *      panel must be laid out with the copied rails. Otherwise refused.
+ *      panel must be laid out with the copied rails. Otherwise refused. (Its width lock is the
+ *      target's own, so it is not checked.)
  * Any refusal returns { ok: false, error } and nothing is stored; the input plan is never mutated.
  *
  * TARGETS (pasteTargets): every panel of every laid-out, non-house wall, except the source, where
@@ -57,7 +55,7 @@ import { formatInches } from '../floorplan/units.js'
 const wallOf = (layout, i) => layout.walls.find((w) => w.index === i) ?? null
 const sameOption = (a, b) => a.type === b.type && !!a.transom === !!b.transom && !!a.kneeSolid === !!b.kneeSolid
 const typeLabelOf = (spec, id) => spec.panelTypes.find((t) => t.id === id)?.label ?? null
-const SIZE_FIELDS = ['width', 'kneeTop', 'transomClear']
+const SIZE_FIELDS = ['kneeTop', 'transomClear'] // never 'width': the style is copied, not the dimensions
 /**
  * Two stored size values are the same: both null, or numbers within 1e-9" (the tolerance the
  * elevation uses to show a common value). Only decides whether a paste would change anything:
@@ -79,8 +77,8 @@ function mainRowOf(lw, k, spec) {
  * Copyable: exactly one panel, or exactly one cell (any role the panel has), on a laid-out,
  * non-house wall. A selection spanning several walls (a non-empty `others`) is not copyable.
  * @param selection { wall, panels, cells, others? } (sunroom/drill.js)
- * @returns {{ wall, panel, role, option: { type, transom }, sizes: { width?, kneeTop?, transomClear? },
- *   door: boolean, width: number|null, widthLocked: boolean, typeLabel, label, widthNote: string|null } | null}
+ * @returns {{ wall, panel, role, option: { type, transom, kneeSolid }, sizes: { kneeTop?, transomClear? },
+ *   door: boolean, typeLabel, label, widthNote: string } | null}
  *   role = the selected cell's role (the panel's main role for a panel selection): where the UI
  *   marks the copied cell.
  */
@@ -118,26 +116,12 @@ export function copySourceOf(selection, plan, layout, spec) {
   const stored = panelSizeOverride(plan.walls[i], k)
   const door = option.type === 'door'
   const sizes = {}
-  let width = null
-  let widthLocked = false
-  if (!door) {
-    if (stored.width != null) {
-      width = stored.width
-      widthLocked = true
-    } else if (lw.panelSize != null) {
-      width = lw.panelSize
-    } else {
-      return null // no layout width to copy (contradictory layout): refuse rather than invent one
-    }
-    sizes.width = width
-  }
   if (p.kneeTop != null) sizes.kneeTop = stored.kneeTop
   if (p.transomClear != null) sizes.transomClear = stored.transomClear
 
   const parts = [typeLabel]
   if (option.transom) parts.push('transom')
   if (option.kneeSolid) parts.push('solid knee')
-  parts.push(door ? 'door width fixed' : formatInches(width))
   if (sizes.kneeTop != null) parts.push(`knee ${formatInches(sizes.kneeTop)}`)
   if (sizes.transomClear != null) parts.push(`transom ${formatInches(sizes.transomClear)} below top`)
   return {
@@ -147,11 +131,9 @@ export function copySourceOf(selection, plan, layout, spec) {
     option,
     sizes,
     door,
-    width,
-    widthLocked,
     typeLabel,
     label: parts.join(' · '),
-    widthNote: door ? `A door's width comes from the door product (fixed ${formatInches(spec.doorWidth)}), so no width is copied.` : null,
+    widthNote: 'Only the style is copied: each panel keeps its own width.',
   }
 }
 
@@ -164,11 +146,6 @@ function describeChanges(planWall, lp, source, spec) {
   if (supportsTransom(source.option.type) && !!cur.transom !== !!source.option.transom) out.push(source.option.transom ? 'add transom' : 'remove transom')
   if (supportsTransom(source.option.type) && !!cur.kneeSolid !== !!source.option.kneeSolid) out.push(source.option.kneeSolid ? 'solid knee' : 'glass knee')
   const s = source.sizes
-  if ('width' in s && !sameSize(st.width, s.width)) {
-    const from = formatInches(lp.width)
-    const to = formatInches(s.width)
-    out.push(from === to ? `lock width at ${to}` : `width ${from} → ${to}`)
-  }
   if ('kneeTop' in s && !sameSize(st.kneeTop, s.kneeTop)) out.push(s.kneeTop == null ? 'knee rail to standard height' : `knee rail at ${formatInches(s.kneeTop)}`)
   if ('transomClear' in s && !sameSize(st.transomClear, s.transomClear))
     out.push(s.transomClear == null ? 'transom to standard height' : `transom ${formatInches(s.transomClear)} below top`)
@@ -234,7 +211,7 @@ function pasteOn(plan, lay0, target, source, spec) {
   if (added.length) return { ok: false, error: added[0] }
   const p1 = wallOf(lay1, i)?.panels?.[k]
   if (!p1) return { ok: false, error: `Panel ${k + 1} of the ${lw.name} wall has no layout after the paste.` }
-  if (p1.door !== source.door || (p1.kneeTop != null) !== fields.includes('kneeTop') || (p1.transomClear != null) !== fields.includes('transomClear') || p1.locked !== fields.includes('width')) {
+  if (p1.door !== source.door || (p1.kneeTop != null) !== fields.includes('kneeTop') || (p1.transomClear != null) !== fields.includes('transomClear')) {
     return { ok: false, error: `Panel ${k + 1} of the ${lw.name} wall does not come out with the copied rows and sizes; nothing was pasted.` }
   }
   return { ok: true, plan: cur, notice, changes }

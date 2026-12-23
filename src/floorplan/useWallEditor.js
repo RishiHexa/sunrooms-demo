@@ -1,6 +1,6 @@
 import { reactive, watch } from 'vue'
 import { useFloorPlan } from './useFloorPlan.js'
-import { setHouseWall, setWallLength, toggleLock, toggleOrientation, wallLength } from './geometry.js'
+import { deleteWall, setHouseWall, setWallLength, toggleLock, toggleOrientation, wallLength } from './geometry.js'
 import { editValue, parseLength } from './units.js'
 
 /**
@@ -57,6 +57,10 @@ export function useWallEditor() {
   const house = () => {
     if (!plan.value.walls[editor.wall]?.house) apply(setHouseWall(plan.value, editor.wall))
   }
+  /** Delete the open wall (geometry.js deleteWall: its neighbours extend to meet); closes on success. */
+  const remove = () => {
+    if (editor.open && apply(deleteWall(plan.value, editor.wall))) close()
+  }
 
   // Keep the popup consistent when the plan changes underneath it (undo, other view, toggles).
   watch(plan, (p) => {
@@ -66,5 +70,5 @@ export function useWallEditor() {
     if (editor.open) editor.text = editValue(wallLength(plan.value, editor.wall), unit.value)
   })
 
-  return { editor, open, close, submit, setLength, orientation, lock, house }
+  return { editor, open, close, submit, setLength, orientation, lock, house, remove }
 }

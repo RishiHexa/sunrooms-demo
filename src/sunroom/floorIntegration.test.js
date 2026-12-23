@@ -94,24 +94,24 @@ describe('3D', () => {
     disposeGroup(group)
   })
 
-  it('no floor: no floor group, house wall on the ground as before', () => {
+  it('no stored floor options: the framed floor is still built, with the defaults', () => {
     const layout = computeLayout(rect(216, 144), S)
     const { group } = buildSunroom(layout, SECTIONS_4SEASON)
-    expect(group.children.some((c) => c.name === 'floor')).toBe(false)
+    expect(group.children.some((c) => c.name === 'floor')).toBe(true)
     const house = group.children.find((c) => c.name === 'house-wall')
-    expect(new THREE.Box3().setFromObject(house).min.y).toBeCloseTo(0, 6)
+    expect(new THREE.Box3().setFromObject(house).min.y).toBeLessThan(-1)
     disposeGroup(group)
   })
 })
 
 describe('exports', () => {
-  it('parts workbook gets a Floor sheet only with a floor', () => {
+  it('parts workbook always gets a Floor sheet', () => {
     const p = withFloor(rect(216, 144))
     const layout = computeLayout(p, S)
     const sheet = floorSheet(p)
     expect(sheet.name).toBe('Floor')
     expect(sheet.rows.some((r) => r[1] === 'Joist' && r[3] === 13)).toBe(true)
-    expect(floorSheet(rect(216, 144))).toBe(null)
+    expect(floorSheet(rect(216, 144)).name).toBe('Floor') // defaults when nothing is stored
     const cl = computeCutList(layout, SECTIONS_4SEASON)
     const bytes = buildCutListWorkbook(cl, { layout })
     const raw = new TextDecoder('latin1').decode(bytes)
@@ -126,7 +126,7 @@ describe('exports', () => {
     expect(titles).toContain('Floor framing plan')
     expect(titles).toContain('Floor section & materials')
     const plain = buildReport({ layout: computeLayout(rect(216, 144), S), unit: 'in', generatedAt: new Date(2026, 11, 18) })
-    expect(plain.sheets.some((s) => s.title.startsWith('Floor framing'))).toBe(false)
+    expect(plain.sheets.some((s) => s.title.startsWith('Floor framing'))).toBe(true) // every room has the floor
     // mm drawings too
     expect(buildReport({ layout, unit: 'mm', generatedAt: new Date(2026, 11, 18) }).pages).toBe(r.pages)
   })

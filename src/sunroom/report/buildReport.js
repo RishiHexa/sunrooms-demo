@@ -88,7 +88,8 @@ export function composeReport({ layout, roof: roofIn = null, unit = 'in', images
   } else if (roof) {
     add('Roof', (p) => roofErrorSheet(p, roof))
   }
-  if (layout.planRef?.floor) {
+  if (layout.planRef) {
+    // every room has the framed floor
     const floor = computeFloor(layout.planRef)
     if (floor.ok) {
       ctx.floor = floor

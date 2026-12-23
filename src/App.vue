@@ -7,7 +7,7 @@ import ConfigTabs from './components/ConfigTabs.vue'
 import CopyCursorChip from './components/CopyCursorChip.vue'
 import { useFloorPlan } from './floorplan/useFloorPlan.js'
 import { useSunroom } from './sunroom/useSunroom.js'
-import { setPanelCount } from './floorplan/geometry.js'
+import { growPanelCount } from './floorplan/geometry.js'
 import { useIsPhone } from './useMedia.js'
 import { useTheme } from './useTheme.js'
 import { downloadConfig, readConfigFile } from './floorplan/saveLoadFile.js'
@@ -236,8 +236,10 @@ function runExport(fn) {
   fn()
 }
 
+// panel stepper: added panels copy an existing panel's style (geometry.js growPanelCount)
 function onCount(wallIndex, count) {
-  const res = setPanelCount(plan.value, wallIndex, count)
+  const current = layout.value.walls.find((w) => w.index === wallIndex)?.count ?? null
+  const res = growPanelCount(plan.value, wallIndex, count, current)
   if (res.ok) commit(res.plan)
 }
 </script>

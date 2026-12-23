@@ -1,6 +1,5 @@
 <script setup>
 import { computed, inject, ref, shallowRef, watch } from 'vue'
-import WallPicker from './WallPicker.vue'
 import HelpTip from './HelpTip.vue'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
 import { clearPanelOptions } from '../../floorplan/geometry.js'
@@ -74,10 +73,6 @@ function resetOptions() {
 
 <template>
   <section>
-    <div class="field-label">Wall</div>
-    <WallPicker :layout="layout" />
-  </section>
-  <section>
     <div class="sec-head">
       <span class="dv-title">Windows &amp; doors</span>
       <span class="head-btns">
@@ -94,7 +89,7 @@ function resetOptions() {
         </button>
       </span>
     </div>
-    <p v-if="!planWall" class="empty">Pick a wall above to choose its windows and doors.</p>
+    <p v-if="!planWall" class="empty">Pick a wall in the Wall section, or click one in the 3D view, to choose its windows and doors.</p>
     <p v-else-if="planWall.house" class="empty">The house wall has no windows.</p>
     <template v-else-if="panelRows.length">
       <ol class="pcards">

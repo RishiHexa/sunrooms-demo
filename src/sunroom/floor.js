@@ -99,11 +99,14 @@ export const HANGERS = Object.freeze({
 const EPS = 1e-6
 const r16 = (x) => Math.round(x * 16) / 16
 
-/** Stored options with their defaults (plan.floor absent = no floor). */
+/**
+ * Stored options with their defaults. Every room has the framed floor (2026-12-18: no "no floor"
+ * choice); plan.floor absent = the defaults. `on` is kept for callers and is always true.
+ */
 export function floorOptions(plan) {
   const f = plan?.floor
   return {
-    on: !!f,
+    on: true,
     aboveGrade: f?.aboveGrade ?? FLOOR_SPEC.aboveGrade,
     finish: f?.finish ?? 'oak',
   }

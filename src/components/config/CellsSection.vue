@@ -1,6 +1,5 @@
 <script setup>
 import { computed, inject } from 'vue'
-import WallPicker from './WallPicker.vue'
 import HelpTip from './HelpTip.vue'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
 import { ROW_LABELS, panelRows } from '../../sunroom/rows.js'
@@ -88,10 +87,6 @@ function pickRow(line, e) {
 
 <template>
   <section>
-    <div class="field-label">Wall</div>
-    <WallPicker :layout="layout" />
-  </section>
-  <section>
     <div class="sec-head">
       <span class="dv-title">Cells</span>
       <HelpTip label="How cells work">
@@ -102,7 +97,7 @@ function pickRow(line, e) {
         </ol>
       </HelpTip>
     </div>
-    <p v-if="!planWall" class="empty">Pick a wall above to see its cells.</p>
+    <p v-if="!planWall" class="empty">Pick a wall in the Wall section, or click one in the 3D view, to see its cells.</p>
     <p v-else-if="planWall.house" class="empty">The house wall has no windows.</p>
     <p v-else-if="!grid" class="empty">This wall can't be built yet: change its width or panel count.</p>
     <template v-else>

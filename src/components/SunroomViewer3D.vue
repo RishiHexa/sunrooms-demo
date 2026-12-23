@@ -1489,7 +1489,8 @@ function syncCopyMarks() {
       add(s, copyButton('start', 'content_copy', "Copy this panel's formatting", tip), () => copy.start(s))
     }
   } else if (src) {
-    add(src, copyButton('src', 'content_copy', `Copied: ${src.label}`))
+    // the copied panel's badge sits where the copy button was: clicking it again stops copying
+    add(src, copyButton('src', 'content_copy', `Copied: ${src.label}. Click to stop copying`, `Copied: ${src.label}\nClick to stop copying (Esc)`), () => copy.stop())
     for (const t of copy.targets.value) {
       const tip = `${wallName(t.wall)} wall, ${t.title}`
       add(t, copyButton('apply', 'check', `Paste here: ${tip}`, tip), () => copy.paste(t))
@@ -3820,7 +3821,10 @@ kbd {
 }
 .viewer :deep(.copy3d.src) {
   background: var(--acc-fill);
-  cursor: default;
+  cursor: pointer;
+}
+.viewer :deep(.copy3d.src:hover) {
+  background: #000;
 }
 .viewer :deep(.copy3d.done) {
   background: #2e7d32;
