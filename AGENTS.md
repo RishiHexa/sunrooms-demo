@@ -53,7 +53,11 @@ It only runs left to right. Nothing in 3D, and no rendered geometry, feeds back 
   (`setWallLength`). `walls[i].orientation` is retired and always null; `locked` is set by the user only.
 - **Panel edits** go through `panelOptions.js` (`choosePanelOption`, `choosePanelSize`, ...), which
   refuses anything that would leave a wall unbuildable. Do not write `walls[i].windows` directly.
-- `App.vue` provides `wall3d`, `select3d` and `layers3d`, shared by the 3D view, elevation and sidebar.
+- `App.vue` provides `wall3d`, `select3d` and `layers3d`, shared by the plan, 3D view, wall drawing and canvas
+  controls, plus `canvasShell` and `canvasOverlay` (see `overlay.js`).
+- **There is no form.** The small wall drawing in the corner of the 3D view is there on purpose: keep it. Everything is edited on the plan, the 3D view or the wall drawing. Rarely used
+  settings are in the "More" panel (`TopicPanel.vue`). A new feature needs an entry in
+  `canvas/features.js`, which feeds "Find anything"; `features.test.js` checks the list.
 
 ## Where things are
 
@@ -71,9 +75,10 @@ It only runs left to right. Nothing in 3D, and no rendered geometry, feeds back 
 | 3D presentation only | `look.js`, `renderBatch.js`, `explode.js`, `layers.js`, `assemble.js`, `furnish.js`, `scenery.js`, `timeOfDay.js`, `tour.js`, `walkTour.js` in `src/sunroom/` |
 | PDF drawing set | `src/sunroom/report/` (starts at `buildReport.js`) |
 | PDF and xlsx writers, no dependencies | `src/export/` |
-| Sidebar tabs | `src/useConfigTab.js`, `src/components/config/` |
-| Canvas shell ("New layout", replaces the sidebar step by step; off by default) | `src/useCanvasUi.js`, `src/components/canvas/` |
-| Largest components | `SunroomViewer3D.vue` (~4,000 lines), `WallElevation.vue` (~2,000), `FloorPlanEditor.vue` (~1,000): search by their `// ----` section headings |
+| Editing on the canvas: bottom bar, one `*Layer.vue` per topic, drag handles, wall drawing view, search | `src/components/canvas/` (read the contract at the top of `overlay.js` first), topics in `src/useCanvasUi.js` |
+| Panel edits shared by the panel bar and the wall drawing | `src/sunroom/usePanelEdits.js` |
+| Parts list and its tabs | `PartsList.vue`, `PartsRoof.vue`, `PartsFloor.vue` in `src/components/` |
+| Largest components | `SunroomViewer3D.vue` (~3,900 lines), `WallElevation.vue` (~1,100), `FloorPlanEditor.vue` (~1,000): search by their `// ----` section headings |
 
 Most modules open with a comment giving their rules and sources. Read it before editing.
 

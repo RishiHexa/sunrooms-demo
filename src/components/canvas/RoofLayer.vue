@@ -1,13 +1,14 @@
 <script setup>
 /**
  * Roof topic: the roof bar (style, partial panel, peak joint) and, in 3D, drag handles for the
- * overhangs and heights. Same operations as RoofStyleSection, HeightsSection and RoofPanelsSection.
+ * overhangs and heights.
  */
 import { computed, ref, shallowRef, watch } from 'vue'
 import ContextBar from './ContextBar.vue'
 import DragHandle from './DragHandle.vue'
 import { roofHandles, roofPoint } from './roofHandles.js'
 import { useShell } from './overlay.js'
+import { useIsPhone } from '../../useMedia.js'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
 import { setRoofStyle, setRoomHeights, setStudioHeights } from '../../floorplan/geometry.js'
 import { SECTIONS_4SEASON } from '../../sunroom/spec4season.js'
@@ -81,7 +82,17 @@ const HANDLES = {
   wallHeight: { name: 'Wall height', apply: wallHeight, tagDx: 84, tagDy: 0 },
   pitch: { name: 'Roof pitch', label: 'Pitch (rise per foot)', apply: pitch, tagDx: 0, tagDy: -48 },
 }
-const handles = computed(() => roofHandles(props.layout, roof.value).map((h) => ({ ...HANDLES[h.key], ...h })))
+/** Phones: short labels above or below the handles, so none runs off the narrow screen. */
+const PHONE = {
+  left: { label: 'Overhang', tagDx: -8, tagDy: 42 },
+  right: { label: 'Overhang' },
+  eave: { label: 'Overhang', tagDx: 0, tagDy: 42 },
+  front: { label: 'Overhang' },
+  backHeight: { label: 'At the house', tagDx: 0, tagDy: -42 },
+  wallHeight: { tagDx: 0, tagDy: 42 },
+}
+const isPhone = useIsPhone()
+const handles = computed(() => roofHandles(props.layout, roof.value).map((h) => ({ ...HANDLES[h.key], ...(isPhone.value ? PHONE[h.key] : null), ...h })))
 
 const middle = computed(() => {
   const h = house.value

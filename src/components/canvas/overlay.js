@@ -8,10 +8,11 @@ import { inject, onBeforeUnmount, watch } from 'vue'
  * panelOptions.js, ...), which return { ok, plan } or { ok: false, error }. Nothing is measured
  * from rendered geometry. World coordinates: { x: plan x, y: up, z: plan y }, inches.
  *
- * useShell()    { topic, more(id), show(view), say(kind, text), view }
+ * useShell()    { topic, more(id), parts(tab), show(view), say(kind, text), view }
  *     topic     ref: 'walls' | 'openings' | 'roof' | 'floor' | 'colors' | 'summary' | null
  *     view      ref: '2d' | '3d' | 'wall' (the flat wall drawing)
  *     more(id)  opens the panel with the rarely used settings of a topic (TopicPanel.vue)
+ *     parts(tab) opens the parts list on 'frame' | 'roof' | 'floor' (PartsList.vue)
  *     say       'ok' | 'error' toast
  * useOverlay()  computed: the overlay of the view on screen, or null while it cannot take overlays
  *               (isolated part, exploded, walk-through, copy mode, the wall drawing):
@@ -22,6 +23,7 @@ import { inject, onBeforeUnmount, watch } from 'vue'
  *     ray(event)            pointer -> { o, d } world ray
  *     cellAt(event)         pointer -> { wall, panel, role } or null
  *     preview(sel | null)   tint a drill.js selection without selecting it
+ *     slider(wall, panel)   { open, toggle } of a sliding window, or null (display only)
  *     lookAt(part, wall?)   turn the camera: 'wall' | 'roof' | 'floor' | 'all'
  * Building blocks: Anchored.vue (put anything at a world point), ContextBar.vue (the bar of the
  * selected part), DragHandle.vue (drag along a world axis, or type the value). Styles: canvas.css.

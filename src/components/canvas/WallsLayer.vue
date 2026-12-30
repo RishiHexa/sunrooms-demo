@@ -76,7 +76,7 @@ function run(res) {
   commit(res.plan)
   return ''
 }
-// same stepping as the Wall tab (config/WallSection.vue)
+// one panel more or fewer than now (from the smallest valid count when there is none)
 function step(delta) {
   const w = layoutWall.value
   if (!w) return

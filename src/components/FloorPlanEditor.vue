@@ -21,8 +21,6 @@ import {
 import { editValue, formatAngle, formatInches, formatMm, parseLength, toFractionParts } from '../floorplan/units.js'
 import DimensionEditor from './DimensionEditor.vue'
 import LockToggle from './LockToggle.vue'
-import CanvasToolbar from './CanvasToolbar.vue'
-import { useCanvasUi } from '../useCanvasUi.js'
 import { useViewPrefs } from '../useViewPrefs.js'
 import { useSunroom } from '../sunroom/useSunroom.js'
 import { wallLabel, wallNumbers } from '../sunroom/wallNumbers.js'
@@ -63,9 +61,10 @@ function fitToView(animated = false) {
   const bw = Math.max(b.maxX - b.minX, 1)
   const bh = Math.max(b.maxY - b.minY, 1)
   // Leave room for dimension lines / locks, and keep the shape at most ~60% of the view.
-  const availW = Math.max(Math.min(size.w - FIT_MARGIN_PX * 2, size.w * FIT_FRACTION), 50)
-  const h = size.h - (canvasUi.value ? BAR_SPACE_PX : 0) // the part above the canvas shell's bar
-  const availH = Math.max(Math.min(h - FIT_MARGIN_PX * 2, h * FIT_FRACTION), 50)
+  const margin = Math.min(FIT_MARGIN_PX, size.w * 0.24) // phones have less to spare
+  const availW = Math.max(Math.min(size.w - margin * 2, size.w * FIT_FRACTION), 50)
+  const h = size.h - BAR_SPACE_PX // the part above the canvas shell's bar
+  const availH = Math.max(Math.min(h - margin * 2, h * FIT_FRACTION), 50)
   const scale = Math.min(Math.max(Math.min(availW / bw, availH / bh), MIN_SCALE), MAX_SCALE)
   const to = { scale, tx: size.w / 2 - ((b.minX + b.maxX) / 2) * scale, ty: h / 2 - ((b.minY + b.maxY) / 2) * scale }
   if (animated && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -87,7 +86,7 @@ function keepInView(animated) {
   const over = b.minX * s + view.tx < 0 || b.minY * s + view.ty < 0 || b.maxX * s + view.tx > size.w || b.maxY * s + view.ty > size.h - BAR_SPACE_PX
   if (over) fitToView(animated)
 }
-watch(plan, () => canvasUi.value && keepInView(true), { flush: 'post' })
+watch(plan, () => keepInView(true), { flush: 'post' })
 
 let resizeObserver
 let fitted = false
@@ -96,7 +95,7 @@ onMounted(() => {
   resizeObserver = new ResizeObserver(([entry]) => {
     size.w = entry.contentRect.width
     size.h = entry.contentRect.height
-    // dragging the sidebar edge moves the canvas's left edge: shift the view by the same amount so
+    // resizing the window can move the canvas's left edge: shift the view by the same amount so
     // the plan stays where it is on screen instead of sliding with the edge (view only)
     const r = root.value.getBoundingClientRect()
     if (lastRect && fitted && r.width && r.height) {
@@ -108,7 +107,7 @@ onMounted(() => {
       fitted = true
       shape = shapeOf()
       fitToView()
-    } else if (canvasUi.value) keepInView(false) // resized in another view
+    } else keepInView(false) // resized in another view
   })
   resizeObserver.observe(root.value)
   window.addEventListener('keydown', onKeyDown)
@@ -443,7 +442,7 @@ function onPointerUp(e) {
     if (pointer.lastError) flash(pointer.lastError)
   }
   // canvas shell: a click selects a wall; a click on empty background clears the selection
-  if (canvasUi.value && e.type === 'pointerup') {
+  if (e.type === 'pointerup') {
     if (pointer?.kind === 'wall' && !pointer.dragging) selectWall(pointer.index)
     else if (pointer?.kind === 'pan' && !pointer.moved) shared?.close()
   }
@@ -616,7 +615,7 @@ function onToggleLock(i) {
 // ---------------------------------------------------------------------------
 const shared = inject('wall3d', null)
 const shell = inject('canvasShell', null)
-const selected = computed(() => (canvasUi.value && shared?.editor.open ? (walls.value[shared.editor.wall] ?? null) : null))
+const selected = computed(() => (shared?.editor.open ? (walls.value[shared.editor.wall] ?? null) : null))
 function selectWall(i) {
   shared?.open(i)
   // the wall's bar lives in the Walls topic (Doors & windows keeps its own)
@@ -624,7 +623,7 @@ function selectWall(i) {
 }
 function onDimClick(i) {
   openEditor(i)
-  if (canvasUi.value) selectWall(i)
+  selectWall(i)
 }
 
 // ---------------------------------------------------------------------------
@@ -676,7 +675,6 @@ function onFit() {
   nextTick(() => fitToView(true))
 }
 
-const { canvasUi } = useCanvasUi() // the canvas shell has these buttons in its own bars
 /** Overlay for the canvas shell's bars (contract: components/canvas/overlay.js). */
 const frameListeners = new Set()
 const overlay = {
@@ -880,10 +878,9 @@ defineExpose({ undo: onUndo, redo: onRedo, fit: onFit, overlay })
     </div>
 
     <!-- toolbar -->
-    <CanvasToolbar v-if="!canvasUi" @undo="onUndo" @redo="onRedo" @fit="onFit" />
 
     <transition name="fade">
-      <div v-if="message" class="message" :class="{ raised: canvasUi }">{{ message }}</div>
+      <div v-if="message" class="message">{{ message }}</div>
     </transition>
   </div>
 </template>
@@ -1164,16 +1161,13 @@ defineExpose({ undo: onUndo, redo: onRedo, fit: onFit, overlay })
 .message {
   position: absolute;
   left: 50%;
-  bottom: 68px; /* above the 2D / 3D toggle */
+  bottom: 104px; /* above the bottom bar */
   transform: translateX(-50%);
   background: var(--canvas-btn);
   color: #fff;
   padding: 8px 12px;
   border-radius: 6px;
   font-size: 13px;
-}
-.message.raised {
-  bottom: 104px; /* above the canvas shell's bar */
 }
 .fade-enter-active,
 .fade-leave-active {

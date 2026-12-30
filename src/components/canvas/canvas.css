@@ -20,6 +20,10 @@
   padding: 10px;
   border-radius: 16px;
 }
+.cx-bar > *,
+.cx-tray > * {
+  flex-shrink: 0; /* a bar wider than the screen scrolls */
+}
 .cx-name {
   padding: 0 8px;
   font-weight: 700;

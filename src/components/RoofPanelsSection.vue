@@ -12,14 +12,12 @@ import { computeRoof, resetRoofPanels, setRoofFill, setRoofLength, setRoofOverha
  * fixed, so the span is cut into whole panels plus one partial panel, which the user puts at either
  * end or splits between both. Panel type, width, length and depth are editable. All of it is stored
  * on the plan (plan.roofPanels) through sunroom/roofPanels.js, so undo, save and load cover it.
- * The wall-by-wall overhang is edited from the selected wall (Roof tab, WallOverhangSection).
+ * The list of every panel is in Parts > Roof panels (PartsRoof.vue).
  */
 const props = defineProps({
   layout: { type: Object, required: true },
   unit: { type: String, default: 'in' },
-  closable: { type: Boolean, default: true }, // false when shown inline (Roof tab), not in a popup
 })
-const emit = defineEmits(['close'])
 
 const { plan, commit } = useFloorPlan()
 const spec = computed(() => props.layout.spec)
@@ -114,16 +112,13 @@ const countText = computed(() => {
 </script>
 
 <template>
-  <section v-if="roof && !roof.error" :class="{ popup: closable }">
+  <section v-if="roof && !roof.error">
     <div class="sec-head">
       <span class="dv-title">Roof panels</span>
       <span class="head-btns">
         <button class="dv-act sm ghost" :disabled="!stored" title="Overhangs, panel size and the partial panel back to the defaults" @click="reset">
           <span class="material-icons" aria-hidden="true">restart_alt</span>
           Reset all
-        </button>
-        <button v-if="closable" class="close" title="Close (Esc)" aria-label="Close roof panels" @click="emit('close')">
-          <span class="material-icons" aria-hidden="true">close</span>
         </button>
       </span>
     </div>
@@ -212,51 +207,14 @@ const countText = computed(() => {
     </div>
     <p v-if="error" class="error">{{ error }}</p>
 
-    <details class="rdetails">
-      <summary>
-        <span>Every roof panel ({{ roof.panels.length }})</span>
-        <span class="material-icons chev" aria-hidden="true">expand_more</span>
-      </summary>
-      <div class="rlist">
-        <div class="rrow head"><span>#</span><span class="rv">Width</span><span class="rv">Length</span><span class="rv">Depth</span></div>
-        <div v-for="p in roof.panels" :key="p.index" class="rrow" :class="{ part: p.partial }">
-          <span class="rnum">{{ p.index }}</span>
-          <span class="rv">{{ exact(p.width) }}<span v-if="p.partial" class="tag">partial</span></span>
-          <span class="rv">{{ exact(roof.panel.length) }}</span>
-          <span class="rv">{{ exact(roof.panel.thickness) }}</span>
-        </div>
-      </div>
-    </details>
   </section>
 </template>
 
 <style scoped>
-/* in a popup the section needs its own padding; inline in the sidebar the sidebar pads it already */
-section.popup {
-  padding: 0 14px 14px;
-}
 .head-btns {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.close {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  color: var(--text-faint);
-  font-size: 18px;
-  cursor: pointer;
-  transition: color 0.15s, background-color 0.15s;
-}
-.close:hover {
-  background: var(--border-soft);
-  color: var(--text-2);
 }
 .sec-head,
 .sub-head {
@@ -294,8 +252,7 @@ section.popup {
   color: var(--text);
 }
 .note,
-.error,
-.warn {
+.error {
   margin: 6px 0 0;
   font-size: var(--fs-label);
   line-height: 1.4;
@@ -305,9 +262,6 @@ section.popup {
 }
 .error {
   color: var(--danger-ink);
-}
-.warn {
-  color: var(--amber-ink);
 }
 .fill {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -322,88 +276,5 @@ section.popup {
   font-size: var(--fs-label);
   font-weight: 500;
   color: var(--text-2);
-}
-/* the full panel list, folded away: the strip above already shows the cut */
-.rdetails {
-  margin-top: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-}
-.rdetails summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 38px;
-  padding: 0 8px 0 12px;
-  font-size: var(--fs-label);
-  font-weight: 600;
-  color: var(--text-2);
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
-}
-.rdetails summary::-webkit-details-marker {
-  display: none;
-}
-.rdetails summary:hover {
-  color: var(--text);
-}
-.rdetails summary:focus-visible {
-  outline: 2px solid var(--focus-border);
-  outline-offset: -2px;
-  border-radius: var(--r-md);
-}
-.rdetails .chev {
-  font-size: 20px;
-  transition: transform 0.2s;
-}
-.rdetails[open] .chev {
-  transform: rotate(180deg);
-}
-/* roof panel table. Own class names, apart from the sidebar's shared styles */
-.rlist {
-  border-top: 1px solid var(--border);
-  overflow-x: auto;
-}
-.rrow {
-  display: grid;
-  grid-template-columns: 18px repeat(3, minmax(max-content, 1fr));
-  gap: 8px;
-  align-items: center;
-  padding: 6px 12px;
-  font-size: var(--fs-label);
-}
-.rrow + .rrow {
-  border-top: 1px solid var(--border-soft);
-}
-.rrow.head {
-  background: var(--surface-2);
-  font-size: var(--fs-cap);
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.rrow.part {
-  background: var(--note-bg);
-}
-.rv {
-  text-align: right;
-  font-family: var(--font-mono);
-  color: var(--text);
-  white-space: nowrap;
-}
-.rrow.head {
-  font-family: var(--font-title);
-}
-.rrow.head .rv {
-  font-family: var(--font-title);
-  color: var(--text-muted);
-}
-.rnum {
-  color: var(--text-muted);
-}
-.tag {
-  display: block;
-  font-size: var(--fs-cap);
-  color: var(--amber-ink);
 }
 </style>

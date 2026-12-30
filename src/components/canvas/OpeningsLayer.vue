@@ -242,12 +242,19 @@ const merge = computed(() => {
   return selRows.value.length >= 2 ? mergeCheck.value : null
 })
 const split = computed(() => (lvl.value !== 'row' ? null : multi.value ? multiSplit.value : splitCheck.value?.ok ? splitCheck.value : null))
+/** A selected sliding window can be opened in the 3D view (display only). */
+const slide = computed(() => (selPanel.value?.p.type === 'slider' ? (overlay.value?.slider?.(selection.value.wall, selPanel.value.k) ?? null) : null))
 const copySrc = computed(() => (copy.state.active ? null : copySourceOf(selection.value, plan.value, props.layout, spec.value)))
 </script>
 
 <template>
-  <!-- copying: the view shows its own banner and paste marks -->
-  <template v-if="!copy.state.active">
+  <!-- copying: the 3D view has its own banner; the wall drawing only marks where to paste -->
+  <template v-if="copy.state.active">
+    <ContextBar v-if="view !== '3d'" :name="`Copying ${copy.state.source?.label ?? ''}`" :error="copy.state.message?.kind === 'error' ? copy.state.message.text : ''">
+      <button class="cx-btn on" type="button" @click="copy.stop()">Done applying</button>
+    </ContextBar>
+  </template>
+  <template v-else>
     <Anchored dock>
       <div class="cx-tray tray" role="toolbar" aria-label="Doors and windows">
         <template v-for="t in tiles" :key="t.id">
@@ -298,6 +305,7 @@ const copySrc = computed(() => (copy.state.active ? null : copySourceOf(selectio
         <button v-if="multiWallRowTools.merge" class="cx-btn" type="button" disabled :title="ONE_WALL('rows')">Merge rows</button>
         <button v-if="multiWallRowTools.split" class="cx-btn" type="button" disabled :title="ONE_WALL('main rows')">Split</button>
       </template>
+      <button v-if="slide" class="cx-btn" type="button" title="Only in this view" @click="slide.toggle()">{{ slide.open ? 'Close window' : 'Open window' }}</button>
       <template v-if="copySrc">
         <span class="cx-sep" />
         <button class="cx-btn" type="button" :title="`Copy this panel to other panels${copySrc.widthNote ? `. ${copySrc.widthNote}` : ''}`" @click="copy.start(copySrc)">
@@ -345,6 +353,20 @@ const copySrc = computed(() => (copy.state.active ? null : copySourceOf(selectio
 /* docked (wall drawing, phones): above the tray */
 .obar.anchored.docked {
   bottom: 196px;
+}
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .obar.anchored.docked {
+    bottom: calc(172px + env(safe-area-inset-bottom, 0px));
+  }
+  .tray {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tile {
+    flex: 0 0 auto;
+    width: 72px;
+    touch-action: pan-x; /* swipe the tray; tap a tile, then tap panels */
+  }
 }
 .openings-ghost {
   position: fixed;

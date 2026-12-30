@@ -2,13 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
 import { useViewPrefs } from '../../useViewPrefs.js'
-import { TOPICS, useCanvasUi } from '../../useCanvasUi.js'
+import { TOPICS } from '../../useCanvasUi.js'
 
 /**
- * Canvas shell: the labelled bottom bar shared by the 2D plan and the 3D view. The topics open
- * their panel (TopicPanel.vue); View opens a menu of everything that only changes what is shown;
- * Parts opens the 3D view's parts list. `tools` are the 3D toolbar's own buttons
- * (SunroomViewer3D.vue `tools`), so both shells run the same actions.
+ * The labelled bottom bar shared by the plan, the 3D view and the wall drawing. The topics open
+ * their controls on the canvas (CanvasLayers.vue); View opens a menu of everything that only
+ * changes what is shown; Parts opens the 3D view's parts list. `tools` are the 3D view's own
+ * actions (SunroomViewer3D.vue `tools`).
  */
 const props = defineProps({
   topic: { type: String, default: null },
@@ -19,7 +19,6 @@ const emit = defineEmits(['topic', 'fit', 'show3d', 'parts', 'tool'])
 
 const { unit } = useFloorPlan()
 const { showDimensions } = useViewPrefs()
-const { uiMode } = useCanvasUi()
 
 const partsOn = computed(() => props.view === '3d' && !!props.tools.find((t) => t.id === 'parts')?.on)
 const viewTools = computed(() => props.tools.filter((t) => t.id !== 'parts'))
@@ -113,11 +112,6 @@ function run(name) {
           <button type="button" :class="{ on: unit === 'in' }" :aria-pressed="unit === 'in'" @click="unit = 'in'">Inches</button>
           <button type="button" :class="{ on: unit === 'mm' }" :aria-pressed="unit === 'mm'" @click="unit = 'mm'">mm</button>
         </div>
-        <hr />
-        <button class="row" type="button" @click="uiMode = 'form'">
-          <span class="material-icons" aria-hidden="true">view_sidebar</span>
-          <span class="name">Back to the form layout</span>
-        </button>
       </div>
     </div>
     <button class="item" :class="{ on: partsOn }" type="button" :aria-pressed="partsOn" @click="run('parts')">
@@ -286,6 +280,46 @@ function run(name) {
   .item {
     min-width: 0;
     padding: 0 8px;
+  }
+}
+/* phone: along the bottom edge, every entry in reach */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .bar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    gap: 0;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  .item {
+    flex: 1 1 0;
+    height: 60px;
+    justify-content: flex-start;
+    padding: 6px 1px 0;
+    gap: 2px;
+    font-size: 12px;
+    line-height: 1.1;
+    white-space: normal;
+  }
+  .rule {
+    display: none;
+  }
+  .wrap {
+    position: static;
+    flex: 1 1 0;
+    display: flex;
+  }
+  .menu {
+    right: 8px;
+    bottom: calc(100% + 8px);
+    max-height: 60vh;
+    max-height: 60dvh;
+  }
+  .row {
+    min-height: 46px;
   }
 }
 </style>

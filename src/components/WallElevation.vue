@@ -2,15 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { usePanelEdits } from '../sunroom/usePanelEdits.js'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
-import LengthField from './LengthField.vue'
 import { panelTopAt } from '../sunroom/layout.js'
 import { MAIN_ROLES, ROW_LABELS, panelRows, rowBands } from '../sunroom/rows.js'
 import { click, doubleClick, isCellSelected, makeSelection, selectColumn, selectRow, selectedPanels } from '../sunroom/drill.js'
 import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
 import { copySourceOf } from '../sunroom/copyFormat.js'
 import { useCopyFormat } from '../sunroom/useCopyFormat.js'
-import { useIsPhone } from '../useMedia.js'
-import { useCanvasUi } from '../useCanvasUi.js'
 
 /**
  * 2D elevation of the selected wall, seen from outside (left -> right), with drill-down
@@ -40,13 +37,9 @@ const props = defineProps({
   layout: { type: Object, required: true },
   unit: { type: String, default: 'in' },
   selection: { type: Object, required: true }, // { wall, panels, cells, others } (sunroom/drill.js)
-  slidable: { type: Array, default: () => [] }, // `${wall}:${panel}` of sliders the 3D view can open
-  slideGoals: { type: Object, default: () => ({}) }, // key -> open
-  quickTarget: { type: Object, default: null }, // HTMLElement at the selected cell in the 3D view (quick type dropdown)
-  // canvas shell's wall view: fill the parent, no side panel (the canvas bar edits), no fold / close
-  full: { type: Boolean, default: false },
+  dock: { type: Boolean, default: false }, // the small drawing beside the 3D model: can be folded, closed or opened full size
 })
-const emit = defineEmits(['select', 'slide'])
+const emit = defineEmits(['select', 'full'])
 
 const { plan } = useFloorPlan()
 // what is selected and the edits on it (sunroom/usePanelEdits.js; shared with the canvas bar)
@@ -59,54 +52,15 @@ const {
   selKs,
   multiWall,
   others,
-  wallName,
   othersSummary,
   dropOthers,
-  ONE_WALL,
   selPanels,
   multi,
   selPanel,
   option,
-  selRows,
-  singleRow,
-  mergeCheck,
-  splitCheck,
   actionError,
   notice,
   noticeText,
-  availability,
-  doMerge,
-  doSplit,
-  doType,
-  KNEE_CHOICES,
-  kneeFill,
-  doKneeFill,
-  groups,
-  pList,
-  panelsList,
-  cellSummary,
-  cellCount,
-  typeSummary,
-  multiMain,
-  multiKnee,
-  multiKneeFill,
-  multiAvailability,
-  multiType,
-  multiMerge,
-  multiSplit,
-  multiWallRowTools,
-  doTypeMany,
-  doKneeFillMany,
-  doMergeMany,
-  doSplitMany,
-  setSize,
-  sp,
-  lockNow,
-  common,
-  anyDoor,
-  anyLocked,
-  railCustom,
-  editRails,
   toggleWidthLock,
 } = usePanelEdits({
   selection: computed(() => props.selection),
@@ -237,12 +191,6 @@ const crumbs = computed(() => {
   return out
 })
 
-// slider open / close (visual, animated by the 3D view)
-const slideKey = computed(() => (selPanel.value ? `${props.selection.wall}:${selPanel.value.k}` : ''))
-const isSlider = computed(() => selPanel.value?.p.type === 'slider')
-const canSlide = computed(() => isSlider.value && props.slidable.includes(slideKey.value))
-const isOpen = computed(() => !!props.slideGoals[slideKey.value])
-
 // ---- width lock badge (hover) -----------------------------------------------------------------
 /** Badge width: the lock icon plus the width text (estimated from its length, 10px tabular digits). */
 const badgeW = (pp) => exact(pp.p.width).length * 6.3 + 22
@@ -306,55 +254,11 @@ const bubble = computed(() => {
   return { text: r.text, x: g.x, y: g.y - 24, w: r.text.length * 6.3 + 14, error: r.error }
 })
 
-const collapsed = ref(false)
+const collapsed = ref(false) // dock only
 const showTips = ref(false) // the how-to tips live behind the ? button
 
-// The side panel holds actions for a selected panel or cell (and copy mode / several walls). With
-// just the wall selected it only repeated the panel count and size shown in the sidebar, so the
-// drawing gets the whole dock instead. It still opens at wall level for a message from an edit made
-// on the drawing (width lock badge, resize grips): errors must never be hidden.
-const showSide = computed(() => copying.value || multiWall.value || lvl.value !== 'wall' || !!actionError.value || !!noticeText.value)
-
-// Desktop: the dock is the drawing only; its side panel (the controls for what is selected) is
-// rendered into the sidebar's selection area (#cfg-inspector in ConfigSidebar.vue) through a
-// Teleport. Same component, same state and handlers: only where it is drawn changes. Phones keep
-// it inside the dock, under the drawing (the sidebar is a closed drawer there).
-const isPhone = useIsPhone()
-// The canvas shell has no sidebar, so there too it stays in the dock.
-const { canvasUi } = useCanvasUi()
-const docked = computed(() => !props.full && !isPhone.value && !canvasUi.value)
-// What goes to the sidebar: the controls for a selection (and the paste panel). A message from an
-// edit made on the drawing itself with only the wall selected (lock badge, resize grip, several
-// walls) stays in the dock, next to where it happened, instead of appearing in the sidebar.
-const sideShown = computed(() => showSide.value && (!docked.value || copying.value || lvl.value !== 'wall'))
-// full: there is no side panel, so every message from the drawing is shown under it
-const dockMsg = computed(
-  () => (props.full || (docked.value && !copying.value && lvl.value === 'wall')) && (multiWall.value || !!actionError.value || !!noticeText.value),
-)
-
-// ---- dropdown choices (panel type / knee fill) -------------------------------------------------
-// A <select> keeps showing what was picked even when the edit is refused; after the edit it is set
-// back to the stored value (`current`), so it always shows the plan.
-function pick(e, fn, current) {
-  fn(e.target.value)
-  nextTick(() => {
-    e.target.value = current() ?? ''
-  })
-}
-/** "Not available here: Door (reason) · Slider (reason)" or '' (the dropdown greys these out). */
-const unavailableText = (avail) => {
-  const off = spec.value.panelTypes.filter((t) => avail[t.id] && !avail[t.id].ok)
-  return off.length ? `Not available here: ${off.map((t) => (avail[t.id].reason ? `${t.label} (${avail[t.id].reason})` : t.label)).join(' · ')}` : ''
-}
-
-// ---- quick type dropdown in the 3D view, at the one selected cell (quickTarget: an element the
-// viewer places there). Same choices, checks and edits as the side panel; nothing new is stored. ----
-const quick = computed(() => {
-  if (!props.quickTarget || copying.value || multiWall.value || lvl.value !== 'row' || !singleRow.value || !option.value) return null
-  if (MAIN_ROLES.includes(singleRow.value.role)) return { kind: 'type' }
-  if (singleRow.value.role === 'knee') return { kind: 'knee' }
-  return null
-})
+// a message from an edit made on the drawing (lock badge, resize grip), or several walls: shown under it
+const dockMsg = computed(() => multiWall.value || !!actionError.value || !!noticeText.value)
 
 // ---- copy formatting mode (sunroom/copyFormat.js + useCopyFormat.js; UI only) -----------------
 // Normal mode: "Copy formatting" in the side panel when the selection is copyable (one panel, or
@@ -382,7 +286,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 </script>
 
 <template>
-  <section class="elev dv-panel" :class="{ collapsed, copying, full, narrow: !full && (docked || !showSide) }" @pointerdown.stop>
+  <section class="elev dv-panel" :class="{ copying, dock, collapsed: dock && collapsed }" @pointerdown.stop>
     <header class="bar">
       <span class="material-icons bar-ico" aria-hidden="true">view_week</span>
       <nav class="crumbs" aria-label="Wall drawing">
@@ -397,15 +301,20 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
       <button class="icon help" :class="{ on: showTips }" title="Tips: selecting, resizing, locking" aria-label="Show tips" :aria-expanded="showTips" @click="showTips = !showTips">
         <span class="material-icons" aria-hidden="true">help_outline</span>
       </button>
-      <button v-if="!full" class="icon fold" :title="collapsed ? 'Show elevation' : 'Hide elevation'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
-        <span class="material-icons" aria-hidden="true">keyboard_arrow_down</span>
-      </button>
-      <button v-if="!full" class="icon close" title="Close elevation (deselect the wall)" aria-label="Close elevation" @click="emit('select', makeSelection(-1))">
-        <span class="material-icons" aria-hidden="true">close</span>
-      </button>
+      <template v-if="dock">
+        <button class="icon" type="button" title="Open full size" aria-label="Open the wall drawing full size" @click="emit('full')">
+          <span class="material-icons" aria-hidden="true">open_in_full</span>
+        </button>
+        <button class="icon fold" type="button" :title="collapsed ? 'Show drawing' : 'Fold drawing'" :aria-label="collapsed ? 'Show drawing' : 'Fold drawing'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+          <span class="material-icons" aria-hidden="true">keyboard_arrow_down</span>
+        </button>
+        <button class="icon" type="button" title="Close (deselects the wall)" aria-label="Close wall drawing" @click="emit('select', makeSelection(-1))">
+          <span class="material-icons" aria-hidden="true">close</span>
+        </button>
+      </template>
     </header>
 
-    <div v-if="showTips && !collapsed" class="tips-pop" role="dialog" aria-label="Elevation tips" @wheel.stop @touchmove.stop>
+    <div v-if="showTips && !(dock && collapsed)" class="tips-pop" role="dialog" aria-label="Elevation tips" @wheel.stop @touchmove.stop>
       <div class="tips-head">
         <b>Tips</b>
         <button class="icon" aria-label="Close tips" @click="showTips = false"><span class="material-icons" aria-hidden="true">close</span></button>
@@ -435,7 +344,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         </ul>
     </div>
 
-    <div v-show="!collapsed" class="body">
+    <div v-show="!(dock && collapsed)" class="body">
       <div ref="box" class="canvas">
         <svg v-if="view && wall" :width="size.w" :height="size.h" @click.self="onBackground">
           <!-- ground line (visual only) -->
@@ -606,240 +515,9 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         <p v-else-if="!wall" class="empty">The house wall has no panels.</p>
       </div>
 
-      <Teleport v-if="!full" to="#cfg-inspector" defer :disabled="!docked">
-      <!-- ---- copy formatting mode: the side panel is the paste panel ---- -->
-      <aside v-if="copying && copyState.source" class="side" :class="{ docked }">
-        <p class="lead copy-lead"><span class="material-icons" aria-hidden="true">content_copy</span>Copying {{ copyState.source.label }}</p>
-        <p v-if="copyOkHere || copyOkElsewhere" class="hint">
-          Click <span class="material-icons copy-inline" aria-hidden="true">check_circle</span> on a panel to paste.
-        </p>
-        <p v-else class="hint">No other panel can take it.</p>
-        <p v-if="copyState.applied.length" class="sub">{{ copyState.applied.length }} applied</p>
-        <p v-if="copyState.message" :class="copyState.message.kind === 'error' ? 'error' : 'notice'">{{ copyState.message.text }}</p>
-        <button class="act dv-act" @click="copy.stop()">Done applying</button>
-      </aside>
-      <aside v-else-if="sideShown" class="side" :class="{ docked }">
-        <!-- in the sidebar: say where this comes from, and a way to let go of the selection -->
-        <div v-if="docked" class="dock-head">
-          <span class="material-icons" aria-hidden="true">ads_click</span>
-          <span class="dock-title">Selected in the wall drawing</span>
-          <button class="dock-x" type="button" title="Clear the selection (the wall stays selected)" aria-label="Clear the selection" @click="onBackground">
-            <span class="material-icons" aria-hidden="true">close</span>
-          </button>
-        </div>
-        <!-- several walls (Ctrl + click in the 3D view): the drawn wall is the primary one -->
-        <div v-if="multiWall" class="others">
-          <span class="material-icons" aria-hidden="true">library_add</span>
-          <span class="others-text">{{ othersSummary }}</span>
-          <button class="mini dv-act sm" :title="`Keep only the ${wall ? wall.name + ' wall' : 'drawn wall'} selected`" @click="dropOthers">Only this wall</button>
-        </div>
-
-        <!-- one panel -->
-        <template v-if="lvl === 'panel' && selPanel">
-          <p class="lead">Panel {{ selPanel.k + 1 }} · {{ typeLabel(selPanel.p.type) }}<span v-if="selPanel.p.transom"> + transom</span></p>
-          <label class="pick">
-            <span class="pick-label">Type</span>
-            <select class="dv-input" :value="option.type" @change="pick($event, doType, () => option?.type)">
-              <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="availability[t.id] && !availability[t.id].ok">{{ t.label }}</option>
-            </select>
-          </label>
-          <p v-if="unavailableText(availability)" class="why">{{ unavailableText(availability) }}</p>
-        </template>
-
-        <!-- several panels (on one wall or on several walls) -->
-        <template v-else-if="lvl === 'panel' && multi">
-          <p class="lead">{{ groups.length }} panels · {{ panelsList }}</p>
-          <label class="pick">
-            <span class="pick-label">Type</span>
-            <select class="dv-input" :value="multiType ?? ''" @change="pick($event, doTypeMany, () => multiType)">
-              <option v-if="!multiType" value="" disabled>Mixed</option>
-              <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="multiAvailability[t.id] && !multiAvailability[t.id].ok">{{ t.label }}</option>
-            </select>
-          </label>
-          <p v-if="!multiType" class="sub">Mixed: {{ typeSummary }}</p>
-          <p v-if="unavailableText(multiAvailability)" class="why">{{ unavailableText(multiAvailability) }}</p>
-        </template>
-
-        <template v-else-if="lvl === 'row' && selPanel">
-          <template v-if="singleRow">
-            <p class="lead">{{ singleRow.label }} row · Panel {{ selPanel.k + 1 }}</p>
-            <template v-if="MAIN_ROLES.includes(singleRow.role)">
-              <label class="pick">
-                <span class="pick-label">Type</span>
-                <select class="dv-input" :value="option.type" @change="pick($event, doType, () => option?.type)">
-                  <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="availability[t.id] && !availability[t.id].ok">{{ t.label }}</option>
-                </select>
-              </label>
-              <p v-if="unavailableText(availability)" class="why">{{ unavailableText(availability) }}</p>
-            </template>
-            <template v-else-if="singleRow.role === 'knee'">
-              <label class="pick">
-                <span class="pick-label">Knee row fill</span>
-                <select class="dv-input" :value="kneeFill" @change="pick($event, doKneeFill, () => kneeFill)">
-                  <option v-for="f in KNEE_CHOICES" :key="f.id" :value="f.id">{{ f.label }}</option>
-                </select>
-              </label>
-            </template>
-            <button v-if="splitCheck?.ok" class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplit">Split: add transom</button>
-          </template>
-          <template v-else>
-            <p class="lead">{{ selRows.length }} rows · Panel {{ selPanel.k + 1 }}</p>
-            <p class="sub">{{ selRows.map((r) => r.label).join(' + ') }}</p>
-            <button class="act dv-act" :disabled="!mergeCheck?.ok" @click="doMerge">Merge rows</button>
-            <p v-if="mergeCheck && !mergeCheck.ok" class="why">{{ mergeCheck.error }}</p>
-          </template>
-        </template>
-
-        <!-- rows on several panels -->
-        <template v-else-if="lvl === 'row' && multi">
-          <p class="lead">{{ cellCount }} rows · {{ groups.length }} panels</p>
-          <p class="sub">{{ cellSummary }}</p>
-          <template v-if="multiMain">
-            <label class="pick">
-              <span class="pick-label">Type</span>
-              <select class="dv-input" :value="multiType ?? ''" @change="pick($event, doTypeMany, () => multiType)">
-                <option v-if="!multiType" value="" disabled>Mixed</option>
-                <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="multiAvailability[t.id] && !multiAvailability[t.id].ok">{{ t.label }}</option>
-              </select>
-            </label>
-            <p v-if="!multiType" class="sub">Mixed types: {{ typeSummary }}</p>
-            <p v-if="unavailableText(multiAvailability)" class="why">{{ unavailableText(multiAvailability) }}</p>
-          </template>
-          <template v-else-if="multiKnee">
-            <label class="pick">
-              <span class="pick-label">Knee row fill</span>
-              <select class="dv-input" :value="multiKneeFill ?? ''" @change="pick($event, doKneeFillMany, () => multiKneeFill)">
-                <option v-if="!multiKneeFill" value="" disabled>Mixed</option>
-                <option v-for="f in KNEE_CHOICES" :key="f.id" :value="f.id">{{ f.label }}</option>
-              </select>
-            </label>
-            <p v-if="!multiKneeFill" class="sub">Mixed: glass and solid.</p>
-          </template>
-          <p v-else-if="groups.every((g) => g.rows.length === 1)" class="sub">Select main rows only, or knee rows only, to change them.</p>
-          <p v-if="multiSplit && !multiSplit.ok" class="why">{{ multiSplit.error }}</p>
-          <template v-else-if="multiSplit">
-            <button class="act dv-act" title="Add a 3V transom rail 10&quot; below the top" @click="doSplitMany">
-              Split: add transom to {{ multiSplit.edits.length }} panel{{ multiSplit.edits.length > 1 ? 's' : '' }}
-            </button>
-            <p v-if="multiSplit.skipped.length" class="sub">{{ pList(multiSplit.skipped) }} already {{ multiSplit.skipped.length > 1 ? 'have' : 'has' }} a transom.</p>
-          </template>
-          <template v-if="multiMerge">
-            <button class="act dv-act" :disabled="!multiMerge.ok" @click="doMergeMany">Merge rows on {{ selPanels.length }} panels</button>
-            <p v-if="!multiMerge.ok" class="why">{{ multiMerge.error }}</p>
-          </template>
-          <!-- several walls: merge / split (and the transom alignment of a split) are per wall -->
-          <template v-if="multiWallRowTools">
-            <button v-if="multiWallRowTools.split" class="act dv-act" disabled :title="ONE_WALL('main rows')">Split: add transom</button>
-            <button v-if="multiWallRowTools.merge" class="act dv-act" disabled :title="ONE_WALL('rows')">Merge rows</button>
-            <p v-if="multiWallRowTools.split || multiWallRowTools.merge" class="why">Select rows on one wall to merge or split them.</p>
-          </template>
-        </template>
-
-        <!-- copy formatting: copy this panel's configuration to paste it on other panels (same condition as the 3D copy button) -->
-        <button
-          v-if="copySrc"
-          class="act dv-act sm ghost copy-act"
-          :title="`Copy this panel's formatting (${copySrc.label}) and paste it on other panels${copySrc.widthNote ? `. ${copySrc.widthNote}` : ''}`"
-          @click="copy.start(copySrc)"
-        >
-          <span class="material-icons" aria-hidden="true">content_copy</span>Copy formatting
-        </button>
-
-        <!-- sizes of the selected panel(s) / row(s) (per-panel overrides, flagged as non-standard) -->
-        <div v-if="sp && (lvl === 'panel' || singleRow)" class="sizes">
-          <template v-if="lvl === 'panel'">
-            <LengthField
-              label="Width"
-              :value="sp.width"
-              :unit="unit"
-              :disabled="sp.door"
-              :hint="sp.door ? 'A door has a fixed width' : ''"
-              @change="(v) => setSize({ width: v })"
-            />
-            <div v-if="!sp.door" class="size-tools">
-              <button v-if="sp.locked" class="mini dv-act sm" @click="setSize({ width: null })">Unlock</button>
-              <button v-else class="mini dv-act sm" @click="lockNow">Lock at this width</button>
-              <span v-if="sp.locked" class="tag">Non-standard</span>
-            </div>
-          </template>
-          <template v-for="name in editRails" :key="name">
-            <LengthField
-              v-if="name === 'knee'"
-              label="Knee rail height"
-              :value="sp.kneeTop"
-              :unit="unit"
-              @change="(v) => setSize({ kneeTop: v })"
-            />
-            <LengthField
-              v-else
-              label="Transom below top"
-              :value="sp.transomClear"
-              :unit="unit"
-              @change="(v) => setSize({ transomClear: v })"
-            />
-            <div v-if="railCustom(name)" class="size-tools">
-              <button class="mini dv-act sm" @click="setSize(name === 'knee' ? { kneeTop: null } : { transomClear: null })">Reset to standard</button>
-              <span class="tag">Non-standard</span>
-            </div>
-          </template>
-        </div>
-        <div v-else-if="multi && (lvl === 'panel' || editRails.length)" class="sizes">
-          <template v-if="lvl === 'panel'">
-            <LengthField
-              label="Width"
-              :value="common('width')"
-              :unit="unit"
-              :disabled="anyDoor"
-              :hint="anyDoor ? 'A door has a fixed width: select windows only' : common('width') == null ? 'Mixed' : ''"
-              @change="(v) => setSize({ width: v })"
-            />
-            <div v-if="!anyDoor && anyLocked" class="size-tools">
-              <button class="mini dv-act sm" @click="setSize({ width: null })">Unlock all</button>
-              <span class="tag">Non-standard</span>
-            </div>
-          </template>
-          <template v-for="name in editRails" :key="name">
-            <LengthField
-              v-if="name === 'knee'"
-              label="Knee rail height"
-              :value="common('kneeTop')"
-              :unit="unit"
-              :hint="common('kneeTop') == null ? 'Mixed' : ''"
-              @change="(v) => setSize({ kneeTop: v })"
-            />
-            <LengthField
-              v-else
-              label="Transom below top"
-              :value="common('transomClear')"
-              :unit="unit"
-              :hint="common('transomClear') == null ? 'Mixed' : ''"
-              @change="(v) => setSize({ transomClear: v })"
-            />
-            <div v-if="railCustom(name)" class="size-tools">
-              <button class="mini dv-act sm" @click="setSize(name === 'knee' ? { kneeTop: null } : { transomClear: null })">Reset all to standard</button>
-              <span class="tag">Non-standard</span>
-            </div>
-          </template>
-        </div>
-
-        <template v-if="isSlider && lvl !== 'wall'">
-          <button v-if="canSlide" class="act dv-act" :class="{ on: isOpen }" @click="emit('slide', slideKey, !isOpen)">
-            {{ isOpen ? 'Close window' : 'Open window' }}
-          </button>
-          <p v-else class="sub">Add a transom to open this window in the preview.</p>
-        </template>
-        <template v-for="g in groups" :key="'err' + g.wall + ':' + g.pp.k">
-          <p v-for="(e, i) in g.pp.p.errors" :key="'e' + i" class="error">{{ multiWall ? `${wallName(g.wall)} P${g.pp.k + 1}: ` : multi ? `P${g.pp.k + 1}: ` : '' }}{{ e }}</p>
-        </template>
-        <p v-if="actionError" class="error">{{ actionError }}</p>
-        <p v-if="noticeText" class="notice">{{ noticeText }}</p>
-      </aside>
-      </Teleport>
     </div>
 
-    <!-- desktop, only the wall selected: a message from an edit made on the drawing (lock badge,
-         resize grip) or several walls; it stays here, under the drawing it is about -->
-    <div v-if="dockMsg && !collapsed" class="dock-msg">
+    <div v-if="dockMsg && !(dock && collapsed)" class="dock-msg">
       <p v-if="multiWall" class="others">
         <span class="material-icons" aria-hidden="true">library_add</span>
         <span class="others-text">{{ othersSummary }}</span>
@@ -849,24 +527,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
       <p v-if="noticeText" class="notice">{{ noticeText }}</p>
     </div>
 
-    <!-- 3D view: a small dropdown on the one selected cell, to change its type in place -->
-    <Teleport v-if="quickTarget" :to="quickTarget">
-      <label v-if="quick" class="quick" @pointerdown.stop @dblclick.stop>
-        <span class="quick-label">{{ singleRow.label }} · P{{ selPanel.k + 1 }}</span>
-        <select
-          v-if="quick.kind === 'type'"
-          class="quick-sel"
-          :value="option.type"
-          :aria-label="`Type of panel ${selPanel.k + 1}`"
-          @change="pick($event, doType, () => option?.type)"
-        >
-          <option v-for="t in spec.panelTypes" :key="t.id" :value="t.id" :disabled="availability[t.id] && !availability[t.id].ok">{{ t.label }}</option>
-        </select>
-        <select v-else class="quick-sel" :value="kneeFill" :aria-label="`Knee row fill of panel ${selPanel.k + 1}`" @change="pick($event, doKneeFill, () => kneeFill)">
-          <option v-for="f in KNEE_CHOICES" :key="f.id" :value="f.id">{{ f.label }}</option>
-        </select>
-      </label>
-    </Teleport>
   </section>
 </template>
 
@@ -874,19 +534,10 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 .elev {
   display: flex;
   flex-direction: column;
-  height: 340px; /* with the side panel: type row, copy, width field and its lock all fit unscrolled */
+  height: 100%; /* fills the wall view (canvas/WallView.vue) */
   font: var(--fs-body) / 1.45 var(--font);
   color: var(--text-2);
   overflow: hidden;
-}
-.elev.narrow {
-  height: 260px; /* the drawing alone: a wall is wide and low */
-}
-.elev.collapsed {
-  height: auto;
-}
-.elev.full {
-  height: 100%;
 }
 .bar {
   display: flex;
@@ -909,9 +560,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 .icon.close:hover {
   background: var(--danger-bg, var(--border-soft));
   color: var(--danger-ink-2);
-}
-.collapsed .bar {
-  border-bottom: none;
 }
 .title {
   white-space: nowrap;
@@ -989,7 +637,12 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   background: var(--border-soft);
   color: var(--text-2);
 }
-/* only the fold chevron turns over when the dock is folded (it used to turn the help and close icons too) */
+.elev.dock {
+  height: 340px;
+}
+.elev.dock.collapsed {
+  height: auto;
+}
 .fold .material-icons {
   transition: transform 0.2s;
 }
@@ -1029,70 +682,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   overflow-y: auto;
   scrollbar-width: thin;
 }
-/* desktop: the side panel sits in the sidebar's Cells section (#cfg-inspector, CellsSection.vue),
-   in line with the section's own content; the sidebar column scrolls, not the panel */
-.side.docked {
-  flex: none;
-  border-left: none;
-  background: none;
-  padding: 12px 0 8px;
-  overflow: visible;
-}
-/* in the sidebar: what this block is, and the clear-selection button */
-.dock-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 10px;
-  padding: 0 0 8px;
-  border-bottom: 1px solid var(--border-soft);
-  color: var(--brand-ink);
-  font-size: var(--fs-label);
-  font-weight: 600;
-}
-.dock-head > .material-icons {
-  font-size: 16px;
-}
-.dock-title {
-  flex: 1;
-}
-.dock-x {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: none;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.dock-x .material-icons {
-  font-size: 18px;
-}
-.dock-x:hover {
-  background: var(--border-soft);
-  color: var(--text);
-}
-.dock-x:focus-visible {
-  outline: 2px solid var(--focus-border);
-  outline-offset: 1px;
-}
-/* panel type / knee fill: always a dropdown */
-.pick {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 6px 0 4px;
-}
-.pick-label {
-  font-size: var(--fs-label);
-  color: var(--text-muted);
-}
-.pick .dv-input {
-  width: 100%;
-}
 /* desktop, wall level: a message under the drawing (stays in the dock) */
 .dock-msg {
   flex: 0 0 auto;
@@ -1110,65 +699,11 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 .dock-msg .others {
   margin: 0;
 }
-/* 3D view: the quick dropdown on the selected cell (teleported into the viewer's label layer;
-   below the cell centre, so it never covers the copy-formatting button placed there) */
-.quick {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-  margin-top: 46px;
-  padding: 5px 6px 6px;
-  border-radius: 8px;
-  background: var(--canvas-btn);
-  box-shadow: var(--q-shadow);
-  color: #fff;
-  pointer-events: auto;
-  animation: quick-in 0.16s ease-out;
-}
 @keyframes quick-in {
   from {
     opacity: 0;
     transform: translateY(-4px);
   }
-}
-.quick-label {
-  padding: 0 2px;
-  font: 600 11px var(--font);
-  opacity: 0.8;
-  white-space: nowrap;
-}
-.quick-sel {
-  min-width: 120px;
-  height: 30px;
-  padding: 0 6px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-  font: 500 13px var(--font);
-  cursor: pointer;
-}
-.quick-sel option {
-  color: #1f2937; /* the open list is drawn by the system on white */
-}
-.quick-sel:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 1px;
-}
-/* copy formatting: a quiet secondary action under the type dropdown, not a boxed button */
-.side .copy-act {
-  margin: 2px 0 0 -8px;
-}
-.side .copy-act .material-icons {
-  font-size: 16px;
-}
-.side .sizes {
-  margin-top: 10px;
-  padding-top: 8px;
-}
-.side .size-tools {
-  margin: 0 0 4px;
 }
 .tips-pop {
   position: absolute;
@@ -1470,34 +1005,10 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   color: var(--danger-ink-2);
   text-align: center;
 }
-.lead {
-  margin: 0 0 6px;
-  font-size: var(--fs-lead);
-  font-weight: 600;
-  color: var(--text);
-}
-.sub,
-.hint,
-.foot,
-.why,
 .error {
   margin: 6px 0;
   font-size: var(--fs-label);
   line-height: 1.5;
-}
-.sub,
-.hint,
-.foot {
-  color: var(--text-muted);
-}
-.foot {
-  margin-top: 12px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--border);
-  color: var(--text-faint);
-}
-.why {
-  color: var(--why-ink);
 }
 .rail.custom {
   fill: var(--rail-custom);
@@ -1562,27 +1073,8 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
     opacity: 0.7;
   }
 }
-.sizes {
-  margin: 8px 0 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border-soft);
-}
-.size-tools {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: -2px 0 6px;
-}
 .mini {
   height: 24px;
-}
-.tag {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--amber-bg);
-  color: var(--amber-ink);
-  font-family: var(--font-mono);
-  font-size: 10px;
 }
 .notice {
   margin: 4px 0;
@@ -1591,9 +1083,6 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 }
 .error {
   color: var(--danger-ink-2);
-}
-.act {
-  margin: 6px 0 2px;
 }
 
 /* ---- copy formatting mode: normal handles off, apply marks on ---- */
@@ -1652,36 +1141,9 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
     opacity: 0;
   }
 }
-.copy-lead,
-.copy-act {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.copy-lead .material-icons,
-.copy-act .material-icons {
-  font-size: 16px;
-}
-.copy-inline {
-  font-size: 14px;
-  vertical-align: -3px;
-  color: #2e7d32;
-}
 
 /* phone: stack the drawing above the side controls */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  .elev {
-    height: min(340px, calc(100dvh - 210px));
-  }
-  .elev.narrow {
-    height: min(240px, calc(100dvh - 210px));
-  }
-  .elev.collapsed {
-    height: auto;
-  }
-  .elev.full {
-    height: 100%;
-  }
   .body {
     flex-direction: column;
   }

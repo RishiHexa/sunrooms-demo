@@ -65,4 +65,11 @@ watch([() => props.at, () => props.dx, () => props.dy, docked], place, { flush: 
   justify-content: center;
   padding: 0 12px;
 }
+/* phone: right above the full-width bottom bar */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .anchored.docked {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    padding: 0 8px;
+  }
+}
 </style>

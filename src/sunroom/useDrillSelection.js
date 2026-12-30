@@ -8,7 +8,7 @@ import { NO_SELECTION, makeSelection, reconcile } from './drill.js'
  * editor's open wall, the elevation's wall and the resize grips' wall.
  *
  * One instance is provided by App.vue ('select3d'), so the 3D view, the wall elevation and the
- * sidebar tabs (Rows) select the same cells. Selection only: nothing here is stored or measured.
+ * canvas controls select the same cells. Selection only: nothing here is stored or measured.
  * @param wallEditor a useWallEditor() instance
  * @param layout     ref of the current layout
  */

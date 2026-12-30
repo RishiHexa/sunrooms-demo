@@ -7,7 +7,7 @@ const props = defineProps({
   layout: { type: Object, required: true },
   unit: { type: String, default: 'in' },
   notes: { type: Array, default: () => [] },
-  headless: { type: Boolean, default: false }, // inside the sidebar, which has its own title bar
+  headless: { type: Boolean, default: false }, // inside a panel with its own title bar
 })
 const emit = defineEmits(['count'])
 

@@ -4,7 +4,6 @@ import BuildSummary from '../BuildSummary.vue'
 import PanelLimitsSection from '../PanelLimitsSection.vue'
 import RoofPanelsSection from '../RoofPanelsSection.vue'
 import HeightsSection from '../config/HeightsSection.vue'
-import FloorSection from '../config/FloorSection.vue'
 import { SECTIONS_4SEASON } from '../../sunroom/spec4season.js'
 import { computeRoof } from '../../sunroom/roofPanels.js'
 import { TOPICS } from '../../useCanvasUi.js'
@@ -45,13 +44,12 @@ watch(() => props.topic, focus)
       </template>
       <template v-else-if="topic === 'roof'">
         <HeightsSection :layout="layout" :unit="unit" />
-        <RoofPanelsSection v-if="roof && !roof.error" :layout="layout" :unit="unit" :closable="false" />
+        <RoofPanelsSection v-if="roof && !roof.error" :layout="layout" :unit="unit" />
         <section v-else>
           <div class="sec-head"><span class="dv-title">Roof panels</span></div>
           <p class="empty">{{ roof?.error || 'Set a house wall first.' }}</p>
         </section>
       </template>
-      <FloorSection v-else-if="topic === 'floor'" :unit="unit" />
     </div>
   </aside>
 </template>
@@ -136,6 +134,17 @@ watch(() => props.topic, focus)
   height: auto;
   overflow-y: auto;
   border-right: none;
+}
+/* phone: a sheet above the bottom bar */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .topic {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-height: 58%;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .topic {

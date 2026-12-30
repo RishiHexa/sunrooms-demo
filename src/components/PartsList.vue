@@ -5,16 +5,26 @@
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { formatAngle, formatMm } from '../floorplan/units.js'
+import './config/sections.css'
+import PartsFloor from './PartsFloor.vue'
+import PartsRoof from './PartsRoof.vue'
+import { usePartsTab } from '../useCanvasUi.js'
 import { wallLabel, wallNumbers } from '../sunroom/wallNumbers.js'
 
 const props = defineProps({
   cutList: { type: Object, required: true },
-  walls: { type: Array, default: () => [] }, // layout walls, for the wall numbers (display only)
+  layout: { type: Object, required: true }, // wall numbers and the roof panels (display only)
   unit: { type: String, default: 'in' },
   activeKey: { type: String, default: null }, // meshKey of the isolated part
   error: { type: String, default: '' }, // export / view failure from the viewer
 })
 const emit = defineEmits(['view', 'export', 'close'])
+const tab = usePartsTab()
+const TABS = [
+  { id: 'frame', label: 'Frame' },
+  { id: 'roof', label: 'Roof panels' },
+  { id: 'floor', label: 'Floor' },
+]
 
 /** Cut lengths at 4 decimals (no 1/16" rounding: these go to the saw). */
 const len = (v) => (props.unit === 'mm' ? formatMm(v) : `${v.toFixed(4)}"`)
@@ -23,7 +33,7 @@ const ang = (v) => (v == null ? '' : formatAngle(v))
 const filter = ref('')
 // Group headings use the same wall names as the rest of the app ("Wall 2 (Front)", see
 // wallNumbers.js). Display only: the part marks and names below come from the cut list untouched.
-const numbers = computed(() => wallNumbers(props.walls))
+const numbers = computed(() => wallNumbers(props.layout.walls))
 const groupName = (r) => {
   if (r.wall == null) return 'Corners'
   const n = numbers.value.get(r.wall)
@@ -62,6 +72,7 @@ watch(
   () => props.activeKey,
   async (k) => {
     if (!k) return
+    tab.value = 'frame'
     await nextTick()
     list.value?.querySelector('.row.active')?.scrollIntoView({ block: 'nearest' })
   },
@@ -89,6 +100,15 @@ watch(
       </button>
     </header>
 
+    <div class="tabs dv-choice" role="group" aria-label="Which parts">
+      <button v-for="t in TABS" :key="t.id" type="button" :class="{ on: tab === t.id }" :aria-pressed="tab === t.id" @click="tab = t.id">{{ t.label }}</button>
+    </div>
+
+    <div v-if="tab !== 'frame'" class="scroll cfg other">
+      <PartsRoof v-if="tab === 'roof'" :layout="layout" :unit="unit" />
+      <PartsFloor v-else :unit="unit" />
+    </div>
+    <template v-else>
     <div v-if="cutList.blocked" class="alert">
       <span class="material-icons" aria-hidden="true">error</span>
       {{ cutList.blocked }}
@@ -167,6 +187,7 @@ watch(
         <li v-for="(n, i) in cutList.notes" :key="i">{{ n }}</li>
       </ul>
     </div>
+    </template>
   </aside>
 </template>
 
@@ -188,6 +209,13 @@ watch(
   gap: 8px;
   padding: 12px 10px 12px 18px;
   border-bottom: 1px solid var(--border);
+}
+.tabs {
+  flex: 0 0 auto;
+  margin: 12px 18px 0;
+}
+.other {
+  padding: 12px 18px;
 }
 .title {
   flex: 1;

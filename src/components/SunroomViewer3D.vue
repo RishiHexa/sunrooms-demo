@@ -17,9 +17,10 @@ import { useLook } from '../sunroom/useLook.js'
 import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrips.js'
 import { computeCutList } from '../sunroom/cutlist.js'
 import PartsList from './PartsList.vue'
+import WallElevation from './WallElevation.vue'
+import { useIsPhone } from '../useMedia.js'
 import CanvasToolbar from './CanvasToolbar.vue'
 import { useViewPrefs } from '../useViewPrefs.js'
-import { useCanvasUi } from '../useCanvasUi.js'
 import { useDrillSelection } from '../sunroom/useDrillSelection.js'
 import { downloadPartsList } from '../sunroom/downloadParts.js'
 import { applyExplode, prepareExplode, wallExplodeOffset } from '../sunroom/explode.js'
@@ -28,7 +29,6 @@ import { interiorAngle, outwardNormal, wallEndpoints, wallLength } from '../floo
 import { formatAngle, formatInches, formatMm } from '../floorplan/units.js'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
-import WallElevation from './WallElevation.vue'
 import { buildArModel } from '../sunroom/arExport.js'
 const ArPanel = defineAsyncComponent(() => import('./ArPanel.vue')) // AR code loads on first use
 import { panelAt, panelRows, rowAt, rowBands, MAIN_ROLES } from '../sunroom/rows.js'
@@ -58,23 +58,24 @@ import { ASSEMBLE, partAt, staggerDelays } from '../sunroom/assemble.js'
 const props = defineProps({
   layout: { type: Object, required: true },
   active: { type: Boolean, default: true },
-  elevation: { type: Boolean, default: true }, // allow the wall elevation dock; independent of the config tabs (shows whenever a wall is selected)
 })
+// the selected wall's drawing, in the corner (phones have it as its own view only: no room here)
+const isPhoneView = useIsPhone()
+const shell = inject('canvasShell', null)
+const showDrawing = computed(() => !isPhoneView.value && selection.value.wall >= 0 && !plan.value.walls[selection.value.wall]?.house)
 const emit = defineEmits(['notes', 'tour', 'part'])
 
 const { plan, unit, undo, redo } = useFloorPlan()
 const { showDimensions } = useViewPrefs()
-const { canvasUi } = useCanvasUi() // the canvas shell shows these tools in its own bar (components/canvas)
-// The wall editor's open wall is the 3D selection (edited in the sidebar tabs). App.vue provides
-// the instance so the sidebar acts on the same selection; standalone, the viewer makes its own.
+// The wall editor's open wall is the 3D selection (edited in its bar). App.vue provides
+// the instance so every view acts on the same selection; standalone, the viewer makes its own.
 const wallEditor = inject('wall3d', null) ?? useWallEditor()
 const { editor, open: selectWall } = wallEditor
 
 // Drill-down selection wall -> panel(s) -> row(s) (UI only, sunroom/drill.js). App.vue provides one
-// shared instance, so the sidebar's Cells tab selects the same cells; standalone, the viewer makes
+// shared instance, so the wall drawing selects the same cells; standalone, the viewer makes
 // its own (sunroom/useDrillSelection.js).
 const { selection, applyDrill } = inject('select3d', null) ?? useDrillSelection(wallEditor, computed(() => props.layout))
-const showElevation = computed(() => selection.value.wall >= 0 && !plan.value.walls[selection.value.wall]?.house)
 
 const root = ref(null)
 let renderer, labelRenderer, scene, camera, controls, sun, ground, model, dims, picks, resizeObserver, frame
@@ -537,7 +538,7 @@ function init() {
 
 // The camera frames a fixed rectangle of the window (the anchor): the canvas as it was when the view
 // was last fitted or the window last resized. When only the canvas moves or changes size inside the
-// window (dragging the sidebar edge), the canvas shows more or less of that same picture, so the
+// window (resizing it), the canvas shows more or less of that same picture, so the
 // model stays where it is on screen instead of sliding and rescaling with the canvas edge. A window
 // resize or Fit re-anchors to the canvas as it is. View only.
 let anchor = null // { left, top, w, h } in window px
@@ -577,7 +578,6 @@ let wheelPending = 0
 let wheelAt = { x: 0, y: 0 }
 function onWheelCapture(e) {
   if (e.__smooth) return // our own event on its way to OrbitControls
-  if (e.target instanceof Element && e.target.closest('.elev-dock')) return // the elevation dock scrolls itself (tips card, side panel)
   e.preventDefault()
   e.stopPropagation()
   const unitPx = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
@@ -1016,7 +1016,7 @@ function onPointerUp(e) {
     return
   }
   if (isolated.value) return // wall selection is off while a component is isolated
-  if (canvasUi.value && partAtPointer(e)) return emit('part', partAtPointer(e)) // the roof / floor have no selection of their own
+  if (partAtPointer(e)) return emit('part', partAtPointer(e)) // the roof / floor have no selection of their own
   applyDrill(drillClick(selection.value, drillHitAt(e), e.ctrlKey || e.metaKey))
 }
 // Double-click drills down: wall -> panel -> row (see sunroom/drill.js)
@@ -1524,40 +1524,6 @@ watch(
 )
 watch([() => props.layout, copySrc, () => copyState.active, () => copyState.last, copy.targets], syncCopyMarks)
 
-// ---- quick cell type: an anchor at the one selected cell, which the wall drawing (WallElevation)
-// fills with a small type dropdown (same edits as its side panel). Placed like the copy button,
-// from the layout's cell centre (cellCentre), never from the 3D geometry. View only. ----
-const cellPopEl = document.createElement('div')
-cellPopEl.className = 'cell-pop'
-let cellPop = null // CSS2DObject holding cellPopEl
-const cellPopBase = new THREE.Vector3()
-const cellPopOffset = new THREE.Vector3()
-function syncCellPop() {
-  if (!scene) return
-  if (!cellPop) {
-    cellPop = new CSS2DObject(cellPopEl)
-    cellPop.name = 'cell-pop'
-    scene.add(cellPop)
-  }
-  const sel = selection.value
-  const one = drillLevel(sel) === 'row' && sel.cells.length === 1 && !isMultiWall(sel)
-  const lw = one ? props.layout.walls.find((w) => w.index === sel.wall) : null
-  const c = lw ? cellCentre(lw, sel.cells[0].panel, sel.cells[0].role) : null
-  cellPop.userData.on = !!c
-  cellPop.userData.wallIndex = sel.wall
-  if (c) outsidePoint(lw, c.s, c.z, cellPopBase)
-  updateOverlays()
-}
-/** Called from updateOverlays: follows its wall in the exploded view, hidden where tabs are. */
-function updateCellPop() {
-  if (!cellPop) return
-  cellPop.visible = !!cellPop.userData.on && !isolated.value && !!layers.value.walls && !copyState.active
-  if (cellPop.visible) {
-    cellPop.position.copy(cellPopBase)
-    if (model) cellPop.position.add(wallExplodeOffset(model, cellPop.userData.wallIndex, explodeT, cellPopOffset))
-  }
-}
-watch([() => props.layout, selection], syncCellPop)
 // the mode belongs to this view: leaving the 3D view or unmounting ends it
 watch(
   () => props.active,
@@ -1730,7 +1696,7 @@ function exitIsolation() {
 // Layers (sunroom/layers.js) — show / hide roof, walls, floor track, floor. Visual only. An
 // isolated component (Shift+click, parts list "View in 3D") is shown even if its layer is hidden.
 // ---------------------------------------------------------------------------
-// shared with the sidebar's Floor tab when App.vue provides it
+// shared when App.vue provides it
 const layers = inject('layers3d', null) ?? ref({ ...ALL_LAYERS_ON })
 const showLayers = ref(false)
 const layersHidden = computed(() => LAYERS.some((l) => !layers.value[l.key]))
@@ -2180,7 +2146,7 @@ function toggleParts() {
 // Look (sunroom/look.js): finish colour preview. A viewer preference only —
 // not part of the plan, the estimate, the parts list or pricing. State lives in useLook (shared
 // with App.vue): remembered per browser, and the colours are saved in configuration files. The
-// swatches are on the sidebar's Color tab (config/LookSection.vue); the viewer applies them.
+// swatches are in the Colors topic (canvas/ColorsLayer.vue); the viewer applies them.
 // ---------------------------------------------------------------------------
 const { look } = useLook()
 
@@ -2322,7 +2288,6 @@ function updateOverlays() {
     if (model) grips.position.copy(wallExplodeOffset(model, gripWall, explodeT, gripOffset))
   }
   updateCopyOverlay()
-  updateCellPop()
 }
 
 // ---------------------------------------------------------------------------
@@ -2491,7 +2456,6 @@ function rebuild() {
   buildDims()
   syncTabs() // the layout changed: tabs follow the new openings / rails
   syncGrips()
-  syncCellPop()
   buildPicks()
   applySelection()
   applyVisibility()
@@ -2570,7 +2534,7 @@ function fit(animate = false) {
   const halfV = THREE.MathUtils.degToRad(camera.fov / 2)
   const half = Math.min(halfV, Math.atan(Math.tan(halfV) * camera.aspect))
   // canvas shell: frame the room in the part of the canvas above the bottom bar
-  const covered = canvasUi.value && !isFullscreen.value ? Math.min(BAR_SPACE_PX / root.value.clientHeight, 0.3) : 0
+  const covered = !isFullscreen.value ? Math.min(BAR_SPACE_PX / root.value.clientHeight, 0.3) : 0
   const dist = ((r / Math.sin(half)) * 0.9) / (1 - covered)
   // view from the outside, opposite the house wall
   const h = props.layout.house
@@ -2643,6 +2607,10 @@ onMounted(() => {
 // via CSS, not the browser Fullscreen API; the ResizeObserver above resizes the
 // renderer. Display only.
 const isFullscreen = ref(false)
+function openFullDrawing() {
+  isFullscreen.value = false
+  shell?.show('wall')
+}
 function toggleFullscreen() { isFullscreen.value = !isFullscreen.value }
 function onFullscreenKey(e) {
   if (e.key === 'Escape' && isFullscreen.value && !touring.value) isFullscreen.value = false
@@ -2760,6 +2728,13 @@ const overlayApi = {
   },
   cellAt: hoverCellAt,
   preview: setTabPreview,
+  /** A sliding window that can be opened in the view: { open, toggle }, else null. */
+  slider(wall, panel) {
+    const key = `${wall}:${panel}`
+    if (!slidable.value.includes(key)) return null
+    const open = !!slideGoals.value[key]
+    return { open, toggle: () => setSlide(key, !open) }
+  },
   lookAt,
 }
 /** Turn the camera to a part (view only): a wall from its outside, the roof from above the front. */
@@ -2800,8 +2775,8 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
 </script>
 
 <template>
-  <div ref="root" class="viewer" :class="{ 'fill-window': isFullscreen, 'canvas-ui': canvasUi && !isFullscreen }">
-    <template v-if="!canvasUi || isFullscreen">
+  <div ref="root" class="viewer" :class="{ 'fill-window': isFullscreen, 'canvas-ui': !isFullscreen }">
+    <template v-if="isFullscreen">
       <CanvasToolbar @undo="undo" @redo="redo" @fit="fit(true)" />
       <div class="tools dv-bar">
         <button
@@ -2834,7 +2809,7 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
       <div class="layers-head">
         <span>Layers</span>
         <button class="layers-all" :disabled="!layersHidden" @click="layers = { ...ALL_LAYERS_ON }">Show all</button>
-        <button v-if="canvasUi" class="pop-x" type="button" aria-label="Close" title="Close" @click="closePanels"><span class="material-icons" aria-hidden="true">close</span></button>
+        <button class="pop-x" type="button" aria-label="Close" title="Close" @click="closePanels"><span class="material-icons" aria-hidden="true">close</span></button>
       </div>
       <div class="layers-body">
         <input
@@ -2864,7 +2839,7 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
     </div>
 
     <div v-if="showTime" class="layers-pop time-pop" role="radiogroup" aria-label="Time of day">
-      <div class="layers-head"><span>Time of day</span><button v-if="canvasUi" class="pop-x" type="button" aria-label="Close" title="Close" @click="closePanels"><span class="material-icons" aria-hidden="true">close</span></button></div>
+      <div class="layers-head"><span>Time of day</span><button class="pop-x" type="button" aria-label="Close" title="Close" @click="closePanels"><span class="material-icons" aria-hidden="true">close</span></button></div>
       <button
         v-for="t in TIMES"
         :key="t.id"
@@ -2880,7 +2855,7 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
     </div>
 
     <div v-if="showScenery" class="layers-pop time-pop" role="radiogroup" aria-label="Outside view">
-      <div class="layers-head"><span>Outside view</span><button v-if="canvasUi" class="pop-x" type="button" aria-label="Close" title="Close" @click="closePanels"><span class="material-icons" aria-hidden="true">close</span></button></div>
+      <div class="layers-head"><span>Outside view</span><button class="pop-x" type="button" aria-label="Close" title="Close" @click="closePanels"><span class="material-icons" aria-hidden="true">close</span></button></div>
       <button
         v-for="sc in SCENES"
         :key="sc.id"
@@ -2950,7 +2925,7 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
       v-if="showParts"
       class="parts-dock"
       :cut-list="cutList"
-      :walls="layout.walls"
+      :layout="layout"
       :unit="unit"
       :active-key="isolatedRow ? isolated.key : null"
       :error="partsError"
@@ -3002,21 +2977,18 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
         {{ copyState.message.text }}
       </p>
     </div>
-    <!-- keyed by shell: its controls live in the sidebar in one and in the dock in the other, and the sidebar comes and goes -->
     <Transition name="dock">
-    <WallElevation
-      v-if="elevation && showElevation && !isolated && !showParts && !touring"
-      :key="canvasUi ? 'canvas' : 'form'"
-      class="elev-dock"
-      :quick-target="cellPopEl"
-      :layout="layout"
-      :unit="unit"
-      :selection="selection"
-      :slidable="slidable"
-      :slide-goals="slideGoals"
-      @select="applyDrill"
-      @slide="setSlide"
-    />
+      <WallElevation
+        v-if="showDrawing && !isolated && !showParts && !touring"
+        class="drawing-dock"
+        :class="{ 'over-tray': shell?.topic.value === 'openings' && !isFullscreen }"
+        dock
+        :layout="layout"
+        :unit="unit"
+        :selection="selection"
+        @select="applyDrill"
+        @full="openFullDrawing"
+      />
     </Transition>
   </div>
 </template>
@@ -3035,7 +3007,7 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
   width: 100%;
   height: 100%;
   overflow: hidden;
-  container: viewer / inline-size; /* the elevation dock sizes itself from the canvas width */
+  container: viewer / inline-size;
 }
 .viewer :deep(canvas) {
   display: block;
@@ -3505,32 +3477,6 @@ kbd {
   background: var(--key-bg);
   color: var(--ink-3);
 }
-.elev-dock {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 68px; /* clear the 2D/3D toggle at the bottom centre (44px + gutters) */
-  max-width: 740px; /* a wall is a few hundred px wide at most; keep the dock from stretching across the screen */
-  z-index: 5;
-}
-/* desktop: drawing only, in the bottom-right corner, on the same bottom line as the 2D / 3D toggle
-   (App.vue: centred, bottom 12px). It stays right of the toggle: at most half the canvas less the
-   toggle's half width and a gap. The panel / cell controls are in the sidebar (WallElevation
-   teleports them there). */
-.elev-dock.narrow {
-  left: auto;
-  bottom: 12px;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  width: min(560px, calc(50% - 84px));
-  max-width: none;
-}
-/* a narrow canvas has no room beside the toggle: the dock goes back above it, wider */
-@container viewer (max-width: 860px) {
-  .elev-dock.narrow {
-    bottom: 68px;
-    width: min(560px, calc(100% - 24px));
-  }
-}
 /* the dock rises in from the corner and sinks back (transform + opacity only: cheap on phones) */
 .dock-enter-active,
 .dock-leave-active {
@@ -3958,22 +3904,12 @@ kbd {
     top: 52px;
     left: 8px;
   }
-  .viewer > .elev-dock.narrow {
-    left: 8px;
-    width: auto;
-  }
   .viewer > .parts-dock {
     top: 52px;
     left: 8px;
     right: 8px;
     bottom: 64px;
     width: auto;
-  }
-  .viewer > .elev-dock {
-    left: 8px;
-    right: 8px;
-    bottom: 64px;
-    max-width: none;
   }
   .isolation {
     top: 52px;
@@ -4001,6 +3937,21 @@ kbd {
     display: none;
   }
 }
+/* the selected wall's drawing: bottom right, above the bottom bar (and above the door / window tray) */
+.drawing-dock {
+  position: absolute;
+  right: 12px;
+  bottom: 104px;
+  z-index: 5;
+  width: min(460px, calc(50% - 84px));
+  transition: bottom 0.2s ease;
+}
+.viewer.fill-window > .drawing-dock {
+  bottom: 12px;
+}
+.drawing-dock.over-tray {
+  bottom: 192px;
+}
 /* ---- canvas shell (components/canvas): no toolbar here, and a bar along the bottom ---- */
 .viewer.canvas-ui > .layers-pop,
 .viewer.canvas-ui > .ar-pop,
@@ -4009,12 +3960,6 @@ kbd {
 }
 .viewer.canvas-ui > .parts-dock {
   bottom: 104px;
-}
-/* the drawing keeps its own side panel (there is no sidebar), beside an open topic panel */
-.viewer.canvas-ui > .elev-dock {
-  left: auto;
-  bottom: 104px;
-  width: min(640px, calc(100% - 366px));
 }
 .pop-x {
   display: grid;

@@ -72,7 +72,7 @@ export const FEATURES = Object.freeze([
   f('floor-framed', 'Framed floor', 'Floor', 'deck, joists, piles, foundation, add floor', 'floor'),
   f('floor-height', 'Floor height above ground', 'Floor', 'grade, elevation, raised, deck height', 'floor'),
   f('floor-finish', 'Floor finish', 'Floor', 'covering, wood, tile, carpet, colour, color, surface', 'floor'),
-  f('floor-materials', 'Floor materials', 'Floor, more settings', 'lumber, what it takes, quantities, takeoff', 'floor', MORE),
+  f('floor-materials', 'Floor materials', 'Parts, Floor tab', 'lumber, what it takes, quantities, takeoff, joists', 'floor', { type: 'parts', tab: 'floor' }),
 
   // 3D view tools
   tool('fullscreen', 'Full screen', 'maximize, big, present'),

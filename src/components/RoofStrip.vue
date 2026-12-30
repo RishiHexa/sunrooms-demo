@@ -13,7 +13,7 @@ const props = defineProps({
   unit: { type: String, default: 'in' },
 })
 
-const VBW = 248 // drawing width (a narrower box draws the labels larger at sidebar width)
+const VBW = 248 // drawing width (a narrower box draws the labels larger in a narrow panel)
 const PAD = 2
 const fmt = (v) => (props.unit === 'mm' ? formatMm(v).replace(' mm', '') : formatInches(v))
 

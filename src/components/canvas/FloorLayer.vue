@@ -1,7 +1,7 @@
 <script setup>
 /**
  * Floor topic: framed floor on / off, finish, and the floor height above ground (drag handle at a
- * front corner in 3D, a typed value elsewhere). Same checks as FloorSection.
+ * front corner in 3D, a typed value elsewhere).
  */
 import { computed, ref, watch } from 'vue'
 import ContextBar from './ContextBar.vue'
@@ -82,9 +82,9 @@ const handle = computed(() => opts.value.on && !!overlay.value?.is3d && !!corner
       </template>
     </template>
     <span class="cx-sep" />
-    <button class="cx-btn" type="button" aria-label="More floor settings" title="More floor settings" @click="shell.more('floor')">
-      <span class="material-icons" aria-hidden="true">more_horiz</span>
-      More
+    <button class="cx-btn" type="button" title="What the floor takes: lumber, piles, hangers, sheets" @click="shell.parts('floor')">
+      <span class="material-icons" aria-hidden="true">list_alt</span>
+      Materials
     </button>
   </ContextBar>
   <DragHandle

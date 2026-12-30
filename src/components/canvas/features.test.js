@@ -27,13 +27,13 @@ describe('features', () => {
       expect(x.label && x.where && x.words.length, x.id).toBeTruthy()
       expect(topics, x.id).toContain(x.topic)
       const a = x.action
-      expect(['topic', 'more', 'view', 'show', 'app'], x.id).toContain(a.type)
+      expect(['topic', 'more', 'parts', 'view', 'show', 'app'], x.id).toContain(a.type)
       if (a.type === 'topic' || a.type === 'more') expect(x.topic, x.id).not.toBeNull()
       if (a.type === 'view') expect(VIEW_TOOLS, x.id).toContain(a.tool)
       if (a.type === 'show') expect(['2d', '3d', 'wall'], x.id).toContain(a.view)
       if (a.type === 'app') expect(APP, x.id).toContain(a.name)
     }
-    for (const id of ['panel-limits', 'roof-panel-width', 'floor-materials']) expect(FEATURES.find((x) => x.id === id).action.type).toBe('more')
+    for (const id of ['panel-limits', 'roof-panel-width']) expect(FEATURES.find((x) => x.id === id).action.type).toBe('more')
   })
 
   it('finds by prefix of label, synonym or place', () => {
