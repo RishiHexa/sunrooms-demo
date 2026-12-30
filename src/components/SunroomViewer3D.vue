@@ -1414,8 +1414,8 @@ watch(rz.readout, (r) => {
 // resize grips) and every panel the copied configuration can be pasted onto (pasteTargets: the
 // real paste works and changes something), on every wall, gets an icon-only apply button at the
 // centre of its main cell; its tooltip says what will change, a click pastes (one undo step).
-// Panels it cannot go on get no mark. The copied cell shows an icon-only "Copied" badge, a pasted
-// panel a brief check. Done (top bar) or Esc ends the mode.
+// Panels it cannot go on get a grey mark whose tooltip (and click) says why. The copied cell shows an
+// icon-only "Copied" badge, a pasted panel a brief check. Done (top bar) or Esc ends the mode.
 // Positions are cell centres from the layout openings and panelRows, like the tabs; nothing is
 // read from the 3D geometry.
 // ---------------------------------------------------------------------------
@@ -1490,7 +1490,7 @@ function syncCopyMarks() {
   if (!copyState.active) {
     const s = copySrc.value
     if (s) {
-      const tip = `Copy this panel's formatting\n${s.label}${s.widthNote ? `\n${s.widthNote}` : ''}`
+      const tip = `Copy this panel's formatting\n${s.label}`
       add(s, copyButton('start', 'content_copy', "Copy this panel's formatting", tip), () => copy.start(s))
     }
   } else if (src) {
@@ -1498,6 +1498,10 @@ function syncCopyMarks() {
     for (const t of copy.targets.value) {
       const tip = `${wallName(t.wall)} wall, ${t.title}`
       add(t, copyButton('apply', 'check', `Paste here: ${tip}`, tip), () => copy.paste(t))
+    }
+    for (const t of copy.blocked.value) {
+      const tip = `${wallName(t.wall)} wall, ${t.title}`
+      add(t, copyButton('blocked', 'block', tip), () => copy.paste(t))
     }
     if (copyState.last) add(copyState.last, copyButton('done', 'check_circle', 'Pasted'))
   }
@@ -2960,10 +2964,11 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
     <div v-if="copyState.active && copyState.source" class="copy-bar" role="status">
       <div class="copy-row">
         <span class="material-icons copy-ico" aria-hidden="true">content_copy</span>
-        <span class="copy-what" :title="copyState.source.widthNote ?? ''">
+        <span class="copy-what" title="The cells and rail heights are copied. Every panel keeps its own width where the type allows it.">
           Copying <b>{{ copyState.source.label }}</b> —
           <template v-if="copyOk">click <span class="material-icons copy-check" aria-hidden="true">check</span> on a panel to paste</template>
-          <template v-else>no other panel can take it</template>
+          <template v-else-if="copy.blocked.value.length">no other panel can take it</template>
+          <template v-else>every other panel already matches</template>
         </span>
         <span v-if="copyState.applied.length" class="copy-n">{{ copyState.applied.length }} applied</span>
         <button class="copy-done" type="button" title="Back to normal mode (Esc)" @click="copy.stop()">
@@ -3788,6 +3793,16 @@ kbd {
 .viewer :deep(.copy3d.apply:hover) {
   background: #1b5e20;
   box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.35), 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.viewer :deep(.copy3d.blocked) {
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #6b7280;
+  cursor: help;
 }
 .viewer :deep(.copy3d.src) {
   background: var(--acc-fill);

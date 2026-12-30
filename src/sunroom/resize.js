@@ -51,8 +51,10 @@ export function jointUnlockEdits(wall, k) {
  * standard as a "non-standard" size. `null` = nothing to change.
  * @param name 'knee' | 'transom'
  * @param start the value at the start of the drag (what the layout showed)
+ * @param snaps values that line up with other panels (railSnapTargets)
+ * @param reach how near (inches) a snap value must be to win over the grid
  */
-export function railPatch(name, start, dz, step, spec, snaps = []) {
+export function railPatch(name, start, dz, step, spec, snaps = [], reach = SNAP_REACH) {
   const field = name === 'knee' ? 'kneeTop' : 'transomClear'
   const standard = name === 'knee' ? spec.kneeRailTopAbovePanelBottom : spec.transomClearFin
   const raw = name === 'knee' ? start + dz : start - dz
@@ -61,7 +63,7 @@ export function railPatch(name, start, dz, step, spec, snaps = []) {
   let best = null
   for (const c of snaps) {
     const dist = Math.abs(c - raw)
-    if (dist <= step * SNAP_STEPS && (best == null || dist < best.dist)) best = { v: c, dist }
+    if (dist <= reach && (best == null || dist < best.dist)) best = { v: c, dist }
   }
   if (best) next = best.v
   if (Math.abs(next - start) < EPS) return null
@@ -76,8 +78,8 @@ export function railPatch(name, start, dz, step, spec, snaps = []) {
  * height (clearance = that panel's reference top - height), keeping them aligned.
  * @returns {{ k, patch }[] | null} null = nothing to change
  */
-export function railEdits(wall, ks, k, name, start, dz, step, spec, snaps = []) {
-  const patch = railPatch(name, start, dz, step, spec, snaps)
+export function railEdits(wall, ks, k, name, start, dz, step, spec, snaps = [], reach = SNAP_REACH) {
+  const patch = railPatch(name, start, dz, step, spec, snaps, reach)
   if (!patch) return null
   if (name !== 'transom' || ks.length < 2) return ks.map((j) => ({ k: j, patch }))
   const tr = (p) => p?.rails.find((r) => r.name === 'transom' && r.fits)
@@ -93,8 +95,48 @@ export function railEdits(wall, ks, k, name, start, dz, step, spec, snaps = []) 
   return edits
 }
 
-/** A rail drag snaps to another panel's rail when within this many drag steps (3 x 1/8" = 3/8"). */
-export const SNAP_STEPS = 3
+/**
+ * A rail drag snaps to the same rail of another panel when within this many inches of it. That is
+ * the least: on a small drawing the reach grows to SNAP_PX on screen, up to SNAP_REACH_MAX.
+ * Pointer feel only, not product values.
+ */
+export const SNAP_REACH = 1.5
+export const SNAP_REACH_MAX = 4
+export const SNAP_PX = 12
+
+/** Snap reach in inches where SNAP_PX on screen cover `inches` of the wall (null = not known). */
+export const snapReach = (inches) => (Number.isFinite(inches) ? Math.min(SNAP_REACH_MAX, Math.max(SNAP_REACH, Math.abs(inches))) : SNAP_REACH)
+
+/** Numbers (from 1) of the other panels whose rail `name` is drawn at the same height as panel k's. */
+export function railInLine(wall, k, name) {
+  const top = (p) => p?.rails.find((r) => r.name === name && r.fits)?.bodyTop
+  const mine = top(wall.panels[k])
+  if (mine == null) return []
+  return wall.panels.flatMap((p, j) => (j !== k && top(p) != null && Math.abs(top(p) - mine) < 1e-6 ? [j + 1] : []))
+}
+
+/**
+ * Size edits that keep every transom where it was after panel widths changed. The stored clearance
+ * is measured down from the panel's own top, so under a sloped top a joint that moves would take the
+ * transom up or down with it. Under a level top there is nothing to do.
+ * @param before the laid-out wall before the change
+ * @param after  the laid-out wall after it (same panel count, else nothing is held)
+ * @param skip   panels whose transom is not held (it was set on purpose)
+ * @returns {{ k, patch: { transomClear } }[]}
+ */
+export function transomHoldEdits(before, after, spec, skip = []) {
+  if (!before || !after || before.panels.length !== after.panels.length) return []
+  const edits = []
+  after.panels.forEach((p, k) => {
+    if (skip.includes(k)) return
+    const was = before.panels[k].rails.find((r) => r.name === 'transom' && r.fits)
+    const now = p.rails.find((r) => r.name === 'transom')
+    if (!was || !now || Math.abs(now.bodyTop - was.bodyTop) < EPS) return
+    const clear = p.transomClear + now.bodyTop - was.bodyTop
+    edits.push({ k, patch: { transomClear: Math.abs(clear - spec.transomClearFin) < EPS ? null : clear } })
+  })
+  return edits
+}
 
 /**
  * Field values (kneeTop / transomClear of panel k) that put this panel's rail at the same height

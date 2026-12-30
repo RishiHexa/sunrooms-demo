@@ -17,7 +17,7 @@
  */
 import { computeLayout, combinedLimits, panelOption, panelSizeWithDoors, supportsTransom } from './layout.js'
 import { setPanelCount, setPanelOption, setPanelSize } from '../floorplan/geometry.js'
-import { transomAlignEdits } from './resize.js'
+import { transomAlignEdits, transomHoldEdits } from './resize.js'
 import { effectivePanelSpec } from './panelLimits.js'
 
 const wallOf = (layout, i) => layout.walls.find((w) => w.index === i) ?? null
@@ -128,6 +128,8 @@ export function choosePanelSize(plan, i, k, patch, spec) {
  * error if the finished result has it (a step on its own may pass through a state that would be
  * refused, e.g. widening one panel before its neighbour is narrowed). Used by the drag handles
  * that move a joint between two panels.
+ * A width change keeps every transom of the wall at its height (holdTransoms): under a sloped top
+ * the clearance changes instead. A panel whose patch sets its own transomClear is left to that.
  * @param edits [{ k, patch }]  patch as in setPanelSize
  * @returns {{ ok: true, plan } | { ok: false, error: string }}  plan is the input object when edits is empty
  */
@@ -142,10 +144,30 @@ export function choosePanelSizeEdits(plan, i, edits, spec) {
     if (!res.ok) return res
     cur = res.plan
   }
+  if (edits.some((e) => e.patch.width !== undefined)) {
+    const held = holdTransoms(lw, cur, i, spec, edits.filter((e) => e.patch.transomClear !== undefined).map((e) => e.k))
+    if (!held.ok) return held
+    cur = held.plan
+  }
   const mine = (l) => l.errors.filter((e) => e.wall === i).map((e) => e.message)
   const before = new Set(mine(lay))
   const added = mine(computeLayout(cur, spec)).filter((m) => !before.has(m))
   if (added.length) return { ok: false, error: added[0] }
+  return { ok: true, plan: cur }
+}
+
+/**
+ * Put the transoms of wall i back at the heights they have in `before` (its laid-out wall before a
+ * width change), see transomHoldEdits. Same plan object when none moved.
+ * @returns {{ ok: true, plan } | { ok: false, error: string }}
+ */
+export function holdTransoms(before, plan, i, spec, skip = []) {
+  let cur = plan
+  for (const { k, patch } of transomHoldEdits(before, wallOf(computeLayout(plan, spec), i), spec, skip)) {
+    const res = setPanelSize(cur, i, k, patch, before.count)
+    if (!res.ok) return { ok: false, error: `Panel ${k + 1}: the transom no longer fits under the sloped top at its height. Lower the transom first.` }
+    cur = res.plan
+  }
   return { ok: true, plan: cur }
 }
 

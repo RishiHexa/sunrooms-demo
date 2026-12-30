@@ -267,7 +267,7 @@ const dockMsg = computed(() => multiWall.value || !!actionError.value || !!notic
 // actions are hidden, clicks on the drawing do nothing, and every panel of this wall the copied
 // configuration can be pasted onto (pasteTargets) gets an apply mark at the centre of its main
 // cell, with a tooltip saying what will change; a click pastes it (one undo step). Panels it
-// cannot go on get no mark.
+// cannot go on get a grey mark that says why.
 const copy = useCopyFormat()
 const copyState = copy.state
 const copying = computed(() => copyState.active)
@@ -278,6 +278,7 @@ const onThisWall = (c) => !!c && c.wall === props.selection.wall
 const copyMarks = computed(() =>
   copying.value ? copy.targets.value.filter(onThisWall).map((t) => ({ ...t, row: cellRow(t.panel, t.role) })).filter((t) => t.row) : [],
 )
+const blockedMarks = computed(() => (copying.value ? copy.blocked.value.filter(onThisWall).map((t) => ({ ...t, row: cellRow(t.panel, t.role) })).filter((t) => t.row) : []))
 const copySrcRow = computed(() => (copying.value && onThisWall(copyState.source) ? cellRow(copyState.source.panel, copyState.source.role) : null))
 const copyLastRow = computed(() => (onThisWall(copyState.last) ? cellRow(copyState.last.panel, copyState.last.role) : null))
 const copyOkHere = computed(() => copyMarks.value.length)
@@ -499,6 +500,11 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
               <title>{{ t.title }}</title>
               <circle :cx="t.row.cx" :cy="t.row.cy" r="11" />
               <path :transform="`translate(${t.row.cx}, ${t.row.cy})`" :d="CHECK_D" />
+            </g>
+            <g v-for="t in blockedMarks" :key="'cb' + t.panel" class="copy-mark blocked" role="button" :aria-label="t.title" @click.stop="copy.paste(t)" @dblclick.stop>
+              <title>{{ t.title }}</title>
+              <circle :cx="t.row.cx" :cy="t.row.cy" r="9" />
+              <path :transform="`translate(${t.row.cx}, ${t.row.cy})`" d="M-3.5,-3.5 L3.5,3.5" />
             </g>
             <g v-if="copyLastRow" :key="'done' + copyState.last.id" class="copy-last">
               <circle :cx="copyLastRow.cx" :cy="copyLastRow.cy" r="11" />
@@ -1107,7 +1113,14 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   stroke-width: 2;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
 }
-.copy-mark:hover circle {
+.copy-mark.blocked {
+  cursor: help;
+}
+.copy-mark.blocked circle,
+.copy-mark.blocked:hover circle {
+  fill: #6b7280;
+}
+.copy-mark:not(.blocked):hover circle {
   fill: #1b5e20;
 }
 .copy-mark path,

@@ -303,7 +303,7 @@ const copySrc = computed(() => (copy.state.active ? null : copySourceOf(selectio
       <button v-if="slide" class="cx-btn" type="button" title="Only in this view" @click="slide.toggle()">{{ slide.open ? 'Close window' : 'Open window' }}</button>
       <template v-if="copySrc">
         <span class="cx-sep" />
-        <button class="cx-btn" type="button" :title="`Copy this panel to other panels${copySrc.widthNote ? `. ${copySrc.widthNote}` : ''}`" @click="copy.start(copySrc)">
+        <button class="cx-btn" type="button" title="Copy this panel's cells and rail heights to other panels, whatever their width" @click="copy.start(copySrc)">
           <span class="material-icons" aria-hidden="true">content_copy</span>Copy to
         </button>
       </template>

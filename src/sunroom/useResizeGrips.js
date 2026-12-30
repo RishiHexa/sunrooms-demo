@@ -21,7 +21,7 @@ import { computed, onBeforeUnmount, shallowRef } from 'vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { formatMm } from '../floorplan/units.js'
 import { choosePanelSizeEdits, choosePanelSizes } from './panelOptions.js'
-import { jointEdits, jointUnlockEdits, railEdits, railSnapTargets, stepFor } from './resize.js'
+import { jointEdits, jointUnlockEdits, railEdits, railInLine, railSnapTargets, snapReach, SNAP_PX, stepFor } from './resize.js'
 
 export const RAIL_FIELD = Object.freeze({ knee: 'kneeTop', transom: 'transomClear' })
 export const RAIL_LABEL = Object.freeze({ knee: 'Knee rail', transom: 'Transom' })
@@ -82,8 +82,13 @@ export function useResizeGrips({ wall, spec, unit, selected, onStart = () => {},
       res = je.ok ? choosePanelSizeEdits(d.before, d.wall.index, je.edits, spec()) : je
     } else {
       // snap to the same rail on the other panels (hold Alt to place it freely)
-      const edits = railEdits(d.wall, d.ks, d.k, d.name, d.start, m.dz, step.value, spec(), ev.altKey ? [] : d.snaps)
-      res = edits ? choosePanelSizeEdits(d.before, d.wall.index, edits, spec()) : { ok: true, plan: d.before }
+      const at = (snaps) => {
+        const edits = railEdits(d.wall, d.ks, d.k, d.name, d.start, m.dz, step.value, spec(), snaps, d.reach)
+        return edits ? choosePanelSizeEdits(d.before, d.wall.index, edits, spec()) : { ok: true, plan: d.before }
+      }
+      const snaps = ev.altKey ? [] : d.snaps
+      res = at(snaps)
+      if (!res.ok && snaps.length) res = at([]) // the other panel's height does not fit here: follow the pointer
     }
     if (res.ok) {
       preview(res.plan)
@@ -112,7 +117,8 @@ export function useResizeGrips({ wall, spec, unit, selected, onStart = () => {},
     const ks = railTargets(k, name)
     const w = wall()
     const snaps = w ? railSnapTargets(w, k, name, spec(), ks.includes(k) ? ks : [k, ...ks]) : []
-    begin(e, { id: `r${k}${name}`, kind: 'rail', k, name, ks, start: railValue(k, name), snaps }, measure)
+    const reach = snapReach(measure({ clientX: e.clientX, clientY: e.clientY - SNAP_PX })?.dz) // that many pixels, in wall inches
+    begin(e, { id: `r${k}${name}`, kind: 'rail', k, name, ks, start: railValue(k, name), snaps, reach }, measure)
   }
 
   // ---- one-off edits (keyboard, double-click): one undo step each, refusals reported ---------------
@@ -157,6 +163,11 @@ export function useResizeGrips({ wall, spec, unit, selected, onStart = () => {},
     applyOnce(choosePanelSizes(plan.value, wallIndex(), railTargets(k, name), { [RAIL_FIELD[name]]: null }, spec()))
   }
 
+  /** " · in line with P1, P3": the panels (not dragged along) whose rail this one now lines up with. */
+  function inLine(w, d) {
+    const ns = railInLine(w, d.k, d.name).filter((n) => !d.ks.includes(n - 1))
+    return ns.length ? ` · in line with ${ns.map((n) => `P${n}`).join(', ')}` : ''
+  }
   /** Size read-out of the drag in progress (from the live layout). */
   const readout = computed(() => {
     const d = drag.value
@@ -166,14 +177,14 @@ export function useResizeGrips({ wall, spec, unit, selected, onStart = () => {},
       ? 'Limit reached'
       : d.kind === 'joint'
         ? `${exact(w.panels[d.k].width)} | ${exact(w.panels[d.k + 1]?.width ?? 0)}`
-        : `${RAIL_LABEL[d.name]} ${exact(railValue(d.k, d.name) ?? 0)}`
+        : `${RAIL_LABEL[d.name]} ${exact(railValue(d.k, d.name) ?? 0)}${inLine(w, d)}`
     return { id: d.id, kind: d.kind, k: d.k, name: d.name, text, error: !!d.error }
   })
 
   const jointTitle = (k) => `Drag to resize panels ${k + 1} and ${k + 2} (their widths lock) · double-click to unlock · arrow keys nudge`
   const railTitle = (k, name) => {
     const n = railTargets(k, name).length
-    return `Drag to move the ${RAIL_LABEL[name].toLowerCase()}${n > 1 ? ` on ${n} selected panels` : ''} · double-click to reset to standard · arrow keys nudge`
+    return `Drag to move the ${RAIL_LABEL[name].toLowerCase()}${n > 1 ? ` on ${n} selected panels` : ''} · snaps in line with the other panels (hold Alt to place it freely) · double-click to reset to standard · arrow keys nudge`
   }
 
   return { drag, dragging, readout, beginJoint, beginRail, keyJoint, keyRail, resetJoint, resetRail, railTargets, railValue, jointTitle, railTitle }

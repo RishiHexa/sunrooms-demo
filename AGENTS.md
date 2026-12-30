@@ -53,6 +53,11 @@ It only runs left to right. Nothing in 3D, and no rendered geometry, feeds back 
   (`setWallLength`). `walls[i].orientation` is retired and always null; `locked` is set by the user only.
 - **Panel edits** go through `panelOptions.js` (`choosePanelOption`, `choosePanelSize`, ...), which
   refuses anything that would leave a wall unbuildable. Do not write `walls[i].windows` directly.
+- **Rail heights:** `transomClear` is stored down from the panel's own top, so under a sloped top it is not a
+  height. Compare and align transoms by their laid-out `bodyTop`. A width change holds that height
+  (`holdTransoms`), and rail drags snap to other panels' rails (`SNAP_REACH` in `resize.js`).
+- **Copying a panel** (`copyFormat.js`) moves its cells and rail heights, never its width. Only when the type does
+  not fit does a paste change a width, a panel count or a lock, and then it says so.
 - `App.vue` provides `wall3d`, `select3d` and `layers3d`, shared by the plan, 3D view, wall drawing and canvas
   controls, plus `canvasShell` and `canvasOverlay` (see `overlay.js`).
 - **There is no form.** The small wall drawing in the corner of the 3D view is there on purpose: keep it. Everything is edited on the plan, the 3D view or that drawing. Rarely used

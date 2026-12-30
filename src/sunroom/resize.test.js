@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { computeLayout } from './layout.js'
 import { SPEC_4SEASON as S } from './spec4season.js'
 import { alignTransoms, choosePanelOption, choosePanelSize, choosePanelSizeEdits, choosePanelSizes } from './panelOptions.js'
-import { jointEdits, jointUnlockEdits, railEdits, railPatch, railSnapTargets, snapTo, stepFor } from './resize.js'
+import { jointEdits, jointUnlockEdits, railEdits, railInLine, railPatch, railSnapTargets, SNAP_REACH, SNAP_REACH_MAX, snapReach, snapTo, stepFor } from './resize.js'
 
 function room(w, d, opts = {}) {
   return {
@@ -203,7 +203,7 @@ describe('transom alignment and rail snapping on a raked wall', () => {
     expect(b).toBeCloseTo(a, 9)
   })
 
-  it('rail drag snaps to the same rail of another panel within 3/8", otherwise to the grid', () => {
+  it('rail drag snaps to the same rail of another panel within reach, otherwise to the grid', () => {
     const { plan } = alignTransoms(raked([{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }]), SIDE, [0, 1], S)
     const w = wallOf(computeLayout(plan, S), SIDE)
     const snaps = railSnapTargets(w, 1, 'transom', S)
@@ -211,11 +211,49 @@ describe('transom alignment and rail snapping on a raked wall', () => {
     // other panel's rail expressed as panel 2's own clearance == panel 2's current clearance (aligned)
     expect(snaps[0]).toBeCloseTo(w.panels[1].transomClear, 9)
     const start = w.panels[1].transomClear
-    const near = railPatch('transom', start, 0.3, STEP, S, snaps) // 0.3" up: within reach of the snap target? target is at start
+    const near = railPatch('transom', start, SNAP_REACH - 0.01, STEP, S, snaps) // the target is at start
     expect(near).toBe(null) // snapped back onto the aligned height = unchanged
     const far = railPatch('transom', start, 2, STEP, S, snaps)
     expect(far.transomClear).toBeCloseTo(snapTo(start - 2, STEP), 9)
     expect(railPatch('transom', start, 0.3, STEP, S, [])).not.toBe(null) // Alt / no targets: free grid
+  })
+
+  it('the reach follows the size on screen, between its two limits', () => {
+    expect(snapReach(0.5)).toBe(SNAP_REACH)
+    expect(snapReach(-2.5)).toBe(2.5)
+    expect(snapReach(50)).toBe(SNAP_REACH_MAX)
+    expect(snapReach(undefined)).toBe(SNAP_REACH)
+  })
+
+  it('moving a joint, typing a width or unlocking keeps every transom at its height', () => {
+    const windows = [{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }]
+    const flipped = { ...raked(windows) }
+    for (const side of [1, 3]) { // rising to one side and to the other
+      const plan = side === 1 ? alignTransoms(raked(windows), 1, [0, 1], S).plan : alignTransoms({ ...flipped, walls: room(216, 144, { panels: { 3: 2 }, windows: { 3: windows } }).walls }, 3, [0, 1], S).plan
+      const at = (p) => wallOf(computeLayout(p, S), side)
+      const tops = (p) => at(p).panels.map((x) => x.rails.find((q) => q.name === 'transom').bodyTop)
+      const [a, b] = tops(plan)
+      expect(a).toBeCloseTo(b, 9)
+      for (const d of [-4, -1, 2, 4]) {
+        const je = jointEdits(at(plan), 0, d, STEP)
+        const res = choosePanelSizeEdits(plan, side, je.edits, S)
+        expect(res.ok).toBe(true)
+        expect(at(res.plan).panels[0].width).not.toBeCloseTo(at(plan).panels[0].width, 3)
+        for (const x of tops(res.plan)) expect(x).toBeCloseTo(a, 9)
+        expect(railInLine(at(res.plan), 0, 'transom')).toEqual([2])
+        const back = choosePanelSizeEdits(res.plan, side, jointUnlockEdits(at(res.plan), 0), S)
+        for (const x of tops(back.plan)) expect(x).toBeCloseTo(a, 9)
+      }
+    }
+  })
+
+  it('a clearance set together with the width wins; a level top stores no clearance', () => {
+    const plan = raked([{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }])
+    const r = choosePanelSizeEdits(plan, SIDE, [{ k: 1, patch: { width: 66, transomClear: 15 } }], S)
+    expect(wallOf(computeLayout(r.plan, S), SIDE).panels[1].transomClear).toBe(15)
+    const flat = room(216, 144, { panels: { 2: 3 }, windows: { 2: [{ type: 'fixed', transom: true }, { type: 'fixed', transom: true }] } })
+    const f = choosePanelSize(flat, FRONT, 0, { width: 60 }, S)
+    expect(f.plan.walls[FRONT].sizes).toEqual([{ width: 60, kneeTop: null, transomClear: null }])
   })
 
   it('knee snap target is the other panel\'s knee height above the panel bottom', () => {

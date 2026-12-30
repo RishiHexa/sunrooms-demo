@@ -2,16 +2,17 @@ import { computed, reactive } from 'vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useSunroom } from './useSunroom.js'
 import { mainRoleOf } from './rows.js'
-import { pasteFormat, pasteTargets } from './copyFormat.js'
+import { pasteFormat, pasteOffers } from './copyFormat.js'
 
 /**
  * Copy-formatting mode, shared by the 3D view, the wall elevation and the cursor chip
  * (module-level, like floorplan/useWallEditor.js's plan). UI state only: nothing here is stored on
  * the plan. Each paste is one all-or-nothing edit through sunroom/copyFormat.js pasteFormat
- * (choosePanelOption + choosePanelSize) committed as one undo step.
+ * committed as one undo step.
  *
  *   start(source)  enter the mode holding source = copySourceOf(...) (a whole panel's configuration)
- *   paste(target)  paste onto one target of `targets`; refused pastes store nothing
+ *   paste(target)  paste onto one target of `targets`; refused pastes store nothing and say why (also
+ *                  used for the `blocked` panels, whose mark is there to give the reason)
  *   stop()         back to normal mode ("Done applying", Esc, view closed)
  */
 const { plan, commit } = useFloorPlan()
@@ -19,7 +20,7 @@ const { layout } = useSunroom()
 
 const state = reactive({
   active: false,
-  source: null, // copySourceOf(...): { wall, panel, role, option, sizes, door, width, label, ... }
+  source: null, // copySourceOf(...): { wall, panel, role, option, sizes, transomTop, door, label, ... }
   applied: [], // [{ wall, panel, role }] pasted this session, in order
   last: null, // { wall, panel, role, id } the panel just pasted (brief "applied" mark)
   message: null, // { kind: 'error' | 'notice', text } from the last paste
@@ -27,10 +28,11 @@ const state = reactive({
 let lastTimer = 0
 let pasteId = 0
 
+const offers = computed(() => (state.active && state.source ? pasteOffers(plan.value, state.source, layout.value.spec) : { targets: [], blocked: [] }))
 /** Panels the held formatting can be pasted onto, for the current plan (every wall). */
-const targets = computed(() =>
-  state.active && state.source ? pasteTargets(plan.value, layout.value, state.source, layout.value.spec) : [],
-)
+const targets = computed(() => offers.value.targets)
+/** Panels it would change but cannot go on, each with its `error` (every wall). */
+const blocked = computed(() => offers.value.blocked)
 
 function start(source) {
   if (!source) return
@@ -72,5 +74,5 @@ function paste(target) {
 }
 
 export function useCopyFormat() {
-  return { state, targets, start, stop, paste }
+  return { state, targets, blocked, start, stop, paste }
 }
