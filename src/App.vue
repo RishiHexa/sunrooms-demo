@@ -11,9 +11,13 @@ import { setPanelCount } from './floorplan/geometry.js'
 import CanvasBar from './components/canvas/CanvasBar.vue'
 import TopicPanel from './components/canvas/TopicPanel.vue'
 import CanvasLayers from './components/canvas/CanvasLayers.vue'
+import FindBox from './components/canvas/FindBox.vue'
+import ProblemPins from './components/canvas/ProblemPins.vue'
+import FirstTip from './components/canvas/FirstTip.vue'
 import WallView from './components/canvas/WallView.vue'
 import { useIsPhone } from './useMedia.js'
 import { useCanvasUi } from './useCanvasUi.js'
+import { useViewPrefs } from './useViewPrefs.js'
 import { useTheme } from './useTheme.js'
 import { downloadConfig, readConfigFile } from './floorplan/saveLoadFile.js'
 import { useLook } from './sunroom/useLook.js'
@@ -24,8 +28,9 @@ import { ALL_LAYERS_ON } from './sunroom/layers.js'
 import { buildShareUrl, decodeShare, shareFromHash } from './floorplan/shareLink.js'
 
 const { isDark, toggleTheme } = useTheme()
-const { plan, unit, commit, loadConfig, canUndo, canRedo } = useFloorPlan()
+const { plan, unit, commit, loadConfig, undo, redo, canUndo, canRedo } = useFloorPlan()
 const { look, setLook } = useLook()
+const { showDimensions } = useViewPrefs()
 const { layout, roof } = useSunroom()
 
 const view = ref('2d') // '2d' | '3d' | 'wall' (canvas shell only: the flat wall drawing)
@@ -121,10 +126,70 @@ provide('canvasOverlay', overlay)
 provide('canvasShell', { topic, view, more: (id) => ((topic.value = id), (more.value = true)), show, say })
 watch(topic, () => (more.value = false), { flush: 'sync' })
 const touringNow = computed(() => touring.value && view.value === '3d')
+/** Topics whose parts are not drawn in the plan (or, for all but the panels, in the wall drawing). */
+const NEEDS_3D = { openings: ['2d'], roof: ['2d', 'wall'], floor: ['2d', 'wall'], colors: ['2d', 'wall'], walls: ['wall'] }
+let lookFor = null // what to turn the camera to once the 3D view can
 function openTopic(id) {
+  if (NEEDS_3D[id]?.includes(view.value)) show('3d')
   topic.value = id
   if (id) viewer.value?.closePanels()
-  if (id === 'roof' || id === 'floor') nextTick(() => overlay.value?.lookAt?.(id))
+  lookFor = id === 'roof' || id === 'floor' ? id : null
+  nextTick(lookNow)
+}
+function lookNow() {
+  if (!lookFor || !overlay.value?.lookAt) return
+  overlay.value.lookAt(lookFor)
+  lookFor = null
+}
+watch(overlay, () => nextTick(lookNow))
+
+// ---- search (features.js): go to the feature, and say where it is so next time needs no search ----
+const pins = ref(null)
+let waitingTool = null
+function runFeature(f) {
+  const a = f.action
+  if (a.type === 'view') return runViewTool(a.tool)
+  if (a.type === 'app') return APP_ACTIONS[a.name]()
+  if (a.type === 'show') show(a.view)
+  if (a.type === 'show') topic.value = f.topic
+  else openTopic(f.topic)
+  if (a.type === 'more') more.value = true
+  say('ok', `${f.label}. ${f.where}.`)
+}
+/** Run a 3D view tool, opening 3D first; a tool that is not ready yet runs as soon as it is. */
+function runViewTool(id) {
+  waitingTool = id
+  show('3d')
+  nextTick(tryTool)
+}
+function tryTool() {
+  const t = waitingTool && viewer.value?.tools.find((x) => x.id === waitingTool)
+  if (!t || t.disabled) return
+  waitingTool = null
+  runTool(t)
+}
+watch(() => viewer.value?.tools, () => nextTick(tryTool))
+watch(view, (v) => {
+  if (v !== '3d') waitingTool = null
+})
+/** Undo / redo through the view on screen, which also tidies up its own open editor. */
+const step = (name) => (activeView.value?.[name] ?? { undo, redo }[name])()
+const APP_ACTIONS = {
+  save: onSave,
+  open: () => fileInput.value.click(),
+  pdf: () => onPdf(),
+  'parts-excel': () => onParts(),
+  undo: () => step('undo'),
+  redo: () => step('redo'),
+  fit: () => activeView.value?.fit(true),
+  dimensions: () => (showDimensions.value = !showDimensions.value),
+  units: () => (unit.value = unit.value === 'in' ? 'mm' : 'in'),
+  theme: () => toggleTheme(),
+  summary: () => openTopic('summary'),
+}
+function toggleSummary() {
+  openTopic(topic.value === 'summary' ? null : 'summary')
+  if (topic.value && layout.value.errors.length) nextTick(() => pins.value?.focusFirst())
 }
 // picking on the model or in the wall drawing opens what was picked
 watch(
@@ -304,10 +369,10 @@ function onCount(wallIndex, count) {
       <span class="logo" aria-hidden="true"><span class="material-icons">home</span></span>
       <span class="brand">Sunroom Configurator</span>
       <template v-if="canvasUi">
-        <button class="file-btn icon-only" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" :disabled="!canUndo" @click="activeView?.undo()">
+        <button class="file-btn icon-only" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" :disabled="!canUndo" @click="step('undo')">
           <span class="material-icons" aria-hidden="true">undo</span>
         </button>
-        <button class="file-btn icon-only" type="button" aria-label="Redo" title="Redo (Ctrl+Y)" :disabled="!canRedo" @click="activeView?.redo()">
+        <button class="file-btn icon-only" type="button" aria-label="Redo" title="Redo (Ctrl+Y)" :disabled="!canRedo" @click="step('redo')">
           <span class="material-icons" aria-hidden="true">redo</span>
         </button>
         <div v-show="!touringNow" class="view-switch" role="group" aria-label="View">
@@ -316,6 +381,7 @@ function onCount(wallIndex, count) {
           <button type="button" :class="{ on: view === 'wall' }" :aria-pressed="view === 'wall'" @click="show('wall')">Wall drawing</button>
         </div>
       </template>
+      <FindBox v-if="canvasUi" v-show="!touringNow" class="find-slot" @run="runFeature" />
       <div class="file-actions">
         <button v-if="!canvasUi && !isPhone" class="file-btn" type="button" title="Try the full-width layout without the sidebar" @click="uiMode = 'canvas'">
           <span class="material-icons" aria-hidden="true">fullscreen</span>
@@ -328,7 +394,7 @@ function onCount(wallIndex, count) {
           type="button"
           :aria-expanded="topic === 'summary'"
           title="Build summary: sizes, walls and problems"
-          @click="openTopic(topic === 'summary' ? null : 'summary')"
+          @click="toggleSummary"
         >
           <span class="material-icons" aria-hidden="true">{{ layout.errors.length ? 'error' : 'summarize' }}</span>
           <span class="file-label">{{ layout.errors.length ? `${layout.errors.length} problem${layout.errors.length === 1 ? '' : 's'}` : 'Summary' }}</span>
@@ -457,6 +523,8 @@ function onCount(wallIndex, count) {
         <WallView v-if="canvasUi && view === 'wall'" :layout="layout" :unit="unit" />
         <template v-if="canvasUi && !touringNow">
           <CanvasLayers :layout="layout" :unit="unit" />
+          <ProblemPins ref="pins" :layout="layout" :unit="unit" />
+          <FirstTip :view="view" :busy="!!topic" />
           <TopicPanel
             v-if="topic === 'summary' || (topic && more)"
             :topic="topic"

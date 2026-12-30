@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
 import {
@@ -76,6 +76,19 @@ function fitToView(animated = false) {
   Object.assign(view, to)
 }
 
+/** The room was resized (not dragged) past the edges of the view: fit it again. */
+let shape = ''
+const shapeOf = () => JSON.stringify(bounds(plan.value))
+function keepInView(animated) {
+  if (pointer || !size.w || !size.h || shape === shapeOf()) return
+  shape = shapeOf()
+  const b = bounds(plan.value)
+  const s = view.scale
+  const over = b.minX * s + view.tx < 0 || b.minY * s + view.ty < 0 || b.maxX * s + view.tx > size.w || b.maxY * s + view.ty > size.h - BAR_SPACE_PX
+  if (over) fitToView(animated)
+}
+watch(plan, () => canvasUi.value && keepInView(true), { flush: 'post' })
+
 let resizeObserver
 let fitted = false
 let lastRect = null // the canvas position in the window, to keep the plan still when the canvas edge moves
@@ -93,8 +106,9 @@ onMounted(() => {
     if (r.width && r.height) lastRect = { left: r.left, top: r.top }
     if (!fitted && size.w && size.h) {
       fitted = true
+      shape = shapeOf()
       fitToView()
-    }
+    } else if (canvasUi.value) keepInView(false) // resized in another view
   })
   resizeObserver.observe(root.value)
   window.addEventListener('keydown', onKeyDown)
@@ -373,6 +387,7 @@ function onPointerMove(e) {
   }
   if (pointer.kind === 'pan') {
     if (touches.size && !touches.has(e.pointerId)) return
+    pointer.moved ||= Math.hypot(p.x - pointer.start.x, p.y - pointer.start.y) >= DRAG_START_PX
     view.tx = pointer.tx + (p.x - pointer.start.x)
     view.ty = pointer.ty + (p.y - pointer.start.y)
     const t = performance.now()
@@ -418,7 +433,7 @@ function onPointerUp(e) {
     if (touches.size === 1 && pointer?.kind === 'pinch') {
       // one finger lifted: keep panning with the remaining finger, no jump
       const [rest] = touches.values()
-      pointer = { kind: 'pan', start: rest, tx: view.tx, ty: view.ty }
+      pointer = { kind: 'pan', start: rest, tx: view.tx, ty: view.ty, moved: true }
       return
     }
     if (touches.size > 0) return
@@ -426,6 +441,11 @@ function onPointerUp(e) {
   if (pointer?.kind === 'vertex' || pointer?.kind === 'wall') {
     commitFrom(pointer.before)
     if (pointer.lastError) flash(pointer.lastError)
+  }
+  // canvas shell: a click selects a wall; a click on empty background clears the selection
+  if (canvasUi.value && e.type === 'pointerup') {
+    if (pointer?.kind === 'wall' && !pointer.dragging) selectWall(pointer.index)
+    else if (pointer?.kind === 'pan' && !pointer.moved) shared?.close()
   }
   // glide after a quick mouse / pen pan (not touch, not after pausing before release)
   const flick = pointer?.kind === 'pan' && e.pointerType !== 'touch' && pointer.last && performance.now() - pointer.last.t < 60
@@ -592,6 +612,22 @@ function onToggleLock(i) {
 }
 
 // ---------------------------------------------------------------------------
+// Canvas shell selection: the wall editor shared with the 3D view (App.vue), not the popup below
+// ---------------------------------------------------------------------------
+const shared = inject('wall3d', null)
+const shell = inject('canvasShell', null)
+const selected = computed(() => (canvasUi.value && shared?.editor.open ? (walls.value[shared.editor.wall] ?? null) : null))
+function selectWall(i) {
+  shared?.open(i)
+  // the wall's bar lives in the Walls topic (Doors & windows keeps its own)
+  if (shell && shell.topic.value !== 'openings') shell.topic.value = 'walls'
+}
+function onDimClick(i) {
+  openEditor(i)
+  if (canvasUi.value) selectWall(i)
+}
+
+// ---------------------------------------------------------------------------
 // Dimension editor
 // ---------------------------------------------------------------------------
 const {
@@ -698,6 +734,16 @@ defineExpose({ undo: onUndo, redo: onRedo, fit: onFit, overlay })
         :y2="w.b.y"
       />
 
+      <line
+        v-if="selected"
+        class="selected-line"
+        :class="{ house: selected.wall.house }"
+        :x1="selected.a.x"
+        :y1="selected.a.y"
+        :x2="selected.b.x"
+        :y2="selected.b.y"
+      />
+
       <!-- wall handles: a wide invisible strip along each wall, dragged to move the wall in or out -->
       <line
         v-for="w in walls"
@@ -759,7 +805,7 @@ defineExpose({ undo: onUndo, redo: onRedo, fit: onFit, overlay })
           title="Edit length"
           :style="{ left: w.label.x + 'px', top: w.label.y + 'px' }"
           @pointerdown.stop
-          @click="openEditor(w.index)"
+          @click="onDimClick(w.index)"
         >
           <template v-if="unit === 'mm'">{{ w.mm }}</template>
           <template v-else>
@@ -885,6 +931,14 @@ defineExpose({ undo: onUndo, redo: onRedo, fit: onFit, overlay })
   stroke-width: 9;
   stroke-dasharray: 3 3;
 }
+.selected-line {
+  stroke: var(--sel-line);
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+.selected-line.house {
+  stroke-width: 11;
+}
 .wall-hit {
   stroke: transparent;
   stroke-width: 26;
@@ -941,6 +995,11 @@ defineExpose({ undo: onUndo, redo: onRedo, fit: onFit, overlay })
 }
 .overlay > * {
   pointer-events: auto;
+}
+/* the length / 45° popups stay above the canvas shell's controls (CanvasLayers, z 8) */
+.overlay > :deep(.editor),
+.overlay > .chamfer-pop {
+  z-index: 9;
 }
 
 .angle-label {

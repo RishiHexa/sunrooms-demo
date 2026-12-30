@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useOverlay, useOverlayFrame } from './overlay.js'
 
 /**
@@ -41,6 +41,7 @@ function place() {
   e.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
 }
 useOverlayFrame(overlay, place)
+onMounted(place)
 watch([() => props.at, () => props.dx, () => props.dy, docked], place, { flush: 'post' })
 </script>
 

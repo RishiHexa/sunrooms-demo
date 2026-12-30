@@ -3,20 +3,15 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import BuildSummary from '../BuildSummary.vue'
 import PanelLimitsSection from '../PanelLimitsSection.vue'
 import RoofPanelsSection from '../RoofPanelsSection.vue'
-import RoofStyleSection from '../config/RoofStyleSection.vue'
-import LookSection from '../config/LookSection.vue'
 import HeightsSection from '../config/HeightsSection.vue'
-import WallSection from '../config/WallSection.vue'
-import WindowsDoorsSection from '../config/WindowsDoorsSection.vue'
 import FloorSection from '../config/FloorSection.vue'
 import { SECTIONS_4SEASON } from '../../sunroom/spec4season.js'
 import { computeRoof } from '../../sunroom/roofPanels.js'
 import { TOPICS } from '../../useCanvasUi.js'
 
 /**
- * Canvas shell: the floating panel of one bottom-bar topic (or the build summary). It holds the
- * form's own sections, so every edit is the same plan operation as in the sidebar. The Cells grid
- * is not here: cells are picked on the model or in the wall drawing, which shows their controls.
+ * Canvas shell: the build summary, and the "More" panel of a topic with the settings that are
+ * rarely used or need exact numbers. Everything else is edited on the model (the *Layer.vue files).
  */
 const props = defineProps({
   topic: { type: String, required: true }, // a TOPICS id, or 'summary'
@@ -46,13 +41,10 @@ watch(() => props.topic, focus)
     <BuildSummary v-if="topic === 'summary'" class="summary-body" headless :layout="layout" :unit="unit" :notes="notes" @count="(i, n) => emit('count', i, n)" />
     <div v-else :key="topic" class="cfg body">
       <template v-if="topic === 'walls'">
-        <WallSection :layout="layout" :unit="unit" @count="(i, n) => emit('count', i, n)" />
-        <HeightsSection :layout="layout" :unit="unit" />
         <PanelLimitsSection :unit="unit" />
       </template>
-      <WindowsDoorsSection v-else-if="topic === 'openings'" :layout="layout" :unit="unit" />
       <template v-else-if="topic === 'roof'">
-        <RoofStyleSection :layout="layout" />
+        <HeightsSection :layout="layout" :unit="unit" />
         <RoofPanelsSection v-if="roof && !roof.error" :layout="layout" :unit="unit" :closable="false" />
         <section v-else>
           <div class="sec-head"><span class="dv-title">Roof panels</span></div>
@@ -60,7 +52,6 @@ watch(() => props.topic, focus)
         </section>
       </template>
       <FloorSection v-else-if="topic === 'floor'" :unit="unit" />
-      <LookSection v-else-if="topic === 'colors'" />
     </div>
   </aside>
 </template>
