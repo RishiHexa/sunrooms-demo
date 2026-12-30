@@ -7,12 +7,4 @@ import basicSsl from '@vitejs/plugin-basic-ssl'
 // production build are unchanged.
 export default defineConfig(({ mode }) => ({
   plugins: [vue(), ...(mode === 'phone' ? [basicSsl()] : [])],
-  build: {
-    rolldownOptions: {
-      input: {
-        main: 'index.html',
-        slab: 'slab.html', // standalone slab cross-section reference page
-      },
-    },
-  },
 }))
