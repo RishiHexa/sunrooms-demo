@@ -641,7 +641,18 @@ function onFit() {
 }
 
 const { canvasUi } = useCanvasUi() // the canvas shell has these buttons in its own bars
-defineExpose({ undo: onUndo, redo: onRedo, fit: onFit })
+/** Overlay for the canvas shell's bars (contract: components/canvas/overlay.js). */
+const frameListeners = new Set()
+const overlay = {
+  is3d: false,
+  project: (p) => ({ ...toScreen({ x: p.x, y: p.z }), front: true }),
+  onFrame(fn) {
+    frameListeners.add(fn)
+    return () => frameListeners.delete(fn)
+  },
+}
+watch([() => view.scale, () => view.tx, () => view.ty, () => size.w, () => size.h, plan], () => frameListeners.forEach((fn) => fn()), { flush: 'post' })
+defineExpose({ undo: onUndo, redo: onRedo, fit: onFit, overlay })
 </script>
 
 <template>

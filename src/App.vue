@@ -10,6 +10,8 @@ import { useSunroom } from './sunroom/useSunroom.js'
 import { setPanelCount } from './floorplan/geometry.js'
 import CanvasBar from './components/canvas/CanvasBar.vue'
 import TopicPanel from './components/canvas/TopicPanel.vue'
+import CanvasLayers from './components/canvas/CanvasLayers.vue'
+import WallView from './components/canvas/WallView.vue'
 import { useIsPhone } from './useMedia.js'
 import { useCanvasUi } from './useCanvasUi.js'
 import { useTheme } from './useTheme.js'
@@ -26,7 +28,7 @@ const { plan, unit, commit, loadConfig, canUndo, canRedo } = useFloorPlan()
 const { look, setLook } = useLook()
 const { layout, roof } = useSunroom()
 
-const view = ref('2d')
+const view = ref('2d') // '2d' | '3d' | 'wall' (canvas shell only: the flat wall drawing)
 const touring = ref(false) // the 3D walk-through is on: the 2D / 3D switch is hidden
 const viewerMounted = ref(false) // create the WebGL context only once 3D is first opened
 const notes = ref([])
@@ -111,13 +113,28 @@ function show(v) {
 const { uiMode, canvasUi } = useCanvasUi()
 const planEditor = ref(null)
 const viewer = ref(null)
-const topic = ref(null) // open panel: a TOPICS id, 'summary', or null
-const activeView = computed(() => (view.value === '3d' ? viewer.value : planEditor.value))
+const topic = ref(null) // what is being edited: a TOPICS id, 'summary', or null
+const more = ref(false) // its panel of rarely used settings is open
+const activeView = computed(() => (view.value === '3d' ? viewer.value : view.value === '2d' ? planEditor.value : null))
+const overlay = computed(() => activeView.value?.overlay ?? null)
+provide('canvasOverlay', overlay)
+provide('canvasShell', { topic, view, more: (id) => ((topic.value = id), (more.value = true)), show, say })
+watch(topic, () => (more.value = false), { flush: 'sync' })
 const touringNow = computed(() => touring.value && view.value === '3d')
 function openTopic(id) {
   topic.value = id
   if (id) viewer.value?.closePanels()
+  if (id === 'roof' || id === 'floor') nextTick(() => overlay.value?.lookAt?.(id))
 }
+// picking on the model or in the wall drawing opens what was picked
+watch(
+  () => [drillLevel(drill3d.selection.value), drill3d.selection.value.wall],
+  ([lvl]) => {
+    if (!canvasUi.value || lvl === 'none') return
+    if (lvl !== 'wall') topic.value = 'openings'
+    else if (topic.value !== 'openings') topic.value = 'walls'
+  },
+)
 function runTool(t) {
   if (!t.toggle) topic.value = null // its popover takes the panel's place
   t.run()
@@ -135,7 +152,8 @@ watch(touringNow, (on) => {
   if (on) topic.value = null
 })
 // the canvas changes size with the shell: frame the room again
-watch(canvasUi, () => {
+watch(canvasUi, (on) => {
+  if (!on && view.value === 'wall') show('3d')
   topic.value = null
   viewer.value?.closePanels()
   // two frames: the views learn their new size (ResizeObserver) after the first
@@ -295,6 +313,7 @@ function onCount(wallIndex, count) {
         <div v-show="!touringNow" class="view-switch" role="group" aria-label="View">
           <button type="button" :class="{ on: view === '2d' }" :aria-pressed="view === '2d'" @click="show('2d')">Plan</button>
           <button type="button" :class="{ on: view === '3d' }" :aria-pressed="view === '3d'" @click="show('3d')">3D</button>
+          <button type="button" :class="{ on: view === 'wall' }" :aria-pressed="view === 'wall'" @click="show('wall')">Wall drawing</button>
         </div>
       </template>
       <div class="file-actions">
@@ -427,20 +446,24 @@ function onCount(wallIndex, count) {
           :layout="layout"
           :active="view === '3d'"
           @notes="notes = $event"
+          :elevation="!canvasUi"
           @tour="touring = $event"
+          @part="openTopic"
         />
         <div v-if="!canvasUi" v-show="!touringNow" class="view-toggle dv-seg lg">
           <button :class="{ on: view === '2d' }" title="2D floor plan" @click="show('2d')">2D</button>
           <button :class="{ on: view === '3d' }" title="3D view" @click="show('3d')">3D</button>
         </div>
+        <WallView v-if="canvasUi && view === 'wall'" :layout="layout" :unit="unit" />
         <template v-if="canvasUi && !touringNow">
+          <CanvasLayers :layout="layout" :unit="unit" />
           <TopicPanel
-            v-if="topic"
+            v-if="topic === 'summary' || (topic && more)"
             :topic="topic"
             :layout="layout"
             :unit="unit"
             :notes="view === '3d' ? notes : []"
-            @close="topic = null"
+            @close="topic === 'summary' ? (topic = null) : (more = false)"
             @count="onCount"
           />
           <CanvasBar

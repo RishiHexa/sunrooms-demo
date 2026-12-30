@@ -1,0 +1,174 @@
+/* Canvas shell controls (components/canvas): white surfaces over the plan / 3D view. */
+.cx-bar,
+.cx-tray {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: 100%;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+  color: var(--text);
+  font: 500 var(--fs-body) / 1.2 var(--font);
+  pointer-events: auto;
+}
+.cx-tray {
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+}
+.cx-name {
+  padding: 0 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 36px;
+  height: 38px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cx-btn .material-icons {
+  font-size: 20px;
+}
+.cx-btn:hover:not(:disabled) {
+  background: var(--border-soft);
+}
+.cx-btn.on,
+.cx-btn.on:hover:not(:disabled) {
+  background: var(--brand);
+  color: #fff;
+}
+.cx-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cx-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: 6px 3px;
+  background: var(--border);
+}
+.cx-count {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  background: var(--border-soft);
+}
+.cx-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 92px;
+  padding: 8px 6px;
+  border: 2px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.cx-tile svg {
+  width: 44px;
+  height: 52px;
+  fill: none;
+  stroke: var(--brand-ink);
+  stroke-width: 2;
+}
+.cx-tile:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+.cx-tile.on {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+}
+.cx-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cx-val {
+  padding: 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: 700 14px/1.2 var(--font);
+  text-align: left;
+  white-space: nowrap;
+  cursor: text;
+  pointer-events: auto;
+}
+.cx-val small {
+  display: block;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.cx-val:hover {
+  border-color: var(--brand-ink);
+}
+.cx-dot {
+  position: relative;
+  display: block;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 7px solid var(--brand);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 6px rgba(43, 76, 111, 0.25);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.cx-dot::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: #1f2937;
+  color: #fff;
+  font: 500 13px/1.2 var(--font);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+.cx-dot:hover::after,
+.cx-dot:focus-visible::after {
+  opacity: 1;
+}
+.cx-err {
+  max-width: 340px;
+  padding: 7px 11px;
+  border: 1px solid var(--danger-border-3);
+  border-radius: 8px;
+  background: var(--danger-bg-3);
+  color: var(--danger-ink-4);
+  font: 500 var(--fs-body) / 1.35 var(--font);
+  pointer-events: auto;
+}
+.cx-btn:focus-visible,
+.cx-tile:focus-visible,
+.cx-val:focus-visible,
+.cx-dot:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 2px;
+}

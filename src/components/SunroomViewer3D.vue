@@ -60,7 +60,7 @@ const props = defineProps({
   active: { type: Boolean, default: true },
   elevation: { type: Boolean, default: true }, // allow the wall elevation dock; independent of the config tabs (shows whenever a wall is selected)
 })
-const emit = defineEmits(['notes', 'tour'])
+const emit = defineEmits(['notes', 'tour', 'part'])
 
 const { plan, unit, undo, redo } = useFloorPlan()
 const { showDimensions } = useViewPrefs()
@@ -81,6 +81,7 @@ let renderer, labelRenderer, scene, camera, controls, sun, ground, model, dims, 
 let envMap
 const GROUND_DIAMETER = 6000
 let fitted = false
+const sceneReady = ref(false)
 
 // ---------------------------------------------------------------------------
 // Draw-call batching (sunroom/renderBatch.js; visual only). The model's per-member meshes stay in
@@ -626,6 +627,7 @@ function loop(now = performance.now()) {
   batches.flushRetired() // the new model has drawn: the old batch materials can go
   updateDimOcclusion()
   labelRenderer.render(scene, camera)
+  for (const fn of frameListeners) fn()
   sampleStats(now)
 }
 
@@ -1014,6 +1016,7 @@ function onPointerUp(e) {
     return
   }
   if (isolated.value) return // wall selection is off while a component is isolated
+  if (canvasUi.value && partAtPointer(e)) return emit('part', partAtPointer(e)) // the roof / floor have no selection of their own
   applyDrill(drillClick(selection.value, drillHitAt(e), e.ctrlKey || e.metaKey))
 }
 // Double-click drills down: wall -> panel -> row (see sunroom/drill.js)
@@ -2634,6 +2637,7 @@ onMounted(() => {
   init()
   rebuild()
   loadProps()
+  sceneReady.value = true
 })
 // Fill-window mode: the viewer (canvas + its overlays) covers the browser window
 // via CSS, not the browser Fullscreen API; the ResizeObserver above resizes the
@@ -2717,12 +2721,82 @@ const tools = computed(() => {
     { id: 'ar', label: 'View in AR', panel: true, open: showAr.value, tip: 'View in AR', icon: 'view_in_ar', on: showAr.value, disabled: touring.value, run: toggleArPanel },
   ]
 })
+// ---------------------------------------------------------------------------
+// Overlay for the canvas shell's bars and handles (contract: components/canvas/overlay.js)
+// ---------------------------------------------------------------------------
+const frameListeners = new Set()
+const projected = new THREE.Vector3()
+/** 'roof' | 'floor' when that is what the pointer is on, else null. */
+function partAtPointer(e) {
+  if (!model || pickHit(e)) return null
+  const r = renderer.domElement.getBoundingClientRect()
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+  raycaster.setFromCamera(ndc, camera)
+  const hits = ['roof', 'floor'].flatMap((name) => {
+    const g = model.getObjectByName(name)
+    const h = g && raycaster.intersectObject(g, true).find((x) => x.object.visible)
+    return h ? [{ name, d: h.distance }] : []
+  })
+  return hits.sort((a, b) => a.d - b.d)[0]?.name ?? null
+}
+const overlayApi = {
+  is3d: true,
+  project(p) {
+    projected.set(p.x, p.y, p.z).project(camera)
+    const w = root.value?.clientWidth ?? 0
+    const h = root.value?.clientHeight ?? 0
+    return { x: ((projected.x + 1) / 2) * w, y: ((1 - projected.y) / 2) * h, front: projected.z < 1 }
+  },
+  onFrame(fn) {
+    frameListeners.add(fn)
+    return () => frameListeners.delete(fn)
+  },
+  ray(e) {
+    const r = renderer.domElement.getBoundingClientRect()
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+    raycaster.setFromCamera(ndc, camera)
+    const { origin: o, direction: d } = raycaster.ray
+    return { o: { x: o.x, y: o.y, z: o.z }, d: { x: d.x, y: d.y, z: d.z } }
+  },
+  cellAt: hoverCellAt,
+  preview: setTabPreview,
+  lookAt,
+}
+/** Turn the camera to a part (view only): a wall from its outside, the roof from above the front. */
+function lookAt(part, wall = -1) {
+  if (!model || walk?.active) return
+  if (part === 'all') return fit(true)
+  setAnchor()
+  applyView()
+  const h = props.layout.house
+  const lw = part === 'wall' ? props.layout.walls.find((w) => w.index === wall) : null
+  const group = part === 'wall' ? model.getObjectByName(`wall-${wall}`) : model.getObjectByName(part)
+  if (!group || (part === 'wall' && !lw)) return fit(true)
+  const box = new THREE.Box3().setFromObject(group)
+  if (box.isEmpty()) return
+  const c = box.getCenter(new THREE.Vector3())
+  const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 30)
+  const out = lw ? new THREE.Vector3(-lw.inward.x, 0, -lw.inward.y) : new THREE.Vector3(h?.eout.x ?? 0, 0, h?.eout.y ?? 1)
+  const side = new THREE.Vector3(-out.z, 0, out.x) // a little from one side, so depth stays readable
+  const up = part === 'roof' ? 1.05 : part === 'floor' ? 0.3 : 0.28
+  const dir = out.addScaledVector(side, 0.35).add(new THREE.Vector3(0, up, 0)).normalize()
+  const halfV = THREE.MathUtils.degToRad(camera.fov / 2)
+  const half = Math.min(halfV, Math.atan(Math.tan(halfV) * camera.aspect))
+  const covered = Math.min(BAR_SPACE_PX / root.value.clientHeight, 0.3)
+  const dist = Math.max(r / Math.sin(half) / (1 - covered), controls.minDistance)
+  c.y -= covered * dist * Math.tan(halfV) * 0.8 // clear the bottom bar
+  camera.far = Math.max(camera.far, dist * 20)
+  camera.updateProjectionMatrix()
+  flyTo(c.clone().addScaledVector(dir, dist), c, reduceMotion() ? 1 : FIT_FLIGHT_MS)
+}
+const overlay = computed(() => (sceneReady.value && !isolated.value && !exploded.value && !touring.value && !copyState.active && !isFullscreen.value && !showParts.value ? overlayApi : null))
+
 /** Close the popovers and the parts list (the canvas shell opens its own panel in their place). */
 function closePanels() {
   for (const r of [showLayers, showTime, showScenery, showParts, showAr]) r.value = false
 }
 
-defineExpose({ fit, undo, redo, tools, closePanels })
+defineExpose({ fit, undo, redo, tools, closePanels, overlay })
 </script>
 
 <template>
