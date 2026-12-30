@@ -104,11 +104,12 @@ describe('round trip', () => {
     expect(JSON.parse(serializeConfig(res.plan)).plan.roof.style).toBe('studio')
   })
 
-  it('restores the house wall choice and wall constraints', () => {
+  it('restores the house wall choice and length locks', () => {
     const p = ok(setHouseWall(createDefaultPlan(), 1))
+    p.walls[2].locked = true
     const res = parseConfig(serializeConfig(p))
     expect(res.plan.walls.map((w) => w.house)).toEqual(p.walls.map((w) => !!w.house))
-    expect(res.plan.walls.map((w) => w.orientation)).toEqual(p.walls.map((w) => w.orientation))
+    expect(res.plan.walls.map((w) => w.locked)).toEqual([false, false, true, false])
   })
 
   it('restores the frame and roof colour (but not ambient occlusion)', () => {
@@ -184,13 +185,19 @@ describe('refusing a bad file', () => {
     expect(err(mk((p) => (p.roof = { style: 'studio', pitch: -1 })))).toMatch(/pitch/)
   })
 
-  it('a plan that breaks the editor rules (crossing walls, broken constraint)', () => {
+  it('a plan that breaks the editor rules (crossing walls)', () => {
     const f = saved(createDefaultPlan())
     f.plan.vertices = [{ x: 0, y: 0 }, { x: 80, y: 55 }, { x: 80, y: 0 }, { x: 0, y: 55 }] // bow-tie
     expect(err(f)).toMatch(/not valid/)
-    const g = saved(createDefaultPlan())
-    g.plan.vertices[2].y += 7 // wall 2 is 'h' but now slopes
-    expect(err(g)).toMatch(/not valid/)
+  })
+
+  it("an older file's 'h' / 'v' walls load, with the retired orientation cleared", () => {
+    const f = saved(createDefaultPlan())
+    f.plan.walls.forEach((w, i) => (w.orientation = i % 2 ? 'v' : 'h'))
+    const r = validateConfig(f)
+    expect(r.ok).toBe(true)
+    expect(r.plan.walls.map((w) => w.orientation)).toEqual([null, null, null, null])
+    expect(r.plan.vertices).toEqual(createDefaultPlan().vertices)
   })
 
   it('drops unknown keys instead of carrying them into the plan', () => {

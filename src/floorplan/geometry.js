@@ -10,8 +10,10 @@
  *     vertices: [{ x, y }, ...],                 // closed polygon, n >= 3
  *     walls:    [{ orientation, locked, house, panels, windows, sizes }, ...],  // wall i goes vertices[i] -> vertices[(i+1) % n]
  *   }
- *   orientation: 'h' (kept horizontal) | 'v' (kept vertical) | null (free)
- *   locked:      true = wall length is fixed
+ *   orientation: RETIRED, always null. Walls used to be kept horizontal ('h') or vertical ('v');
+ *                corners now move freely and snap to square instead. clonePlan clears the value of
+ *                older files; the key is still written so older versions can read new files.
+ *   locked:      true = wall length is fixed (set by the user only)
  *   house:       true = this side is the existing house wall (no sunroom wall is built there)
  *   panels:      requested panel count for this wall, or null = automatic
  *   windows:     per-panel options, or null. windows[k] = { type, transom, kneeSolid? } for panel k (0-based,
@@ -82,7 +84,7 @@ export function clonePlan(plan) {
   return {
     vertices: plan.vertices.map((v) => ({ x: v.x, y: v.y })),
     walls: plan.walls.map((w) => ({
-      orientation: w.orientation,
+      orientation: null, // retired, see the plan shape above
       locked: w.locked,
       house: !!w.house,
       panels: w.panels ?? null,
@@ -220,79 +222,28 @@ export function validatePlan(plan) {
       if (segmentsIntersect(a, b, c, d)) return 'Walls would cross each other.'
     }
   }
-  // Constraints must hold.
-  for (let i = 0; i < n; i++) {
-    const [a, b] = wallEndpoints(plan, i)
-    const o = plan.walls[i].orientation
-    if (o === 'h' && Math.abs(a.y - b.y) > 1e-6) return 'Horizontal constraint broken.'
-    if (o === 'v' && Math.abs(a.x - b.x) > 1e-6) return 'Vertical constraint broken.'
-  }
   return null
 }
 
 // ---------------------------------------------------------------------------
-// Constraint propagation
+// Length locks
 // ---------------------------------------------------------------------------
 
-/**
- * How a displacement (dx, dy) of one end of a wall is passed to its other end so
- * that the wall keeps its constraints:
- *   locked          -> whole wall translates          (dx, dy)
- *   horizontal      -> other end follows vertically   (0, dy)
- *   vertical        -> other end follows horizontally (dx, 0)
- *   free            -> nothing propagates             (0, 0)
- */
-function transmit(wall, d) {
-  if (wall.locked) return { x: d.x, y: d.y }
-  if (wall.orientation === 'h') return { x: 0, y: d.y }
-  if (wall.orientation === 'v') return { x: d.x, y: 0 }
-  return { x: 0, y: 0 }
-}
-
 const isZero = (d) => Math.abs(d.x) <= EPS && Math.abs(d.y) <= EPS
-const same = (a, b) => Math.abs(a.x - b.x) <= EPS && Math.abs(a.y - b.y) <= EPS
 
 /**
- * Apply displacements to seed vertices and propagate them around the polygon
- * through constrained walls. Walls in `blocked` do not propagate (their both
- * ends are being controlled by the caller).
- *
- * @param {object} plan
- * @param {Map<number, {x:number,y:number}>} seeds vertex index -> displacement
- * @param {Set<number>} blocked wall indices
- * @returns {object|null} new plan, or null on conflicting constraints
+ * Move vertex i by d. A length-locked wall moves as a whole, so d is passed along every run of
+ * locked walls that starts at i; the first unlocked wall on each side takes up the change.
  */
-export function propagate(plan, seeds, blocked = new Set()) {
+function moveWithLocks(plan, i, d) {
   const n = plan.vertices.length
-  const deltas = new Map(seeds)
-
-  for (const [start, d0] of seeds) {
-    // Walk forward (wall j: j -> j+1) and backward (wall j-1: j-1 -> j).
-    for (const dir of [1, -1]) {
-      let j = start
-      let d = d0
-      for (let step = 0; step < n; step++) {
-        const wallIdx = dir === 1 ? j : mod(j - 1, n)
-        if (blocked.has(wallIdx)) break
-        const nd = transmit(plan.walls[wallIdx], d)
-        if (isZero(nd)) break
-        const k = mod(j + dir, n)
-        const existing = deltas.get(k)
-        if (existing) {
-          if (!same(existing, nd)) return null // two constraints disagree
-          break
-        }
-        deltas.set(k, nd)
-        j = k
-        d = nd
-      }
-    }
-  }
-
+  const moved = new Set([i])
+  for (let j = i; plan.walls[j].locked && moved.size < n; j = mod(j + 1, n)) moved.add(mod(j + 1, n))
+  for (let j = i; plan.walls[mod(j - 1, n)].locked && moved.size < n; j = mod(j - 1, n)) moved.add(mod(j - 1, n))
   const next = clonePlan(plan)
-  for (const [i, d] of deltas) {
-    next.vertices[i].x += d.x
-    next.vertices[i].y += d.y
+  for (const k of moved) {
+    next.vertices[k].x += d.x
+    next.vertices[k].y += d.y
   }
   return next
 }
@@ -312,71 +263,229 @@ export function snap(value, step = SNAP_IN) {
 }
 
 /**
- * Move vertex i to `target`. If the full move conflicts with constraints, the
- * horizontal-only and vertical-only parts of the move are tried in turn.
+ * Move vertex i to `target`; the other corners stay (except across length-locked walls). If the
+ * full move is not possible, its horizontal and vertical parts are tried in turn.
  */
 export function moveVertex(plan, i, target) {
   const cur = plan.vertices[i]
   const full = { x: target.x - cur.x, y: target.y - cur.y }
   if (isZero(full)) return { ok: true, plan: clonePlan(plan) } // no movement is a valid no-op
   const attempts = [full, { x: full.x, y: 0 }, { x: 0, y: full.y }]
-  let lastError = 'That move conflicts with the wall constraints.'
+  let lastError = 'The corner cannot move there.'
   for (const d of attempts) {
     if (isZero(d)) continue
-    const res = finish(propagate(plan, new Map([[i, d]])), lastError)
+    const res = finish(moveWithLocks(plan, i, d), lastError)
     if (res.ok) return res
     lastError = res.error
   }
   return { ok: false, error: lastError }
 }
 
+// Directions closer than this (sine) count as parallel: the same 1.5° as the corner snapping.
+const PARALLEL_SIN = Math.sin((1.5 * Math.PI) / 180)
+// A wall at less than 15° to the one being moved is not slid along (its corner would shoot away).
+const SHALLOW_SIN = Math.sin((15 * Math.PI) / 180)
+
+const dot = (a, b) => a.x * b.x + a.y * b.y
+const cross = (a, b) => a.x * b.y - a.y * b.x
+const times = (a, k) => ({ x: a.x * k, y: a.y * k })
+
+/** Unit direction of wall i, start to end. */
+function wallDir(plan, i) {
+  const [a, b] = wallEndpoints(plan, i)
+  const l = Math.hypot(b.x - a.x, b.y - a.y)
+  return { x: (b.x - a.x) / l, y: (b.y - a.y) / l }
+}
+
+/** Apply displacements (Map vertex index -> {x, y}); refused when a wall would turn end for end. */
+function displace(plan, moves, error) {
+  const next = clonePlan(plan)
+  for (const [k, d] of moves) {
+    next.vertices[k].x += d.x
+    next.vertices[k].y += d.y
+  }
+  for (let k = 0; k < plan.walls.length; k++) {
+    if (wallLength(next, k) < MIN_WALL_LENGTH_IN - EPS) return { ok: false, error: 'Wall would be too short.' }
+    if (dot(wallDir(plan, k), wallDir(next, k)) <= 0) return { ok: false, error: 'Wall would be too short.' }
+  }
+  return finish(next, error)
+}
+
 /**
- * Set wall i to `length` inches. Tries growing/shrinking symmetrically about the
- * wall's midpoint, then anchored at its start, then anchored at its end.
- * On success the wall becomes length-locked.
+ * Set wall i to `length` inches, keeping the corner angles wherever the shape allows it:
+ *   1. The walls between wall i and the next wall parallel to it move as they are, and that
+ *      parallel wall takes up the change (a rectangle stays a rectangle; 45° corner walls keep
+ *      their size). Tried about the wall's midpoint, then from its start, then from its end.
+ *   2. No parallel wall (e.g. a 45° corner wall): the wall moves in or out between its neighbours.
+ *   3. Neither (e.g. the base of a gable): the corner farthest from the wall stays, and the two
+ *      walls that meet there turn.
+ * Length-locked walls never change length.
  */
 export function setWallLength(plan, i, length) {
   if (!Number.isFinite(length) || length <= 0) return { ok: false, error: 'Enter a length greater than 0.' }
   if (length < MIN_WALL_LENGTH_IN) return { ok: false, error: `Minimum wall length is ${MIN_WALL_LENGTH_IN}".` }
   const n = plan.vertices.length
-  const [a, b] = wallEndpoints(plan, i)
-  const cur = Math.hypot(b.x - a.x, b.y - a.y)
-  const ux = (b.x - a.x) / cur
-  const uy = (b.y - a.y) / cur
-  const c = length - cur
+  const u = wallDir(plan, i)
+  const change = length - wallLength(plan, i)
+  if (Math.abs(change) <= EPS) return { ok: true, plan: clonePlan(plan) }
   const ia = i
   const ib = mod(i + 1, n)
-  const blocked = new Set([i])
-  const options = [
-    new Map([
-      [ia, { x: (-ux * c) / 2, y: (-uy * c) / 2 }],
-      [ib, { x: (ux * c) / 2, y: (uy * c) / 2 }],
-    ]),
-    // Anchored variants pin the other end with a zero displacement so that
-    // propagation arriving there is checked rather than silently moving it.
-    new Map([
-      [ia, { x: 0, y: 0 }],
-      [ib, { x: ux * c, y: uy * c }],
-    ]),
-    new Map([
-      [ia, { x: -ux * c, y: -uy * c }],
-      [ib, { x: 0, y: 0 }],
-    ]),
-  ]
-  let lastError = 'That length conflicts with locked or aligned walls.'
-  for (const seeds of options) {
-    const res = finish(propagate(plan, seeds, blocked), lastError)
-    if (res.ok && Math.abs(wallLength(res.plan, i) - length) > 1e-6) {
-      lastError = 'That length conflicts with locked or aligned walls.'
-      continue
+  let lastError = 'That length conflicts with locked walls.'
+
+  // The corners from wall i up to (not past) the first wall that can take up the change.
+  const absorbs = (k) => !plan.walls[k].locked && Math.abs(cross(wallDir(plan, k), u)) < PARALLEL_SIN
+  const run = (dir) => {
+    const out = []
+    for (let step = 0, v = dir === 1 ? ib : ia; step < n - 1; step++, v = mod(v + dir, n)) {
+      out.push(v)
+      if (absorbs(dir === 1 ? v : mod(v - 1, n))) return out
     }
-    if (res.ok) {
-      res.plan.walls[i].locked = true
-      return res
-    }
-    lastError = res.error
+    return null
   }
-  return { ok: false, error: lastError }
+  const shift = (after, before) => {
+    for (const s of [0.5, 1, 0]) {
+      const moves = new Map()
+      for (const v of after) moves.set(v, times(u, s * change))
+      for (const v of before) moves.set(v, times(u, (s - 1) * change))
+      const res = displace(plan, moves, lastError)
+      if (res.ok) return res
+      lastError = res.error
+    }
+    return null
+  }
+
+  const after = run(1)
+  const before = run(-1)
+  if (after && before) return shift(after, before) ?? { ok: false, error: lastError }
+
+  const nrm = outwardNormal(plan, i)
+  const wa = wallDir(plan, mod(i - 1, n))
+  const wb = wallDir(plan, ib)
+  if (Math.min(Math.abs(dot(wa, nrm)), Math.abs(dot(wb, nrm))) >= SHALLOW_SIN) {
+    const sa = times(wa, 1 / dot(wa, nrm))
+    const sb = times(wb, 1 / dot(wb, nrm))
+    const rate = dot(sb, u) - dot(sa, u) // length gained per inch moved outward
+    if (Math.abs(rate) > 0.2 && !plan.walls[mod(i - 1, n)].locked && !plan.walls[ib].locked) {
+      const off = change / rate
+      const res = displace(plan, new Map([[ia, times(sa, off)], [ib, times(sb, off)]]), lastError)
+      if (res.ok) return res
+      lastError = res.error
+    }
+  }
+
+  let far = -1
+  let farDist = -1
+  for (let v = 0; v < n; v++) {
+    if (v === ia || v === ib || plan.walls[v].locked || plan.walls[mod(v - 1, n)].locked) continue
+    const p = plan.vertices[v]
+    const d = Math.abs(dot({ x: p.x - plan.vertices[ia].x, y: p.y - plan.vertices[ia].y }, nrm))
+    if (d > farDist + EPS) {
+      far = v
+      farDist = d
+    }
+  }
+  if (far < 0) return { ok: false, error: lastError }
+  const forward = []
+  for (let v = ib; v !== far; v = mod(v + 1, n)) forward.push(v)
+  const backward = []
+  for (let v = ia; v !== far; v = mod(v - 1, n)) backward.push(v)
+  return shift(forward, backward) ?? { ok: false, error: lastError }
+}
+
+/**
+ * What happens at one end of wall i when the wall is moved along its normal `nrm`.
+ * dir = -1 for its start, 1 for its end. Returns { corners, along, stretch, far, turns }:
+ *   corners  the corners that move at this end
+ *   along    their displacement per inch the wall moves (its normal part is exactly 1)
+ *   stretch  the wall that changes length
+ *   turns    true when `stretch` also changes direction, about its fixed corner `far`
+ * Cases: the neighbour is slid along (angles kept); a shorter angled neighbour with a square wall
+ * behind it (a 45° corner wall) is carried along unchanged; a neighbour in line with the wall turns,
+ * except in an A-frame, whose peak joint must stay straight: there it moves along.
+ */
+function wallEnd(plan, i, dir, nrm) {
+  const n = plan.vertices.length
+  const wallFrom = (v) => (dir === 1 ? v : mod(v - 1, n)) // wall leaving corner v, away from wall i
+  const slide = (k) => times(wallDir(plan, k), 1 / dot(wallDir(plan, k), nrm))
+  const slope = (k) => Math.abs(dot(wallDir(plan, k), nrm))
+  const isSquare = (k) => slope(k) > Math.cos(1e-4)
+  const corners = [dir === 1 ? mod(i + 1, n) : i]
+  let k = wallFrom(corners[0])
+  while (plan.roof?.style === 'studio' && slope(k) < PARALLEL_SIN && corners.length < n - 2) {
+    corners.push(mod(corners[corners.length - 1] + dir, n))
+    k = wallFrom(corners[corners.length - 1])
+  }
+  const next = mod(corners[corners.length - 1] + dir, n)
+  if (slope(k) < SHALLOW_SIN) return { corners, along: nrm, stretch: k, far: next, turns: true }
+  const beyond = wallFrom(next)
+  if (beyond !== i && !isSquare(k) && wallLength(plan, k) < wallLength(plan, i) && isSquare(beyond)) {
+    return { corners: [...corners, next], along: slide(beyond), stretch: beyond, far: mod(next + dir, n), turns: false }
+  }
+  return { corners, along: slide(k), stretch: k, far: next, turns: false }
+}
+
+/** Move wall i parallel to itself by `offset` inches (+ = outward); see wallEnd for its neighbours. */
+export function moveWall(plan, i, offset) {
+  if (!plan.walls[i]) return { ok: false, error: 'Unknown wall.' }
+  if (!Number.isFinite(offset)) return { ok: false, error: 'Invalid move.' }
+  if (Math.abs(offset) <= EPS) return { ok: true, plan: clonePlan(plan) }
+  const nrm = outwardNormal(plan, i)
+  const ends = [wallEnd(plan, i, -1, nrm), wallEnd(plan, i, 1, nrm)]
+  if (ends.some((e) => plan.walls[e.stretch].locked)) {
+    return { ok: false, error: 'The wall next to it has a locked length. Unlock it first.' }
+  }
+  const moves = new Map()
+  for (const e of ends) {
+    for (const v of e.corners) {
+      if (moves.has(v)) return { ok: false, error: 'This wall cannot be moved.' }
+      moves.set(v, times(e.along, offset))
+    }
+  }
+  const res = displace(plan, moves, 'This wall cannot be moved.')
+  if (res.ok && plan.walls[i].locked && Math.abs(wallLength(res.plan, i) - wallLength(plan, i)) > 1e-6) {
+    return { ok: false, error: 'This wall has a locked length. Unlock it first.' }
+  }
+  return res
+}
+
+/**
+ * Adjust a wall drag: a neighbour that turns snaps to 45° / 90° / in line with the walls around it;
+ * otherwise the neighbour that stretches lands on the drag step (1/16"). Returns a new offset.
+ */
+export function snapWallOffset(plan, i, offset, tolDeg = RIGHT_ANGLE_SNAP_DEG) {
+  const nrm = outwardNormal(plan, i)
+  const n = plan.vertices.length
+  const ends = [
+    { dir: -1, ...wallEnd(plan, i, -1, nrm) },
+    { dir: 1, ...wallEnd(plan, i, 1, nrm) },
+  ]
+  const sinTol = Math.sin((tolDeg * Math.PI) / 180)
+  let best = null
+  for (const e of ends) {
+    if (!e.turns) continue
+    const p = plan.vertices[e.corners[e.corners.length - 1]]
+    const f = plan.vertices[e.far]
+    const w = { x: p.x - f.x, y: p.y - f.y }
+    const now = { x: w.x + nrm.x * offset, y: w.y + nrm.y * offset }
+    const outer = wallDir(plan, e.dir === 1 ? e.far : mod(e.far - 1, n))
+    for (const d of [wallDir(plan, i), outer]) {
+      for (const D of [d, { x: -d.y, y: d.x }, { x: d.x - d.y, y: d.x + d.y }, { x: d.x + d.y, y: d.y - d.x }]) {
+        const den = cross(nrm, D)
+        if (Math.abs(den) < SHALLOW_SIN) continue
+        if (Math.abs(cross(now, D)) / (Math.hypot(now.x, now.y) * Math.hypot(D.x, D.y)) >= sinTol) continue
+        const o = -cross(w, D) / den
+        if (best === null || Math.abs(o - offset) < Math.abs(best - offset)) best = o
+      }
+    }
+  }
+  if (best !== null) return best
+  const e = ends.find((x) => !x.turns)
+  if (!e) return snap(offset)
+  const L = wallLength(plan, e.stretch)
+  const p = plan.vertices[e.corners[e.corners.length - 1]]
+  const f = plan.vertices[e.far]
+  const rate = dot({ x: p.x - f.x, y: p.y - f.y }, e.along) / L // length gained per inch moved
+  return (snap(L + offset * rate) - L) / rate
 }
 
 /** Toggle the length lock of wall i (no geometry change). */
@@ -384,70 +493,6 @@ export function toggleLock(plan, i) {
   const next = clonePlan(plan)
   next.walls[i].locked = !next.walls[i].locked
   return { ok: true, plan: next }
-}
-
-/**
- * Toggle wall i's orientation constraint. Selecting the active orientation
- * clears it. Selecting a new one straightens the wall about its midpoint,
- * keeping its length; if that conflicts, it projects the ends onto the
- * midpoint line instead.
- */
-export function toggleOrientation(plan, i, orientation) {
-  if (orientation !== 'h' && orientation !== 'v') return { ok: false, error: 'Unknown orientation.' }
-  if (plan.walls[i].orientation === orientation) {
-    const next = clonePlan(plan)
-    next.walls[i].orientation = null
-    return { ok: true, plan: next }
-  }
-  const n = plan.vertices.length
-  const [a, b] = wallEndpoints(plan, i)
-  const mx = (a.x + b.x) / 2
-  const my = (a.y + b.y) / 2
-  const len = Math.hypot(b.x - a.x, b.y - a.y)
-  const ia = i
-  const ib = mod(i + 1, n)
-  let rotated
-  let projected
-  if (orientation === 'h') {
-    const s = b.x >= a.x ? 1 : -1
-    rotated = [
-      { x: mx - (s * len) / 2, y: my },
-      { x: mx + (s * len) / 2, y: my },
-    ]
-    projected = [
-      { x: a.x, y: my },
-      { x: b.x, y: my },
-    ]
-  } else {
-    const s = b.y >= a.y ? 1 : -1
-    rotated = [
-      { x: mx, y: my - (s * len) / 2 },
-      { x: mx, y: my + (s * len) / 2 },
-    ]
-    projected = [
-      { x: mx, y: a.y },
-      { x: mx, y: b.y },
-    ]
-  }
-
-  // Set the constraint first so propagation through this wall is irrelevant
-  // (it is blocked) but validation checks it.
-  const base = clonePlan(plan)
-  base.walls[i].orientation = orientation
-  const blocked = new Set([i])
-  const candidates = plan.walls[i].locked ? [rotated] : [rotated, projected]
-  let lastError = 'Cannot straighten this wall with the current constraints.'
-  for (const [pa, pb] of candidates) {
-    // Both ends are seeded (even with zero) so neither can be moved by propagation.
-    const seeds = new Map([
-      [ia, { x: pa.x - a.x, y: pa.y - a.y }],
-      [ib, { x: pb.x - b.x, y: pb.y - b.y }],
-    ])
-    const res = finish(propagate(base, seeds, blocked), lastError)
-    if (res.ok) return res
-    lastError = res.error
-  }
-  return { ok: false, error: lastError }
 }
 
 /** Insert a vertex at the midpoint of wall i, producing two free, unlocked walls. */
@@ -465,9 +510,8 @@ export function splitWall(plan, i) {
 
 /**
  * Insert a vertex at `point` on wall i (strictly between its ends, on its line within 1e-6"),
- * producing two walls in line (a 180° straight joint). Unlike splitWall (midpoint, free walls)
- * both halves keep the wall's orientation constraint, which stays true for a point on the line;
- * neither is length-locked, and panel data is not carried over (as splitWall). Used to put the
+ * producing two walls in line (a 180° straight joint). As in splitWall, neither half is
+ * length-locked and panel data is not carried over. Used to put the
  * Studio roof's peak joint on the ridge.
  */
 export function splitWallAt(plan, i, point) {
@@ -485,8 +529,7 @@ export function splitWallAt(plan, i, point) {
   }
   const next = clonePlan(plan)
   next.vertices.splice(i + 1, 0, { x: point.x, y: point.y })
-  const half = () => ({ ...freshWall(), orientation: plan.walls[i].orientation })
-  next.walls.splice(i, 1, half(), half())
+  next.walls.splice(i, 1, freshWall(), freshWall())
   if (next.vertices.length !== n + 1) return { ok: false, error: 'Split failed.' }
   return finish(next, 'Split failed.')
 }
@@ -506,9 +549,9 @@ export function canChamferCorner(plan, i) {
  * Replace the square corner at vertex i by a 45° corner wall (two 135° corners), in one step.
  * `setback` (inches) is how far back along each of the two walls the new corners sit, so the new
  * wall is setback * sqrt(2) long (the supplier's studio floor M40467: 18" set-backs, 25 7/16"
- * corner walls). The two walls keep their other end, orientation, lock flag and stored panel
- * data; they get `setback` shorter. The new corner wall is length-locked so later edits move it
- * without turning it (the 135° corners stay exact). Geometry only: the layout decides whether
+ * corner walls). The two walls keep their other end, lock flag and stored panel data;
+ * they get `setback` shorter. Later length edits and wall drags keep the 135° corners exact
+ * (setWallLength, moveWall). Geometry only: the layout decides whether
  * the walls can be built.
  */
 export function chamferCorner(plan, i, setback) {
@@ -532,7 +575,7 @@ export function chamferCorner(plan, i, setback) {
   const next = clonePlan(plan)
   next.vertices.splice(i, 1, a, b)
   // wall i-1 (prev -> a) keeps its index; the corner wall a -> b takes index i; old wall i moves to i + 1
-  next.walls.splice(i, 0, { ...freshWall(), locked: true })
+  next.walls.splice(i, 0, freshWall())
   if (next.vertices.length !== n + 1 || next.walls.length !== n + 1) return { ok: false, error: '45° corner failed.' }
   return finish(next, '45° corner failed.')
 }
@@ -591,13 +634,11 @@ export function snapCornerAngles(plan, i, target, { tolDeg = RIGHT_ANGLE_SNAP_DE
     return D ? { p, d: D } : null
   }
 
-  // Walls that carry their neighbour along (orientation / length lock) keep their corners as the
-  // constraints dictate; only FREE walls leave the neighbour fixed and so can be snapped against.
+  // A length-locked wall carries its neighbour along and keeps its direction; only FREE walls
+  // leave the neighbour fixed and so can be snapped against.
   const wPrev = plan.walls[mod(i - 1, n)] // A -> dragged vertex
   const wNext = plan.walls[i] // dragged vertex -> B
-  const free = (w) => !w.orientation && !w.locked
-  const knownDir = (w, from, to) =>
-    w.orientation === 'h' ? { x: 1, y: 0 } : w.orientation === 'v' ? { x: 0, y: 1 } : w.locked ? sub2(to, from) : null
+  const free = (w) => !w.locked
 
   // Lines the target should lie on.
   const lines = []
@@ -609,17 +650,19 @@ export function snapCornerAngles(plan, i, target, { tolDeg = RIGHT_ANGLE_SNAP_DE
   if (free(wNext) && Bn !== A) push(lineFor(B, sub2(Bn, B), sub2(target, B)))
   // corner at the dragged vertex, when exactly one of its walls has a known direction
   if (!free(wPrev) && free(wNext)) {
-    const d = knownDir(wPrev, A, v[i])
-    if (d) push(lineFor(B, d, sub2(B, target)))
+    push(lineFor(B, sub2(v[i], A), sub2(B, target)))
   } else if (free(wPrev) && !free(wNext)) {
-    const d = knownDir(wNext, v[i], B)
-    if (d) push(lineFor(A, d, sub2(A, target)))
+    push(lineFor(A, sub2(B, v[i]), sub2(A, target)))
   }
   const project = (q, L) => {
     const l2 = L.d.x * L.d.x + L.d.y * L.d.y
     const t = ((q.x - L.p.x) * L.d.x + (q.y - L.p.y) * L.d.y) / l2
     return { x: L.p.x + L.d.x * t, y: L.p.y + L.d.y * t }
   }
+
+  // Two almost parallel lines can cross far from the pointer: such a crossing is not a snap.
+  const reach = 3 * sinTol * Math.max(len2(sub2(target, A)), len2(sub2(target, B)))
+  const near = (q) => len2(sub2(q, target)) <= reach
 
   let out = target
   if (lines.length >= 2) {
@@ -630,7 +673,8 @@ export function snapCornerAngles(plan, i, target, { tolDeg = RIGHT_ANGLE_SNAP_DE
         const den = L1.d.x * L2.d.y - L1.d.y * L2.d.x
         if (Math.abs(den) > EPS * len2(L1.d) * len2(L2.d)) {
           const t = ((L2.p.x - L1.p.x) * L2.d.y - (L2.p.y - L1.p.y) * L2.d.x) / den
-          return { x: L1.p.x + L1.d.x * t, y: L1.p.y + L1.d.y * t }
+          const q = { x: L1.p.x + L1.d.x * t, y: L1.p.y + L1.d.y * t }
+          if (near(q)) return q
         }
       }
     }
@@ -669,11 +713,9 @@ export function snapCornerAngles(plan, i, target, { tolDeg = RIGHT_ANGLE_SNAP_DE
       const AB = { p: A, d: sub2(B, A) }
       const L = lines[0]
       const den = L ? L.d.x * AB.d.y - L.d.y * AB.d.x : 0
-      if (!L) out = project(out, AB)
-      else if (Math.abs(den) > EPS * len2(L.d) * len2(AB.d)) {
-        const t = ((AB.p.x - L.p.x) * AB.d.y - (AB.p.y - L.p.y) * AB.d.x) / den
-        out = { x: L.p.x + L.d.x * t, y: L.p.y + L.d.y * t }
-      }
+      const t = L && Math.abs(den) > EPS * len2(L.d) * len2(AB.d) ? ((AB.p.x - L.p.x) * AB.d.y - (AB.p.y - L.p.y) * AB.d.x) / den : null
+      const q = t === null ? null : { x: L.p.x + L.d.x * t, y: L.p.y + L.d.y * t }
+      out = q && near(q) ? q : project(target, AB)
     }
   }
   return out

@@ -3,7 +3,7 @@
  * replaced by a corner wall with two exact 135° corners, which the layout builds as 45° corners.
  */
 import { describe, expect, it } from 'vitest'
-import { canChamferCorner, chamferCorner, interiorAngle, moveVertex, setWallLength, wallLength } from '../floorplan/geometry.js'
+import { canChamferCorner, chamferCorner, interiorAngle, setWallLength, wallLength } from '../floorplan/geometry.js'
 import { createDefaultPlan } from '../floorplan/defaults.js'
 import { computeLayout } from './layout.js'
 import { SPEC_4SEASON as S, SECTIONS_4SEASON } from './spec4season.js'
@@ -32,10 +32,7 @@ describe('chamferCorner', () => {
     expect(wallLength(p, 2)).toBeCloseTo(18 * Math.SQRT2, 12) // 25 7/16" on the supplier drawing
     expect(wallLength(p, 1)).toBeCloseTo(136 - 18, 12)
     expect(wallLength(p, 3)).toBeCloseTo(168 - 18, 12)
-    // the corner wall is locked; the shortened walls keep their constraints
-    expect(p.walls[2]).toMatchObject({ locked: true, orientation: null, house: false, panels: null })
-    expect(p.walls[1].orientation).toBe('v')
-    expect(p.walls[3].orientation).toBe('h')
+    expect(p.walls[2]).toMatchObject({ locked: false, orientation: null, house: false, panels: null })
     expect(p.walls[0].house).toBe(true)
   })
 
@@ -65,7 +62,7 @@ describe('chamferCorner', () => {
     expect(rot.walls[2].house).toBe(true)
     const p = ok(chamferCorner(rot, 0, 10))
     expect(angles(p).map((a) => Math.round(a * 1e9) / 1e9)).toEqual([135, 135, 90, 90, 90])
-    expect(p.walls[0].locked).toBe(true)
+    expect(wallLength(p, 0)).toBeCloseTo(10 * Math.SQRT2, 9)
     expect(p.walls[3].house).toBe(true)
     expect(computeLayout(p, S).corners.filter((c) => c.kind === '45').length).toBe(2)
   })
@@ -91,8 +88,5 @@ describe('chamferCorner', () => {
     const q = ok(setWallLength(p, 3, 200)) // widen the front
     expect(angles(q).map((a) => Math.round(a * 1e6) / 1e6)).toEqual([90, 90, 135, 135, 90])
     expect(wallLength(q, 2)).toBeCloseTo(18 * Math.SQRT2, 9)
-    // dragging the free corner wall's end is refused or keeps it straight (it is locked)
-    const r = moveVertex(q, 2, { x: q.vertices[2].x + 5, y: q.vertices[2].y })
-    if (r.ok) expect(wallLength(r.plan, 2)).toBeCloseTo(18 * Math.SQRT2, 9)
   })
 })

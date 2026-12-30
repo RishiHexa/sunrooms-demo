@@ -5,13 +5,16 @@ import {
   snapCornerAngles,
   RIGHT_ANGLE_SNAP_DEG,
   interiorAngle,
+  chamferCorner,
   moveVertex,
+  moveWall,
+  snapWallOffset,
+  clonePlan,
   setWallLength,
   setRoomHeights,
   resetRoomHeights,
   splitWall,
   toggleLock,
-  toggleOrientation,
   validatePlan,
   wallLength,
 } from './geometry.js'
@@ -35,14 +38,14 @@ describe('default plan', () => {
 })
 
 describe('setWallLength', () => {
-  it('grows symmetrically, keeps perpendicular walls vertical, locks the wall', () => {
+  it('grows symmetrically and keeps the room square, without locking the wall', () => {
     const p = createDefaultPlan()
     const res = setWallLength(p, 2, 100) // front wall
     expect(res.ok).toBe(true)
     const q = res.plan
     close(wallLength(q, 2), 100)
-    expect(q.walls[2].locked).toBe(true)
-    // back wall followed via vertical side walls
+    expect(q.walls.some((w) => w.locked)).toBe(false)
+    // the back wall takes up the change
     close(wallLength(q, 0), 100)
     close(q.vertices[3].x, -9.5)
     close(q.vertices[2].x, 90.5)
@@ -80,15 +83,16 @@ describe('setWallLength', () => {
 })
 
 describe('moveVertex', () => {
-  it('drags a corner and keeps aligned walls aligned', () => {
+  it('moves only the dragged corner', () => {
     const p = createDefaultPlan()
-    const res = moveVertex(p, 2, { x: 100, y: 70 })
-    expect(res.ok).toBe(true)
-    const q = res.plan
-    expect(q.vertices[2]).toEqual({ x: 100, y: 70 })
-    expect(q.vertices[1]).toEqual({ x: 100, y: 0 }) // right wall stays vertical
-    expect(q.vertices[3]).toEqual({ x: 0, y: 70 }) // front wall stays horizontal
-    expect(q.vertices[0]).toEqual({ x: 0, y: 0 })
+    const q = moveVertex(p, 2, { x: 100, y: 70 }).plan
+    expect(q.vertices).toEqual([{ x: 0, y: 0 }, { x: 81, y: 0 }, { x: 100, y: 70 }, { x: 0, y: 55 }])
+  })
+
+  it('a locked wall keeps its length: its other end follows', () => {
+    const p = toggleLock(createDefaultPlan(), 2).plan
+    const q = moveVertex(p, 2, { x: 85, y: 60 }).plan
+    expect(q.vertices).toEqual([{ x: 0, y: 0 }, { x: 81, y: 0 }, { x: 85, y: 60 }, { x: 4, y: 60 }])
   })
 
   it('translates the whole shape when every wall is locked', () => {
@@ -131,23 +135,114 @@ describe('splitWall', () => {
   })
 })
 
-describe('toggleOrientation', () => {
-  it('clears an active constraint without moving geometry', () => {
-    const p = createDefaultPlan()
-    const q = toggleOrientation(p, 0, 'h').plan
-    expect(q.walls[0].orientation).toBeNull()
-    expect(q.vertices).toEqual(p.vertices)
+describe('setWallLength keeps corner angles', () => {
+  const angles = (p) => p.vertices.map((_, i) => Math.round(interiorAngle(p, i) * 1e6) / 1e6)
+  const chamfered = () => {
+    const p = chamferCorner(createDefaultPlan(), 2, 10).plan
+    return chamferCorner(p, 4, 10).plan
+  }
+
+  it('all four sides of a rectangle can be typed one after another', () => {
+    let p = createDefaultPlan()
+    for (const [i, l] of [[2, 168], [1, 136], [0, 150], [3, 120]]) p = setWallLength(p, i, l).plan
+    expect(angles(p)).toEqual([90, 90, 90, 90])
+    close(wallLength(p, 2), 150)
+    close(wallLength(p, 1), 120)
   })
 
-  it('straightens a slanted wall keeping its length', () => {
-    let p = splitWall(createPlainPlan(), 0).plan
-    p = moveVertex(p, 1, { x: 40.5, y: -20 }).plan
-    const before = wallLength(p, 0)
-    const res = toggleOrientation(p, 0, 'h')
-    expect(res.ok).toBe(true)
-    close(res.plan.vertices[0].y, res.plan.vertices[1].y)
-    close(wallLength(res.plan, 0), before)
-    expect(res.plan.walls[0].orientation).toBe('h')
+  it('front with two 45° corners: the corner walls keep their size', () => {
+    const p = chamfered()
+    const q = setWallLength(p, 3, 100).plan
+    expect(angles(q)).toEqual(angles(p))
+    close(wallLength(q, 2), 10 * Math.SQRT2)
+    close(wallLength(q, 4), 10 * Math.SQRT2)
+    close(wallLength(q, 0), 120)
+  })
+
+  it('a 45° corner wall itself: deeper corner, same angles, same room', () => {
+    const p = chamfered()
+    const q = setWallLength(p, 2, 20 * Math.SQRT2).plan
+    expect(angles(q)).toEqual(angles(p))
+    close(wallLength(q, 2), 20 * Math.SQRT2)
+    close(wallLength(q, 0), 81)
+    close(wallLength(q, 5), 45)
+  })
+
+  it('a locked parallel wall is respected', () => {
+    const p = toggleLock(createDefaultPlan(), 0).plan
+    const res = setWallLength(p, 2, 100)
+    if (res.ok) close(wallLength(res.plan, 0), 81)
+  })
+})
+
+describe('moveWall', () => {
+  const angles = (p) => p.vertices.map((_, i) => Math.round(interiorAngle(p, i) * 1e6) / 1e6)
+
+  it('front of a rectangle: the sides get longer, everything else stays', () => {
+    const p = createDefaultPlan()
+    const q = moveWall(p, 2, 20).plan
+    expect(q.vertices).toEqual([{ x: 0, y: 0 }, { x: 81, y: 0 }, { x: 81, y: 75 }, { x: 0, y: 75 }])
+    expect(wallLength(p, 1)).toBe(55) // input untouched
+    expect(moveWall(p, 1, -11).plan.vertices[2]).toEqual({ x: 70, y: 55 })
+  })
+
+  it('refuses to push a wall past the opposite one', () => {
+    expect(moveWall(createDefaultPlan(), 2, -55).ok).toBe(false)
+    expect(moveWall(createDefaultPlan(), 2, -200).ok).toBe(false)
+  })
+
+  it('carries 45° corner walls along unchanged; the corner wall itself slides', () => {
+    const p = chamferCorner(chamferCorner(createDefaultPlan(), 2, 10).plan, 4, 10).plan
+    const q = moveWall(p, 3, 12).plan
+    expect(angles(q)).toEqual(angles(p))
+    close(wallLength(q, 2), 10 * Math.SQRT2)
+    close(wallLength(q, 3), 61)
+    close(wallLength(q, 1), 57)
+    const c = moveWall(p, 2, -Math.SQRT2).plan // 2" more set-back
+    expect(angles(c)).toEqual(angles(p))
+    close(wallLength(c, 2), 12 * Math.SQRT2)
+    close(wallLength(c, 3), 59)
+  })
+
+  it('a piece of a split wall moves out on its own; its in-line neighbour turns', () => {
+    const p = splitWall(createDefaultPlan(), 2).plan
+    const q = moveWall(p, 2, 10).plan
+    expect(q.vertices).toEqual([{ x: 0, y: 0 }, { x: 81, y: 0 }, { x: 81, y: 65 }, { x: 40.5, y: 65 }, { x: 0, y: 55 }])
+    // and snaps to 45° from the next wall / back in line
+    close(snapWallOffset(p, 2, 40.1), 40.5)
+    close(snapWallOffset(p, 2, 0.5), 0)
+  })
+
+  it('A-frame: the two halves of the front move together, so the peak joint stays straight', () => {
+    const p = { ...splitWall(createDefaultPlan(), 2).plan, roof: { style: 'studio', eave: null, pitch: null } }
+    for (const i of [2, 3]) {
+      const q = moveWall(p, i, 10).plan
+      expect(q.vertices.slice(2).map((v) => v.y)).toEqual([65, 65, 65])
+      close(interiorAngle(q, 3), 180)
+    }
+  })
+
+  it('respects length locks', () => {
+    const side = toggleLock(createDefaultPlan(), 1).plan
+    expect(moveWall(side, 2, 5).error).toMatch(/locked length/)
+    const front = toggleLock(createDefaultPlan(), 2).plan
+    close(wallLength(moveWall(front, 2, 5).plan, 2), 81)
+  })
+
+  it('snaps the stretched wall to 1/16"', () => {
+    const p = createDefaultPlan()
+    p.vertices[2].y = p.vertices[3].y = 55.03
+    const q = moveWall(p, 2, snapWallOffset(p, 2, 4.99)).plan
+    expect((wallLength(q, 1) * 16) % 1).toBeCloseTo(0, 9)
+  })
+})
+
+describe('retired orientation', () => {
+  it("an older plan's 'h' / 'v' is cleared and does not hold corners", () => {
+    const p = createDefaultPlan()
+    p.walls.forEach((w, i) => (w.orientation = i % 2 ? 'v' : 'h'))
+    expect(clonePlan(p).walls.map((w) => w.orientation)).toEqual([null, null, null, null])
+    expect(moveVertex(p, 2, { x: 100, y: 70 }).plan.vertices[1]).toEqual({ x: 81, y: 0 })
   })
 })
 
@@ -187,17 +282,24 @@ describe('snapToRightAngles', () => {
 
   it('squares the dragged corner itself when both of its walls are free', () => {
     const p = createPlainPlan()
-    p.walls.forEach((w) => (w.orientation = null))
     // corner 2 of the 81 x 55 rectangle, nudged 1/2" right
     const out = snapToRightAngles(p, 2, { x: 81.5, y: 55 })
     const q = moveVertex(p, 2, out).plan
     close(interiorAngle(q, 2), 90)
   })
 
-  it('does not interfere with constrained walls (rectangle corner drag stays free)', () => {
+  it('does not interfere with a corner dragged well away from square', () => {
     const p = createDefaultPlan()
     const target = { x: 90, y: 70 }
     expect(snapToRightAngles(p, 2, target)).toEqual(target)
+  })
+
+  it('pulls a rectangle corner back to exactly square', () => {
+    const p = createDefaultPlan()
+    p.vertices[2] = { x: 95, y: 70 }
+    const out = snapToRightAngles(p, 2, { x: 81.8, y: 54.2 })
+    close(out.x, 81)
+    close(out.y, 55)
   })
 
   it('leaves corners alone outside the tolerance', () => {
@@ -249,9 +351,8 @@ describe('snapCornerAngles (90° and 45°)', () => {
     expect(Math.hypot(out.x - target.x, out.y - target.y)).toBeLessThan(1)
   })
 
-  it('snaps a free wall to 45° from a wall with a fixed (vertical) direction', () => {
+  it('snaps a corner wall to 45° between its neighbours', () => {
     const p = chamfered()
-    p.walls[1].orientation = 'v'
     const target = { x: 168, y: 118.5 } // chamfer about 1° off 45°
     const out = snapCornerAngles(p, 2, target)
     const q = moveVertex(p, 2, out).plan
@@ -269,6 +370,16 @@ describe('snapCornerAngles (90° and 45°)', () => {
     const target = { x: 152, y: 141 } // 10° off 135° at A, front 2.1° off level at B, 123° at the vertex
     expect(snapCornerAngles(p, 3, target)).toEqual(target)
   })
+})
+
+it('a crossing of two almost parallel snap lines never throws the corner far away', () => {
+  // front joint of a room whose right corner is 0.6° off square
+  const p = splitWall(createDefaultPlan(), 2).plan
+  p.vertices[2] = { x: 81, y: 55.8 }
+  const target = { x: 45, y: 55.4 }
+  const out = snapCornerAngles(p, 3, target)
+  expect(Math.hypot(out.x - target.x, out.y - target.y)).toBeLessThan(3)
+  expect(moveVertex(p, 3, out).ok).toBe(true)
 })
 
 describe('room heights', () => {

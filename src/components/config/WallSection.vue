@@ -1,14 +1,14 @@
 <script setup>
 import { computed, inject } from 'vue'
 import LengthField from '../LengthField.vue'
-import ConstraintToggles from '../ConstraintToggles.vue'
+import LockToggle from '../LockToggle.vue'
 import WallPicker from './WallPicker.vue'
 import { useFloorPlan } from '../../floorplan/useFloorPlan.js'
 import { MIN_WALL_LENGTH_IN, wallLength } from '../../floorplan/geometry.js'
 import { wallLabel, wallNumbers } from '../../sunroom/wallNumbers.js'
 
 /**
- * Wall tab: the selected wall's width, orientation / lock, house wall, and panel count. Moved
+ * Wall tab: the selected wall's width, length lock, house wall, and panel count. Moved
  * from the former Dimensions panel (width, toggles, house) and the build summary (panel count).
  * The wall width goes through the shared 3D wall editor (setWallLength), so the 2D and 3D views
  * apply the same constraints and share undo history; the panel count is emitted to App.vue, which
@@ -74,13 +74,7 @@ function step(delta) {
     <div class="wall-tools">
       <div>
         <div class="field-label">Keep while editing</div>
-        <ConstraintToggles
-          labels
-          :orientation="planWall.orientation"
-          :locked="planWall.locked"
-          @orientation="(o) => wall3d.orientation(o)"
-          @lock="wall3d.lock()"
-        />
+        <LockToggle labels :locked="planWall.locked" @lock="wall3d.lock()" />
       </div>
       <button class="house-btn dv-act" :class="{ on: planWall.house }" :disabled="planWall.house" @click="wall3d.house()">
         <span class="material-icons" aria-hidden="true">home</span>

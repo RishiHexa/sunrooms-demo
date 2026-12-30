@@ -1,6 +1,6 @@
 import { reactive, watch } from 'vue'
 import { useFloorPlan } from './useFloorPlan.js'
-import { setHouseWall, setWallLength, toggleLock, toggleOrientation, wallLength } from './geometry.js'
+import { setHouseWall, setWallLength, toggleLock, wallLength } from './geometry.js'
 import { editValue, parseLength } from './units.js'
 
 /**
@@ -52,7 +52,6 @@ export function useWallEditor() {
     return ok
   }
 
-  const orientation = (o) => apply(toggleOrientation(plan.value, editor.wall, o))
   const lock = () => apply(toggleLock(plan.value, editor.wall))
   const house = () => {
     if (!plan.value.walls[editor.wall]?.house) apply(setHouseWall(plan.value, editor.wall))
@@ -66,5 +65,5 @@ export function useWallEditor() {
     if (editor.open) editor.text = editValue(wallLength(plan.value, editor.wall), unit.value)
   })
 
-  return { editor, open, close, submit, setLength, orientation, lock, house }
+  return { editor, open, close, submit, setLength, lock, house }
 }

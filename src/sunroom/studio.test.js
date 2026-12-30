@@ -13,7 +13,7 @@ import { buildSunroom } from './build3d.js'
 import { applyStudioRoof, placePeakJoints } from './studio.js'
 import { createDefaultPlan } from '../floorplan/defaults.js'
 import {
-  chamferCorner, clonePlan, interiorAngle, moveVertex, setPanelOption, setRoofStyle, setStudioHeights, splitWallAt,
+  chamferCorner, clonePlan, interiorAngle, moveWall, setPanelOption, setRoofStyle, setStudioHeights, splitWallAt,
 } from '../floorplan/geometry.js'
 
 const ok = (r) => {
@@ -74,13 +74,11 @@ describe('plan: roof style, Studio heights, split at a point', () => {
     expect(kept.roof).toEqual({ style: 'studio', eave: 100, pitch: 4 })
   })
 
-  it('splitWallAt: a point on the wall, halves keep the orientation, refuses points off the wall', () => {
+  it('splitWallAt: a point on the wall, refuses points off the wall', () => {
     const p = rect(192, 144)
     const s = ok(splitWallAt(p, 2, { x: 96, y: 144 }))
     expect(s.vertices.length).toBe(5)
     expect(s.vertices[3]).toEqual({ x: 96, y: 144 })
-    expect(s.walls[2].orientation).toBe('h')
-    expect(s.walls[3].orientation).toBe('h')
     expect(interiorAngle(s, 3)).toBeCloseTo(180, 9)
     expect(splitWallAt(p, 2, { x: 96, y: 143 }).ok).toBe(false)
     expect(splitWallAt(p, 2, { x: 0.5, y: 144 }).ok).toBe(false)
@@ -241,7 +239,7 @@ describe('peak joint follows the ridge', () => {
     const f1 = lay.walls.find((w) => w.name === 'Front 1')
     p = ok(setPanelOption(p, f1.index, 0, { type: 'slider', transom: false }, f1.count))
     // widen the room on the right: the right wall moves out by 24", the ridge moves to x = 108
-    p = ok(moveVertex(p, 1, { x: 216, y: 0 }))
+    p = ok(moveWall(p, 1, 24))
     expect(p.vertices[2]).toEqual({ x: 216, y: 144 })
     const before = computeLayout(p, S)
     expect(before.ok).toBe(false)

@@ -8,18 +8,19 @@ import {
   chamferCorner,
   interiorAngle,
   moveVertex,
+  moveWall,
   outwardNormal,
   snap,
   snapCornerAngles,
+  snapWallOffset,
   splitWall,
   toggleLock,
-  toggleOrientation,
   wallEndpoints,
   wallLength,
 } from '../floorplan/geometry.js'
 import { editValue, formatAngle, formatInches, formatMm, parseLength, toFractionParts } from '../floorplan/units.js'
 import DimensionEditor from './DimensionEditor.vue'
-import ConstraintToggles from './ConstraintToggles.vue'
+import LockToggle from './LockToggle.vue'
 import CanvasToolbar from './CanvasToolbar.vue'
 import { useViewPrefs } from '../useViewPrefs.js'
 import { useSunroom } from '../sunroom/useSunroom.js'
@@ -46,7 +47,7 @@ const FIT_MARGIN_PX = 150
 const FIT_FRACTION = 0.6
 
 const DIM_OFFSET_PX = 65 // distance of dimension line from the wall
-const TOGGLE_GAP_PX = 34 // gap between a dimension label and its constraint toggles
+const TOGGLE_GAP_PX = 34 // gap between a dimension label and its lock button
 const ARC_RADIUS_PX = 30
 
 const toScreen = (p) => ({ x: p.x * view.scale + view.tx, y: p.y * view.scale + view.ty })
@@ -59,7 +60,7 @@ function fitToView(animated = false) {
   const b = bounds(plan.value)
   const bw = Math.max(b.maxX - b.minX, 1)
   const bh = Math.max(b.maxY - b.minY, 1)
-  // Leave room for dimension lines/toggles, and keep the shape at most ~60% of the view.
+  // Leave room for dimension lines / locks, and keep the shape at most ~60% of the view.
   const availW = Math.max(Math.min(size.w - FIT_MARGIN_PX * 2, size.w * FIT_FRACTION), 50)
   const availH = Math.max(Math.min(size.h - FIT_MARGIN_PX * 2, size.h * FIT_FRACTION), 50)
   const scale = Math.min(Math.max(Math.min(availW / bw, availH / bh), MIN_SCALE), MAX_SCALE)
@@ -114,6 +115,12 @@ function fractionLabel(inches) {
   return { negative, whole, num, den }
 }
 
+/** Resize cursor for a wall that moves along direction d (screen axes = plan axes). */
+function moveCursor(d) {
+  const deg = ((Math.atan2(d.y, d.x) * 180) / Math.PI + 180) % 180
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][Math.round(deg / 45) % 4]
+}
+
 const walls = computed(() => {
   const p = plan.value
   return p.walls.map((wall, i) => {
@@ -123,9 +130,8 @@ const walls = computed(() => {
     const n = outwardNormal(p, i)
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
     const off = (pt, d) => ({ x: pt.x + n.x * d, y: pt.y + n.y * d })
-    const horizontalish = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)
     const lengthIn = wallLength(p, i)
-    // Push the toggles clear of the label: project the label's half-size onto the normal.
+    // Push the lock button clear of the label: project the label's half-size onto the normal.
     const labelText = unit.value === 'mm' ? formatMm(lengthIn) : formatInches(lengthIn)
     const labelHalfW = labelText.length * 5.6 + 10
     const toggleOffset = DIM_OFFSET_PX + Math.abs(n.x) * labelHalfW + Math.abs(n.y) * 14 + TOGGLE_GAP_PX
@@ -153,7 +159,7 @@ const walls = computed(() => {
       extB: [off(b, 6), off(b, DIM_OFFSET_PX + 8)],
       label: off(mid, DIM_OFFSET_PX),
       toggles: off(mid, toggleOffset),
-      togglesLayout: horizontalish ? 'row' : 'column',
+      cursor: moveCursor(n),
       fraction: fractionLabel(lengthIn),
       mm: formatMm(lengthIn),
       name,
@@ -250,9 +256,10 @@ function apply(result) {
 }
 
 // ---------------------------------------------------------------------------
-// Pointer interaction: vertex drag, background pan
+// Pointer interaction: corner drag, wall drag, background pan
 // ---------------------------------------------------------------------------
-let pointer = null // { kind: 'vertex'|'pan', ... }
+const DRAG_START_PX = 3 // a press that moves less is a click: it must not nudge or round a size
+let pointer = null // { kind: 'vertex'|'wall'|'pan'|'pinch', ... }
 
 function localPoint(e) {
   const r = root.value.getBoundingClientRect()
@@ -273,7 +280,28 @@ function onVertexDown(i, e) {
     kind: 'vertex',
     index: i,
     before: JSON.parse(JSON.stringify(plan.value)),
+    start,
     grab: { x: start.x - sv.x, y: start.y - sv.y },
+    lastError: null,
+  }
+  beginPointer()
+}
+
+function onWallDown(i, e) {
+  if (e.button !== 0 || pointer) return
+  e.preventDefault()
+  e.stopPropagation()
+  closeEditor()
+  closeChamfer()
+  stopAnim()
+  const start = localPoint(e)
+  pointer = {
+    kind: 'wall',
+    index: i,
+    before: JSON.parse(JSON.stringify(plan.value)),
+    start,
+    from: toWorld(start.x, start.y),
+    normal: outwardNormal(plan.value, i),
     lastError: null,
   }
   beginPointer()
@@ -295,7 +323,7 @@ function startPinch() {
 
 function onBackgroundDown(e) {
   if (e.button !== 0 && e.button !== 1) return
-  if (pointer?.kind === 'vertex') return // finish the vertex drag first
+  if (pointer?.kind === 'vertex' || pointer?.kind === 'wall') return // finish the drag first
   closeEditor()
   closeChamfer()
   const start = localPoint(e)
@@ -354,12 +382,25 @@ function onPointerMove(e) {
     pointer.last = { x: p.x, y: p.y, t }
     return
   }
+  if (!pointer.dragging && Math.hypot(p.x - pointer.start.x, p.y - pointer.start.y) < DRAG_START_PX) return
+  pointer.dragging = true
   // Always solve from the plan as it was at drag start: deterministic, no drift.
+  if (pointer.kind === 'wall') {
+    const q = toWorld(p.x, p.y)
+    let offset = (q.x - pointer.from.x) * pointer.normal.x + (q.y - pointer.from.y) * pointer.normal.y
+    offset = e.altKey ? snap(offset) : snapWallOffset(pointer.before, pointer.index, offset)
+    showDrag(moveWall(pointer.before, pointer.index, offset))
+    return
+  }
   const w = toWorld(p.x - pointer.grab.x, p.y - pointer.grab.y)
   let target = { x: snap(w.x), y: snap(w.y) }
-  // Corners near 90° or 45° / 135° snap onto them exactly (hold Alt to drag freely).
+  // Corners near 90°, 45° / 135° or 180° snap onto them exactly (hold Alt to drag freely).
   if (!e.altKey) target = snapCornerAngles(pointer.before, pointer.index, target)
-  const res = moveVertex(pointer.before, pointer.index, target)
+  showDrag(moveVertex(pointer.before, pointer.index, target))
+}
+
+/** Show a drag step; a refused one leaves the last good shape, and its reason is shown on release. */
+function showDrag(res) {
   if (res.ok) {
     preview(res.plan)
     pointer.lastError = null
@@ -379,7 +420,7 @@ function onPointerUp(e) {
     }
     if (touches.size > 0) return
   }
-  if (pointer?.kind === 'vertex') {
+  if (pointer?.kind === 'vertex' || pointer?.kind === 'wall') {
     commitFrom(pointer.before)
     if (pointer.lastError) flash(pointer.lastError)
   }
@@ -543,10 +584,6 @@ const chamferStyle = computed(() => {
   return { left: left + 'px', top: top + 'px', width: W + 'px' }
 })
 
-function onToggleOrientation(i, o) {
-  apply(toggleOrientation(plan.value, i, o))
-}
-
 function onToggleLock(i) {
   apply(toggleLock(plan.value, i))
 }
@@ -559,7 +596,6 @@ const {
   open: openEditor,
   close: closeEditor,
   submit: submitEditor,
-  orientation: editorOrientation,
   lock: editorLock,
   house: editorHouse,
 } = useWallEditor()
@@ -645,6 +681,19 @@ function onFit() {
         :y2="w.b.y"
       />
 
+      <!-- wall handles: a wide invisible strip along each wall, dragged to move the wall in or out -->
+      <line
+        v-for="w in walls"
+        :key="'m' + w.index"
+        class="wall-hit"
+        :x1="w.a.x"
+        :y1="w.a.y"
+        :x2="w.b.x"
+        :y2="w.b.y"
+        :style="{ cursor: w.cursor }"
+        @pointerdown="onWallDown(w.index, $event)"
+      />
+
       <!-- vertex handles -->
       <g class="handles">
         <!-- each corner: a big invisible grab area (26 px radius) around a 16 px square -->
@@ -703,16 +752,12 @@ function onFit() {
           </template>
         </button>
 
-        <ConstraintToggles
-          v-if="showDimensions"
+        <LockToggle
+          v-if="showDimensions && w.wall.locked"
           class="wall-toggles"
           :style="{ left: w.toggles.x + 'px', top: w.toggles.y + 'px' }"
-          :layout="w.togglesLayout"
-          :orientation="w.wall.orientation"
-          :locked="w.wall.locked"
-          :show-lock="w.wall.locked"
+          locked
           @pointerdown.stop
-          @orientation="(o) => onToggleOrientation(w.index, o)"
           @lock="onToggleLock(w.index)"
         />
       </template>
@@ -762,13 +807,11 @@ function onFit() {
         :bounds-h="size.h"
         :unit="unit"
         :error="editor.error"
-        :orientation="editorWall.wall.orientation"
         :locked="editorWall.wall.locked"
         :house="editorWall.wall.house"
         @house="editorHouse"
         @submit="submitEditor"
         @close="closeEditor"
-        @orientation="editorOrientation"
         @lock="editorLock"
       />
     </div>
@@ -824,6 +867,15 @@ function onFit() {
   stroke: var(--line-3);
   stroke-width: 9;
   stroke-dasharray: 3 3;
+}
+.wall-hit {
+  stroke: transparent;
+  stroke-width: 26;
+  pointer-events: stroke;
+}
+.wall-hit:hover,
+.wall-hit:active {
+  stroke: color-mix(in srgb, var(--brand) 18%, transparent);
 }
 .wall-name {
   position: absolute;

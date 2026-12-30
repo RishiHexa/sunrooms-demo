@@ -48,6 +48,9 @@ It only runs left to right. Nothing in 3D, and no rendered geometry, feeds back 
   undo / redo (100 steps); `useSunroom()` derives `layout` and `roof`.
 - **Edits:** a plan operation is pure and returns `{ ok: true, plan }` or `{ ok: false, error }`.
   Pass a good result to `commit(plan)`. Drags use `preview()`, then `commitFrom(before)` for one undo step.
+- **2D plan drags:** a corner moves alone and snaps to 90 / 45 / 180 degrees (`moveVertex`, `snapCornerAngles`);
+  a wall moves parallel to itself (`moveWall`, `snapWallOffset`). Typed lengths keep the corner angles
+  (`setWallLength`). `walls[i].orientation` is retired and always null; `locked` is set by the user only.
 - **Panel edits** go through `panelOptions.js` (`choosePanelOption`, `choosePanelSize`, ...), which
   refuses anything that would leave a wall unbuildable. Do not write `walls[i].windows` directly.
 - `App.vue` provides `wall3d`, `select3d` and `layers3d`, shared by the 3D view, elevation and sidebar.

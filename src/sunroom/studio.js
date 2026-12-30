@@ -9,8 +9,8 @@
  *   - if one end of that wall is already a straight joint (180°) that is not on the ridge (e.g. the
  *     room was resized after the joint was placed), that joint is moved onto the ridge, so the two
  *     halves keep their stored panel choices;
- *   - otherwise the wall is split at the ridge (geometry splitWallAt: both halves keep the wall's
- *     orientation; panel choices of a split wall are not carried over, as splitWall).
+ *   - otherwise the wall is split at the ridge (geometry splitWallAt: panel choices of a split wall
+ *     are not carried over, as splitWall).
  * The joint is then built as the A-frame peak joint (AF-3, a straight panel joint).
  */
 import { clonePlan, interiorAngle, moveVertex, setRoofStyle, splitWallAt } from '../floorplan/geometry.js'

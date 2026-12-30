@@ -20,7 +20,7 @@ function room(w, d, opts = {}) {
       { x: 0, y: d },
     ],
     walls: [0, 1, 2, 3].map((i) => ({
-      orientation: i % 2 ? 'v' : 'h',
+      orientation: null,
       locked: false,
       house: i === 0,
       panels: opts.panels?.[i] ?? null,

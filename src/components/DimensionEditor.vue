@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import ConstraintToggles from './ConstraintToggles.vue'
+import LockToggle from './LockToggle.vue'
 
 const props = defineProps({
   modelValue: { type: String, required: true },
@@ -10,11 +10,10 @@ const props = defineProps({
   boundsH: { type: Number, required: true },
   unit: { type: String, required: true },
   error: { type: String, default: '' },
-  orientation: { type: String, default: null },
   locked: { type: Boolean, default: false },
   house: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:modelValue', 'submit', 'close', 'orientation', 'lock', 'house'])
+const emit = defineEmits(['update:modelValue', 'submit', 'close', 'lock', 'house'])
 
 const input = ref(null)
 onMounted(() =>
@@ -51,13 +50,7 @@ function onKey(e) {
       @keydown="onKey"
     />
     <div v-if="error" class="error">{{ error }}</div>
-    <ConstraintToggles
-      class="row"
-      :orientation="orientation"
-      :locked="locked"
-      @orientation="(o) => emit('orientation', o)"
-      @lock="emit('lock')"
-    />
+    <LockToggle class="row" labels :locked="locked" @lock="emit('lock')" />
     <button class="house-btn dv-act sm" :class="{ on: house }" :disabled="house" @click="emit('house')">
       {{ house ? 'House wall' : 'Set as house wall' }}
     </button>
@@ -115,16 +108,11 @@ function onKey(e) {
   line-height: 1.25;
 }
 .row {
-  justify-content: center;
   margin-top: 8px;
 }
 .house-btn {
   display: flex;
   width: 100%;
   margin-top: 8px;
-}
-.row :deep(.tg) {
-  width: 22px;
-  height: 22px;
 }
 </style>
