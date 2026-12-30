@@ -205,7 +205,7 @@ const hint = computed(() => {
   if (noteNow.value) return noteNow.value.text
   if (noticeText.value) return noticeText.value
   if (hasSel.value) return ''
-  if (view.value === '2d') return 'Open 3D or Wall drawing to choose panels.'
+  if (view.value === '2d') return 'Open 3D to choose panels.'
   const t = tiles.value.find((x) => x.id === armed.value)
   if (t) return `Click panels to apply ${t.label.replace('+ ', '')}. Esc stops.`
   return 'Click a panel to edit it, or drag one of these onto it. Double-click a panel for one row.'
@@ -248,13 +248,8 @@ const copySrc = computed(() => (copy.state.active ? null : copySourceOf(selectio
 </script>
 
 <template>
-  <!-- copying: the 3D view has its own banner; the wall drawing only marks where to paste -->
-  <template v-if="copy.state.active">
-    <ContextBar v-if="view !== '3d'" :name="`Copying ${copy.state.source?.label ?? ''}`" :error="copy.state.message?.kind === 'error' ? copy.state.message.text : ''">
-      <button class="cx-btn on" type="button" @click="copy.stop()">Done applying</button>
-    </ContextBar>
-  </template>
-  <template v-else>
+  <!-- copying: the 3D view shows its own banner and paste marks -->
+  <template v-if="!copy.state.active">
     <Anchored dock>
       <div class="cx-tray tray" role="toolbar" aria-label="Doors and windows">
         <template v-for="t in tiles" :key="t.id">
@@ -352,11 +347,11 @@ const copySrc = computed(() => (copy.state.active ? null : copySourceOf(selectio
 }
 /* docked (wall drawing, phones): above the tray */
 .obar.anchored.docked {
-  bottom: 196px;
+  bottom: 164px;
 }
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .obar.anchored.docked {
-    bottom: calc(172px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(164px + env(safe-area-inset-bottom, 0px));
   }
   .tray {
     overflow-x: auto;

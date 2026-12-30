@@ -59,11 +59,11 @@ watch(() => props.topic, focus)
 <style scoped>
 .topic {
   position: absolute;
-  top: 12px;
+  top: 60px; /* under the 3D tool buttons */
   left: 12px;
   z-index: 9; /* over the views' own docks (z 5-8) */
   width: 330px;
-  max-height: calc(100% - 116px); /* clear the bottom bar */
+  max-height: calc(100% - 136px); /* clear the 2D / 3D toggle */
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -135,13 +135,13 @@ watch(() => props.topic, focus)
   overflow-y: auto;
   border-right: none;
 }
-/* phone: a sheet above the bottom bar */
+/* phone: a sheet above the 2D / 3D toggle */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .topic {
     top: auto;
     left: 8px;
     right: 8px;
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
     width: auto;
     max-height: 58%;
   }

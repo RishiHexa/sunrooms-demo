@@ -1,5 +1,5 @@
 <script setup>
-/** Colors topic: frame and roof finish tiles above the bottom bar. A preview only: never on the cut list. */
+/** Colors topic: frame and roof finish tiles at the bottom. A preview only: never on the cut list. */
 import Anchored from './Anchored.vue'
 import { FRAME_FINISHES, ROOF_FINISHES } from '../../sunroom/look.js'
 import { useLook } from '../../sunroom/useLook.js'

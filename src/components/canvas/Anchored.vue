@@ -5,7 +5,7 @@ import { useOverlay, useOverlayFrame } from './overlay.js'
 /**
  * Puts its content at a world point of the view on screen and keeps it there. `at` null, or a view
  * without overlays: the content is not placed (hidden), unless `dock` is set: then it sits centred
- * above the bottom bar. Kept inside the stage when `clamp` is set.
+ * above the 2D / 3D toggle. Kept inside the stage when `clamp` is set.
  */
 const props = defineProps({
   at: { type: Object, default: null }, // { x, y, z } world inches
@@ -36,7 +36,7 @@ function place() {
     const w = e.offsetWidth / 2 + 10
     const h = e.offsetHeight / 2 + 10
     x = Math.min(Math.max(x, w), Math.max(stage.clientWidth - w, w))
-    y = Math.min(Math.max(y, h), Math.max(stage.clientHeight - 92 - h, h)) // clear the bottom bar
+    y = Math.min(Math.max(y, h + 50), Math.max(stage.clientHeight - 68 - h, h)) // clear the buttons at the top and the 2D / 3D toggle
   }
   e.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
 }
@@ -60,15 +60,14 @@ watch([() => props.at, () => props.dx, () => props.dy, docked], place, { flush: 
   top: auto;
   left: 0;
   right: 0;
-  bottom: 100px;
+  bottom: 68px;
   display: flex;
   justify-content: center;
   padding: 0 12px;
 }
-/* phone: right above the full-width bottom bar */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .anchored.docked {
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
     padding: 0 8px;
   }
 }

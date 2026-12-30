@@ -4,7 +4,7 @@ import { useIsPhone } from '../../useMedia.js'
 
 /**
  * The bar of the selected part: its name, then the default slot's .cx-btn buttons. Floats over the
- * part at `at` (a world point), or sits above the bottom bar on phones and where nothing can float.
+ * part at `at` (a world point), or sits above the 2D / 3D toggle on phones and where nothing can float.
  */
 defineProps({
   name: { type: String, required: true },

@@ -5,11 +5,11 @@
  *   { id, label, where, words, topic, action }
  *   where   where it is on screen, in a few plain words
  *   words   synonyms people might type
- *   topic   the bottom-bar topic it belongs to (useCanvasUi.js TOPICS), or null
+ *   topic   the tab it belongs to (useCanvasUi.js TOPICS), or null
  *   action  { type: 'topic' }  open the topic
  *           { type: 'more' }   open the topic's panel of rarely used settings
  *           { type: 'view', tool }  run a 3D view tool (SunroomViewer3D.vue `tools`)
- *           { type: 'show', view: '2d' | '3d' | 'wall' }
+ *           { type: 'show', view: '2d' | '3d' }
  *           { type: 'app', name }   save, open, pdf, parts-excel, undo, redo, fit, dimensions,
  *                                   units, theme, summary
  */
@@ -19,7 +19,7 @@ const MORE = { type: 'more' }
 
 const f = (id, label, where, words, topic, action = TOPIC) =>
   Object.freeze({ id, label, where, words: Object.freeze(words.split(', ')), topic, action: Object.freeze(action) })
-const tool = (id, label, words, where = 'View menu in 3D') => f(`tool-${id}`, label, where, words, null, { type: 'view', tool: id })
+const tool = (id, label, words, where = 'Buttons at the top left of the 3D view') => f(`tool-${id}`, label, where, words, null, { type: 'view', tool: id })
 const app = (id, label, where, words, name = id) => f(id, label, where, words, null, { type: 'app', name })
 
 export const FEATURES = Object.freeze([
@@ -27,9 +27,9 @@ export const FEATURES = Object.freeze([
   f('wall-width', 'Wall width', 'Walls: drag a wall, or type its length', 'length, size, resize, dimension', 'walls'),
   f('wall-lock', 'Lock wall length', 'Walls: click a wall, then the lock', 'fix, freeze, keep, width', 'walls'),
   f('house-wall', 'House wall', 'Walls: click a wall, then House wall', 'attach, back, existing', 'walls'),
-  f('add-corner', 'Add corner', 'Plan view: click a wall, then Add corner', 'split wall, point, vertex, shape', 'walls', { type: 'show', view: '2d' }),
-  f('corner-45', '45 degree corner', 'Plan view: the 45° button at a corner', '45°, chamfer, angled, angle, bay, cut', 'walls', { type: 'show', view: '2d' }),
-  f('move-wall', 'Move a wall', 'Plan view: drag the wall', 'drag, position, depth, shape', 'walls', { type: 'show', view: '2d' }),
+  f('add-corner', 'Add corner', '2D plan: click a wall, then Add corner', 'split wall, point, vertex, shape', 'walls', { type: 'show', view: '2d' }),
+  f('corner-45', '45 degree corner', '2D plan: the 45° button at a corner', '45°, chamfer, angled, angle, bay, cut', 'walls', { type: 'show', view: '2d' }),
+  f('move-wall', 'Move a wall', '2D plan: drag the wall', 'drag, position, depth, shape', 'walls', { type: 'show', view: '2d' }),
   f('panel-count', 'Panel count', 'Walls: click a wall, then minus or plus', 'number of panels, divide, how many, windows', 'walls'),
   f('panel-count-auto', 'Automatic panel count', 'Walls: click a wall, then Auto', 'auto, default, reset panels', 'walls'),
   f('panel-limits', 'Panel width limits', 'Walls, more settings', 'minimum, maximum, min, max, range', 'walls', MORE),
@@ -82,16 +82,16 @@ export const FEATURES = Object.freeze([
   tool('time', 'Time of day', 'light, sun, night, evening, shadows, lighting'),
   tool('scenery', 'Outside view', 'scenery, background, garden, landscape'),
   tool('tour', 'Walk inside', 'tour, walkthrough, walk-through, first person'),
-  tool('parts', 'Parts list', 'cut list, bill of materials, bom, profiles', 'Parts, in the bottom bar'),
+  tool('parts', 'Parts list', 'cut list, bill of materials, bom, profiles'),
   tool('furniture', 'Furniture', 'props, chairs, sofa, decorate, staging'),
   tool('ar', 'View in AR on your phone', 'phone, qr, qr code, augmented reality, mobile, share, link'),
 
   // app
-  app('dimensions', 'Dimensions', 'View menu', 'measurements, sizes, labels, show, hide'),
-  app('units', 'Inches or mm', 'View menu, Units', 'units, millimetres, millimeters, mm, metric, imperial, inch'),
-  app('fit', 'Fit to view', 'View menu', 'zoom, center, centre, reset view, recenter'),
-  app('undo', 'Undo', 'Top bar, or Ctrl+Z', 'back, revert, mistake'),
-  app('redo', 'Redo', 'Top bar, or Ctrl+Y', 'again, forward'),
+  app('dimensions', 'Dimensions', 'Buttons at the top right of the canvas', 'measurements, sizes, labels, show, hide'),
+  app('units', 'Inches or mm', 'Top right of the canvas', 'units, millimetres, millimeters, mm, metric, imperial, inch'),
+  app('fit', 'Fit to view', 'Buttons at the top right of the canvas', 'zoom, center, centre, reset view, recenter'),
+  app('undo', 'Undo', 'Top right of the canvas, or Ctrl+Z', 'back, revert, mistake'),
+  app('redo', 'Redo', 'Top right of the canvas, or Ctrl+Y', 'again, forward'),
   app('theme', 'Dark mode', 'Top bar', 'light mode, theme, night, appearance'),
   app('save', 'Save', 'Top bar', 'download, file, keep, export, json'),
   app('open', 'Open', 'Top bar', 'load, file, upload, import'),

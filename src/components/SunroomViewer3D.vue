@@ -18,7 +18,6 @@ import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrip
 import { computeCutList } from '../sunroom/cutlist.js'
 import PartsList from './PartsList.vue'
 import WallElevation from './WallElevation.vue'
-import { useIsPhone } from '../useMedia.js'
 import CanvasToolbar from './CanvasToolbar.vue'
 import { useViewPrefs } from '../useViewPrefs.js'
 import { useDrillSelection } from '../sunroom/useDrillSelection.js'
@@ -59,11 +58,10 @@ const props = defineProps({
   layout: { type: Object, required: true },
   active: { type: Boolean, default: true },
 })
-// the selected wall's drawing, in the corner (phones have it as its own view only: no room here)
-const isPhoneView = useIsPhone()
+// the selected wall's drawing, in the corner
 const shell = inject('canvasShell', null)
-const showDrawing = computed(() => !isPhoneView.value && selection.value.wall >= 0 && !plan.value.walls[selection.value.wall]?.house)
-const emit = defineEmits(['notes', 'tour', 'part'])
+const showDrawing = computed(() => selection.value.wall >= 0 && !plan.value.walls[selection.value.wall]?.house)
+const emit = defineEmits(['notes', 'tour', 'part', 'tool'])
 
 const { plan, unit, undo, redo } = useFloorPlan()
 const { showDimensions } = useViewPrefs()
@@ -578,6 +576,8 @@ let wheelPending = 0
 let wheelAt = { x: 0, y: 0 }
 function onWheelCapture(e) {
   if (e.__smooth) return // our own event on its way to OrbitControls
+  // only the model zooms: the parts list and the other popups over it scroll themselves
+  if (e.target !== renderer.domElement && !labelRenderer.domElement.contains(e.target)) return
   e.preventDefault()
   e.stopPropagation()
   const unitPx = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
@@ -2533,7 +2533,7 @@ function fit(animate = false) {
   // landscape screens (aspect >= 1) it is the vertical one, as before
   const halfV = THREE.MathUtils.degToRad(camera.fov / 2)
   const half = Math.min(halfV, Math.atan(Math.tan(halfV) * camera.aspect))
-  // canvas shell: frame the room in the part of the canvas above the bottom bar
+  // frame the room in the part of the canvas above the 2D / 3D toggle
   const covered = !isFullscreen.value ? Math.min(BAR_SPACE_PX / root.value.clientHeight, 0.3) : 0
   const dist = ((r / Math.sin(half)) * 0.9) / (1 - covered)
   // view from the outside, opposite the house wall
@@ -2561,7 +2561,7 @@ function fit(animate = false) {
   controls.update()
 }
 const FIT_FLIGHT_MS = 650
-const BAR_SPACE_PX = 92 // height the canvas shell's bottom bar covers (components/canvas/CanvasBar.vue)
+const BAR_SPACE_PX = 68 // height the 2D / 3D toggle covers at the bottom (App.vue)
 const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 let pending = false
@@ -2607,9 +2607,9 @@ onMounted(() => {
 // via CSS, not the browser Fullscreen API; the ResizeObserver above resizes the
 // renderer. Display only.
 const isFullscreen = ref(false)
-function openFullDrawing() {
-  isFullscreen.value = false
-  shell?.show('wall')
+function runTool(t) {
+  if (!t.toggle) emit('tool') // it opens a popover or a mode of its own
+  t.run()
 }
 function toggleFullscreen() { isFullscreen.value = !isFullscreen.value }
 function onFullscreenKey(e) {
@@ -2663,7 +2663,7 @@ onBeforeUnmount(() => {
 })
 
 // ---------------------------------------------------------------------------
-// Toolbar: one list for both app shells (the icon row here, the View menu of CanvasBar.vue).
+// Toolbar: the icon row at the top left; the search (App.vue) runs the same list.
 //   toggle  a plain on / off switch (aria-pressed); the others open a panel or a mode
 //   panel   opens a popover of this view (aria-expanded)
 // ---------------------------------------------------------------------------
@@ -2759,7 +2759,7 @@ function lookAt(part, wall = -1) {
   const half = Math.min(halfV, Math.atan(Math.tan(halfV) * camera.aspect))
   const covered = Math.min(BAR_SPACE_PX / root.value.clientHeight, 0.3)
   const dist = Math.max(r / Math.sin(half) / (1 - covered), controls.minDistance)
-  c.y -= covered * dist * Math.tan(halfV) * 0.8 // clear the bottom bar
+  c.y -= covered * dist * Math.tan(halfV) * 0.8 // clear the 2D / 3D toggle
   camera.far = Math.max(camera.far, dist * 20)
   camera.updateProjectionMatrix()
   flyTo(c.clone().addScaledVector(dir, dist), c, reduceMotion() ? 1 : FIT_FLIGHT_MS)
@@ -2775,26 +2775,24 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
 </script>
 
 <template>
-  <div ref="root" class="viewer" :class="{ 'fill-window': isFullscreen, 'canvas-ui': !isFullscreen }">
-    <template v-if="isFullscreen">
-      <CanvasToolbar @undo="undo" @redo="redo" @fit="fit(true)" />
-      <div class="tools dv-bar">
-        <button
-          v-for="t in tools"
-          :key="t.id"
-          class="dv-btn"
-          :class="{ on: t.on }"
-          :disabled="t.disabled"
-          :data-tip="t.tip"
-          :aria-label="t.tip"
-          :aria-pressed="t.panel ? null : !!t.on"
-          :aria-expanded="t.panel ? t.open : null"
-          @click="t.run()"
-        >
-          <span class="material-icons" aria-hidden="true">{{ t.icon }}</span>
-        </button>
-      </div>
-    </template>
+  <div ref="root" class="viewer" :class="{ 'fill-window': isFullscreen }">
+    <CanvasToolbar @undo="undo" @redo="redo" @fit="fit(true)" />
+    <div class="tools dv-bar">
+      <button
+        v-for="t in tools"
+        :key="t.id"
+        class="dv-btn"
+        :class="{ on: t.on }"
+        :disabled="t.disabled"
+        :data-tip="t.tip"
+        :aria-label="t.tip"
+        :aria-pressed="t.panel ? null : !!t.on"
+        :aria-expanded="t.panel ? t.open : null"
+        @click="runTool(t)"
+      >
+        <span class="material-icons" aria-hidden="true">{{ t.icon }}</span>
+      </button>
+    </div>
 
     <ArPanel
       v-if="showAr"
@@ -2982,12 +2980,10 @@ defineExpose({ fit, undo, redo, tools, closePanels, overlay })
         v-if="showDrawing && !isolated && !showParts && !touring"
         class="drawing-dock"
         :class="{ 'over-tray': shell?.topic.value === 'openings' && !isFullscreen }"
-        dock
         :layout="layout"
         :unit="unit"
         :selection="selection"
         @select="applyDrill"
-        @full="openFullDrawing"
       />
     </Transition>
   </div>
@@ -3893,26 +3889,34 @@ kbd {
 
 /* ---- phone: full-width docks ---- */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  /* two rows: the 3D tools (swipe for more), then undo / fit / dimensions / units */
   .tools {
     top: 8px;
     left: 8px;
     right: 8px;
-    gap: 6px; /* 9 buttons fit a 390px-wide phone; narrower ones wrap */
-    flex-wrap: wrap;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tools > .dv-btn {
+    flex-shrink: 0;
+  }
+  .viewer > .toolbar {
+    top: 52px;
   }
   .layers-pop {
-    top: 52px;
+    top: 96px;
     left: 8px;
   }
   .viewer > .parts-dock {
-    top: 52px;
+    top: 96px;
     left: 8px;
     right: 8px;
     bottom: 64px;
     width: auto;
   }
   .isolation {
-    top: 52px;
+    top: 96px;
     left: 8px;
     right: 8px;
     transform: none;
@@ -3937,29 +3941,36 @@ kbd {
     display: none;
   }
 }
-/* the selected wall's drawing: bottom right, above the bottom bar (and above the door / window tray) */
+/* the selected wall's drawing: bottom right, on the line of the 2D / 3D toggle and clear of it; above
+   the door / window tray while that is open */
 .drawing-dock {
   position: absolute;
   right: 12px;
-  bottom: 104px;
+  bottom: 12px;
   z-index: 5;
-  width: min(460px, calc(50% - 84px));
+  width: min(480px, calc(50% - 84px));
   transition: bottom 0.2s ease;
 }
-.viewer.fill-window > .drawing-dock {
-  bottom: 12px;
-}
 .drawing-dock.over-tray {
-  bottom: 192px;
+  bottom: 160px;
 }
-/* ---- canvas shell (components/canvas): no toolbar here, and a bar along the bottom ---- */
-.viewer.canvas-ui > .layers-pop,
-.viewer.canvas-ui > .ar-pop,
-.viewer.canvas-ui > .parts-dock {
-  top: 12px;
+@container viewer (max-width: 860px) {
+  .drawing-dock {
+    bottom: 68px;
+    width: min(480px, calc(100% - 24px));
+  }
 }
-.viewer.canvas-ui > .parts-dock {
-  bottom: 104px;
+/* phone: above the bar of the wall or panel; it starts folded (WallElevation.vue) */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .drawing-dock {
+    left: 8px;
+    right: 8px;
+    bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+  }
+  .drawing-dock.over-tray {
+    bottom: calc(228px + env(safe-area-inset-bottom, 0px));
+  }
 }
 .pop-x {
   display: grid;

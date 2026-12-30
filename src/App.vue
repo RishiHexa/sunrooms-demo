@@ -6,13 +6,12 @@ import CopyCursorChip from './components/CopyCursorChip.vue'
 import { useFloorPlan } from './floorplan/useFloorPlan.js'
 import { useSunroom } from './sunroom/useSunroom.js'
 import { setPanelCount } from './floorplan/geometry.js'
-import CanvasBar from './components/canvas/CanvasBar.vue'
+import TopicTabs from './components/canvas/TopicTabs.vue'
 import TopicPanel from './components/canvas/TopicPanel.vue'
 import CanvasLayers from './components/canvas/CanvasLayers.vue'
 import FindBox from './components/canvas/FindBox.vue'
 import ProblemPins from './components/canvas/ProblemPins.vue'
 import FirstTip from './components/canvas/FirstTip.vue'
-import WallView from './components/canvas/WallView.vue'
 import { useIsPhone } from './useMedia.js'
 import { usePartsTab } from './useCanvasUi.js'
 import { useViewPrefs } from './useViewPrefs.js'
@@ -26,12 +25,12 @@ import { ALL_LAYERS_ON } from './sunroom/layers.js'
 import { buildShareUrl, decodeShare, shareFromHash } from './floorplan/shareLink.js'
 
 const { isDark, toggleTheme } = useTheme()
-const { plan, unit, commit, loadConfig, undo, redo, canUndo, canRedo } = useFloorPlan()
+const { plan, unit, commit, loadConfig, undo, redo } = useFloorPlan()
 const { look, setLook } = useLook()
 const { showDimensions } = useViewPrefs()
 const { layout, roof } = useSunroom()
 
-const view = ref('2d') // '2d' | '3d' | 'wall' (the flat drawing of one wall)
+const view = ref('2d') // '2d' | '3d'
 const touring = ref(false) // the 3D walk-through is on: the 2D / 3D switch is hidden
 const viewerMounted = ref(false) // create the WebGL context only once 3D is first opened
 const notes = ref([])
@@ -51,23 +50,23 @@ function show(v) {
   if (v === '3d') viewerMounted.value = true
 }
 
-// ---- editing on the canvas: bottom bar, and the controls of the open topic over the view ----
+// ---- editing on the canvas: the tabs under the header, and the controls of the open topic over the view ----
 const partsTab = usePartsTab()
 const planEditor = ref(null)
 const viewer = ref(null)
 const topic = ref(null) // what is being edited: a TOPICS id, 'summary', or null
 const more = ref(false) // its panel of rarely used settings is open
-const activeView = computed(() => (view.value === '3d' ? viewer.value : view.value === '2d' ? planEditor.value : null))
+const activeView = computed(() => (view.value === '3d' ? viewer.value : planEditor.value))
 const overlay = computed(() => activeView.value?.overlay ?? null)
 provide('canvasOverlay', overlay)
 provide('canvasShell', { topic, view, more: (id) => ((topic.value = id), (more.value = true)), parts: openParts, show, say })
 watch(topic, () => (more.value = false), { flush: 'sync' })
 const touringNow = computed(() => touring.value && view.value === '3d')
-/** Topics whose parts are not drawn in the plan (or, for all but the panels, in the wall drawing). */
-const NEEDS_3D = { openings: ['2d'], roof: ['2d', 'wall'], floor: ['2d', 'wall'], colors: ['2d', 'wall'], walls: ['wall'] }
+/** Topics whose parts are not drawn in the plan. */
+const NEEDS_3D = ['openings', 'roof', 'floor', 'colors']
 let lookFor = null // what to turn the camera to once the 3D view can
 function openTopic(id) {
-  if (NEEDS_3D[id]?.includes(view.value)) show('3d')
+  if (NEEDS_3D.includes(id)) show('3d')
   topic.value = id
   if (id) viewer.value?.closePanels()
   // step the selection up to what the topic edits, so no other part stays marked
@@ -108,7 +107,8 @@ function tryTool() {
   const t = waitingTool && viewer.value?.tools.find((x) => x.id === waitingTool)
   if (!t || t.disabled) return
   waitingTool = null
-  runTool(t)
+  if (!t.toggle) onViewTool()
+  t.run()
 }
 watch(() => viewer.value?.tools, () => nextTick(tryTool))
 watch(view, (v) => {
@@ -142,14 +142,8 @@ watch(
     else if (topic.value !== 'openings') topic.value = 'walls'
   },
 )
-function runTool(t) {
-  if (!t.toggle) topic.value = null // its popover takes the panel's place
-  t.run()
-}
-function toggleParts() {
-  if (view.value === '3d' && partsTool()?.on) partsTool().run()
-  else openParts()
-}
+/** A popover of the 3D tool buttons takes the place of the open controls. */
+const onViewTool = () => (topic.value = null)
 /** The parts list, on one of its tabs (PartsList.vue). It lives in the 3D view. */
 const partsTool = () => viewer.value?.tools.find((x) => x.id === 'parts')
 function openParts(tab = 'frame') {
@@ -281,17 +275,6 @@ function onCount(wallIndex, count) {
     <header class="header">
       <span class="logo" aria-hidden="true"><span class="material-icons">home</span></span>
       <span class="brand">Sunroom Configurator</span>
-        <button class="file-btn icon-only" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" :disabled="!canUndo" @click="step('undo')">
-          <span class="material-icons" aria-hidden="true">undo</span>
-        </button>
-        <button class="file-btn icon-only" type="button" aria-label="Redo" title="Redo (Ctrl+Y)" :disabled="!canRedo" @click="step('redo')">
-          <span class="material-icons" aria-hidden="true">redo</span>
-        </button>
-        <div v-show="!touringNow" class="view-switch" role="group" aria-label="View">
-          <button type="button" :class="{ on: view === '2d' }" :aria-pressed="view === '2d'" @click="show('2d')">Plan</button>
-          <button type="button" :class="{ on: view === '3d' }" :aria-pressed="view === '3d'" @click="show('3d')">3D</button>
-          <button type="button" :class="{ on: view === 'wall' }" :aria-pressed="view === 'wall'" @click="show('wall')">{{ isPhone ? 'Wall' : 'Wall drawing' }}</button>
-        </div>
       <FindBox v-show="!touringNow" class="find-slot" @run="runFeature" />
       <div class="file-actions">
         <button
@@ -372,6 +355,7 @@ function onCount(wallIndex, count) {
         <span class="material-icons" aria-hidden="true">{{ isDark ? 'light_mode' : 'dark_mode' }}</span>
       </button>
     </header>
+    <TopicTabs :topic="topic" :disabled="touringNow" @topic="openTopic" />
     <div v-if="status" class="status" :class="status.kind" :role="status.kind === 'error' ? 'alert' : 'status'">
       <span class="material-icons" aria-hidden="true">{{ status.kind === 'error' ? 'error_outline' : 'check_circle' }}</span>
       <span class="status-text">{{ status.text }}</span>
@@ -391,8 +375,12 @@ function onCount(wallIndex, count) {
           @notes="notes = $event"
           @tour="touring = $event"
           @part="openTopic"
+          @tool="onViewTool"
         />
-        <WallView v-if="view === 'wall'" :layout="layout" :unit="unit" />
+        <div v-show="!touringNow" class="view-toggle dv-seg lg" role="group" aria-label="View">
+          <button type="button" :class="{ on: view === '2d' }" :aria-pressed="view === '2d'" title="2D floor plan" @click="show('2d')">2D</button>
+          <button type="button" :class="{ on: view === '3d' }" :aria-pressed="view === '3d'" title="3D view" @click="show('3d')">3D</button>
+        </div>
         <template v-if="!touringNow">
           <CanvasLayers :layout="layout" :unit="unit" />
           <ProblemPins ref="pins" :layout="layout" :unit="unit" />
@@ -405,16 +393,6 @@ function onCount(wallIndex, count) {
             :notes="view === '3d' ? notes : []"
             @close="topic === 'summary' ? (topic = null) : (more = false)"
             @count="onCount"
-          />
-          <CanvasBar
-            :topic="topic"
-            :view="view"
-            :tools="viewer?.tools ?? []"
-            @topic="openTopic"
-            @tool="runTool"
-            @parts="toggleParts"
-            @fit="activeView?.fit(true)"
-            @show3d="show('3d')"
           />
         </template>
       </div>
@@ -431,7 +409,7 @@ function onCount(wallIndex, count) {
   flex-direction: column;
   height: 100%;
 }
-/* One bar: brand, undo / redo, search, the view switch, file actions. */
+/* One bar: brand, search, file actions. */
 .header {
   position: relative;
   z-index: 40; /* the Export menu opens over the workspace */
@@ -525,42 +503,18 @@ function onCount(wallIndex, count) {
   opacity: 0.6;
   cursor: progress;
 }
-.file-btn.icon-only:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
 .file-btn.problem {
   background: var(--danger-bg);
   color: var(--danger-ink);
 }
-/* ---- Plan / 3D / Wall drawing in the middle of the header ---- */
-.view-switch {
+/* ---- 2D / 3D, bottom centre of the canvas ---- */
+.view-toggle {
   position: absolute;
   left: 50%;
+  bottom: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  display: flex;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--border-soft);
-}
-.view-switch button {
-  height: 32px;
-  min-width: 64px;
-  padding: 0 14px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-2);
-  font: 500 14px/1 var(--font);
-  cursor: pointer;
-}
-.view-switch button.on {
-  background: var(--brand);
-  color: #fff;
-}
-.view-switch button:focus-visible {
-  outline: 2px solid var(--focus-border);
-  outline-offset: 1px;
+  z-index: 10;
 }
 .file-btn:focus-visible {
   outline: 2px solid var(--focus-border);
@@ -634,7 +588,7 @@ function onCount(wallIndex, count) {
 }
 .status {
   position: absolute;
-  top: 64px; /* under the header */
+  top: 104px; /* under the header and the tabs */
   left: 50%;
   transform: translateX(-50%);
   animation: status-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -708,7 +662,7 @@ function onCount(wallIndex, count) {
   outline: 2px solid var(--focus-border);
   outline-offset: 1px;
 }
-@media (max-width: 1100px) {
+@media (max-width: 820px) {
   .brand {
     display: none;
   }
@@ -727,16 +681,6 @@ function onCount(wallIndex, count) {
     height: 48px;
     padding: 0 8px 0 12px;
     gap: 8px;
-  }
-  .view-switch {
-    position: static;
-    transform: none;
-    padding: 2px;
-  }
-  .view-switch button {
-    height: 36px;
-    min-width: 0;
-    padding: 0 10px;
   }
   .file-label {
     display: none; /* icon-only on phones, so the header fits */

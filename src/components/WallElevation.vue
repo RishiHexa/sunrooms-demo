@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { PHONE_QUERY } from '../useMedia.js'
 import { usePanelEdits } from '../sunroom/usePanelEdits.js'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { panelTopAt } from '../sunroom/layout.js'
@@ -37,9 +38,8 @@ const props = defineProps({
   layout: { type: Object, required: true },
   unit: { type: String, default: 'in' },
   selection: { type: Object, required: true }, // { wall, panels, cells, others } (sunroom/drill.js)
-  dock: { type: Boolean, default: false }, // the small drawing beside the 3D model: can be folded, closed or opened full size
 })
-const emit = defineEmits(['select', 'full'])
+const emit = defineEmits(['select'])
 
 const { plan } = useFloorPlan()
 // what is selected and the edits on it (sunroom/usePanelEdits.js; shared with the canvas bar)
@@ -254,7 +254,7 @@ const bubble = computed(() => {
   return { text: r.text, x: g.x, y: g.y - 24, w: r.text.length * 6.3 + 14, error: r.error }
 })
 
-const collapsed = ref(false) // dock only
+const collapsed = ref(window.matchMedia?.(PHONE_QUERY).matches ?? false) // folded at first on phones, where room is short
 const showTips = ref(false) // the how-to tips live behind the ? button
 
 // a message from an edit made on the drawing (lock badge, resize grip), or several walls: shown under it
@@ -286,7 +286,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 </script>
 
 <template>
-  <section class="elev dv-panel" :class="{ copying, dock, collapsed: dock && collapsed }" @pointerdown.stop>
+  <section class="elev dv-panel" :class="{ copying, collapsed }" @pointerdown.stop>
     <header class="bar">
       <span class="material-icons bar-ico" aria-hidden="true">view_week</span>
       <nav class="crumbs" aria-label="Wall drawing">
@@ -301,20 +301,15 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
       <button class="icon help" :class="{ on: showTips }" title="Tips: selecting, resizing, locking" aria-label="Show tips" :aria-expanded="showTips" @click="showTips = !showTips">
         <span class="material-icons" aria-hidden="true">help_outline</span>
       </button>
-      <template v-if="dock">
-        <button class="icon" type="button" title="Open full size" aria-label="Open the wall drawing full size" @click="emit('full')">
-          <span class="material-icons" aria-hidden="true">open_in_full</span>
-        </button>
-        <button class="icon fold" type="button" :title="collapsed ? 'Show drawing' : 'Fold drawing'" :aria-label="collapsed ? 'Show drawing' : 'Fold drawing'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
-          <span class="material-icons" aria-hidden="true">keyboard_arrow_down</span>
-        </button>
-        <button class="icon" type="button" title="Close (deselects the wall)" aria-label="Close wall drawing" @click="emit('select', makeSelection(-1))">
-          <span class="material-icons" aria-hidden="true">close</span>
-        </button>
-      </template>
+      <button class="icon fold" type="button" :title="collapsed ? 'Show drawing' : 'Fold drawing'" :aria-label="collapsed ? 'Show drawing' : 'Fold drawing'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+        <span class="material-icons" aria-hidden="true">keyboard_arrow_down</span>
+      </button>
+      <button class="icon" type="button" title="Close (deselects the wall)" aria-label="Close wall drawing" @click="emit('select', makeSelection(-1))">
+        <span class="material-icons" aria-hidden="true">close</span>
+      </button>
     </header>
 
-    <div v-if="showTips && !(dock && collapsed)" class="tips-pop" role="dialog" aria-label="Elevation tips" @wheel.stop @touchmove.stop>
+    <div v-if="showTips && !collapsed" class="tips-pop" role="dialog" aria-label="Elevation tips" @wheel.stop @touchmove.stop>
       <div class="tips-head">
         <b>Tips</b>
         <button class="icon" aria-label="Close tips" @click="showTips = false"><span class="material-icons" aria-hidden="true">close</span></button>
@@ -344,7 +339,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
         </ul>
     </div>
 
-    <div v-show="!(dock && collapsed)" class="body">
+    <div v-show="!collapsed" class="body">
       <div ref="box" class="canvas">
         <svg v-if="view && wall" :width="size.w" :height="size.h" @click.self="onBackground">
           <!-- ground line (visual only) -->
@@ -517,7 +512,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 
     </div>
 
-    <div v-if="dockMsg && !(dock && collapsed)" class="dock-msg">
+    <div v-if="dockMsg" class="dock-msg">
       <p v-if="multiWall" class="others">
         <span class="material-icons" aria-hidden="true">library_add</span>
         <span class="others-text">{{ othersSummary }}</span>
@@ -534,7 +529,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 .elev {
   display: flex;
   flex-direction: column;
-  height: 100%; /* fills the wall view (canvas/WallView.vue) */
+  height: 340px;
   font: var(--fs-body) / 1.45 var(--font);
   color: var(--text-2);
   overflow: hidden;
@@ -637,10 +632,7 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
   background: var(--border-soft);
   color: var(--text-2);
 }
-.elev.dock {
-  height: 340px;
-}
-.elev.dock.collapsed {
+.elev.collapsed {
   height: auto;
 }
 .fold .material-icons {
@@ -1144,6 +1136,9 @@ const CHECK_D = 'M-4.5,0.5 L-1.5,3.5 L4.5,-3'
 
 /* phone: stack the drawing above the side controls */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .elev:not(.collapsed) {
+    height: 240px;
+  }
   .body {
     flex-direction: column;
   }

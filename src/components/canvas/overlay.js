@@ -10,12 +10,12 @@ import { inject, onBeforeUnmount, watch } from 'vue'
  *
  * useShell()    { topic, more(id), parts(tab), show(view), say(kind, text), view }
  *     topic     ref: 'walls' | 'openings' | 'roof' | 'floor' | 'colors' | 'summary' | null
- *     view      ref: '2d' | '3d' | 'wall' (the flat wall drawing)
+ *     view      ref: '2d' | '3d'
  *     more(id)  opens the panel with the rarely used settings of a topic (TopicPanel.vue)
  *     parts(tab) opens the parts list on 'frame' | 'roof' | 'floor' (PartsList.vue)
  *     say       'ok' | 'error' toast
  * useOverlay()  computed: the overlay of the view on screen, or null while it cannot take overlays
- *               (isolated part, exploded, walk-through, copy mode, the wall drawing):
+ *               (isolated part, exploded, walk-through, copy mode):
  *     is3d
  *     project(p)            world point -> { x, y, front } in px of the stage
  *     onFrame(fn) -> off    called whenever the projection may have changed

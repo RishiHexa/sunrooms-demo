@@ -76,6 +76,11 @@ const { showDimensions } = useViewPrefs()
   .toolbar {
     top: 8px;
     right: 8px;
+    flex-direction: row;
+    gap: 6px;
+  }
+  .tb-seg {
+    flex-direction: row;
   }
 }
 </style>

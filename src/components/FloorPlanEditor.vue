@@ -1,5 +1,6 @@
 <script setup>
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import CanvasToolbar from './CanvasToolbar.vue'
 import { useFloorPlan } from '../floorplan/useFloorPlan.js'
 import { useWallEditor } from '../floorplan/useWallEditor.js'
 import {
@@ -44,7 +45,7 @@ const MIN_SCALE = 0.3
 const MAX_SCALE = 40
 const FIT_MARGIN_PX = 150
 const FIT_FRACTION = 0.6
-const BAR_SPACE_PX = 92 // height the canvas shell's bottom bar covers (canvas/CanvasBar.vue)
+const BAR_SPACE_PX = 68 // height the 2D / 3D toggle covers at the bottom (App.vue)
 
 const DIM_OFFSET_PX = 65 // distance of dimension line from the wall
 const TOGGLE_GAP_PX = 34 // gap between a dimension label and its lock button
@@ -63,7 +64,7 @@ function fitToView(animated = false) {
   // Leave room for dimension lines / locks, and keep the shape at most ~60% of the view.
   const margin = Math.min(FIT_MARGIN_PX, size.w * 0.24) // phones have less to spare
   const availW = Math.max(Math.min(size.w - margin * 2, size.w * FIT_FRACTION), 50)
-  const h = size.h - BAR_SPACE_PX // the part above the canvas shell's bar
+  const h = size.h - BAR_SPACE_PX // the part above the 2D / 3D toggle
   const availH = Math.max(Math.min(h - margin * 2, h * FIT_FRACTION), 50)
   const scale = Math.min(Math.max(Math.min(availW / bw, availH / bh), MIN_SCALE), MAX_SCALE)
   const to = { scale, tx: size.w / 2 - ((b.minX + b.maxX) / 2) * scale, ty: h / 2 - ((b.minY + b.maxY) / 2) * scale }
@@ -879,6 +880,7 @@ defineExpose({ undo: onUndo, redo: onRedo, fit: onFit, overlay })
 
     <!-- toolbar -->
 
+    <CanvasToolbar @undo="onUndo" @redo="onRedo" @fit="onFit" />
     <transition name="fade">
       <div v-if="message" class="message">{{ message }}</div>
     </transition>
@@ -1161,7 +1163,7 @@ defineExpose({ undo: onUndo, redo: onRedo, fit: onFit, overlay })
 .message {
   position: absolute;
   left: 50%;
-  bottom: 104px; /* above the bottom bar */
+  bottom: 76px; /* above the 2D / 3D toggle */
   transform: translateX(-50%);
   background: var(--canvas-btn);
   color: #fff;

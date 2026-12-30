@@ -30,7 +30,7 @@ describe('features', () => {
       expect(['topic', 'more', 'parts', 'view', 'show', 'app'], x.id).toContain(a.type)
       if (a.type === 'topic' || a.type === 'more') expect(x.topic, x.id).not.toBeNull()
       if (a.type === 'view') expect(VIEW_TOOLS, x.id).toContain(a.tool)
-      if (a.type === 'show') expect(['2d', '3d', 'wall'], x.id).toContain(a.view)
+      if (a.type === 'show') expect(['2d', '3d'], x.id).toContain(a.view)
       if (a.type === 'app') expect(APP, x.id).toContain(a.name)
     }
     for (const id of ['panel-limits', 'roof-panel-width']) expect(FEATURES.find((x) => x.id === id).action.type).toBe('more')

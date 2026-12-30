@@ -43,7 +43,7 @@ const qtyText = (r) => `${r.qty} ${r.unit}`
 </script>
 
 <template>
-  <p v-if="!floor" class="note">No framed floor. Add one with Floor in the bottom bar.</p>
+  <p v-if="!floor" class="note">No framed floor. Add one with Floor in the menu at the top.</p>
   <p v-else-if="!floor.ok" class="error">{{ floor.error }}</p>
   <template v-else>
   <section>

@@ -35,7 +35,7 @@ watch(
 <template>
   <div v-if="open" class="tip" role="note">
     <p v-if="view === '2d'"><b>Drag a wall</b> to resize the room, or <b>click it</b> to edit it.</p>
-    <p v-else><b>Click any part</b> of the sunroom to edit it.</p>
+    <p v-else><b>Click any part</b> of the sunroom, or its tab at the top, to edit it.</p>
     <p>Looking for something? Use <b>Find anything</b> at the top.</p>
     <button type="button" @click="done">Got it</button>
   </div>
@@ -44,7 +44,7 @@ watch(
 <style scoped>
 .tip {
   position: absolute;
-  top: 16px;
+  top: 60px;
   left: 16px;
   z-index: 9;
   max-width: 270px;
@@ -56,6 +56,11 @@ watch(
   box-shadow: var(--panel-shadow);
   font-size: var(--fs-body);
   line-height: 1.45;
+}
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .tip {
+    top: 100px;
+  }
 }
 p {
   margin: 0 0 6px;

@@ -146,7 +146,6 @@ watch(
         </template>
         <template v-else-if="!planWall.house">
           <button class="cx-btn" type="button" @click="shell.topic.value = 'openings'">Doors &amp; windows</button>
-          <button v-if="shell.view.value !== 'wall'" class="cx-btn" type="button" @click="shell.show('wall')">Drawing</button>
         </template>
         <button class="cx-btn" type="button" @click="shell.more('walls')">More</button>
       </ContextBar>

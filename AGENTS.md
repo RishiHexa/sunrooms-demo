@@ -55,7 +55,7 @@ It only runs left to right. Nothing in 3D, and no rendered geometry, feeds back 
   refuses anything that would leave a wall unbuildable. Do not write `walls[i].windows` directly.
 - `App.vue` provides `wall3d`, `select3d` and `layers3d`, shared by the plan, 3D view, wall drawing and canvas
   controls, plus `canvasShell` and `canvasOverlay` (see `overlay.js`).
-- **There is no form.** The small wall drawing in the corner of the 3D view is there on purpose: keep it. Everything is edited on the plan, the 3D view or the wall drawing. Rarely used
+- **There is no form.** The small wall drawing in the corner of the 3D view is there on purpose: keep it. Everything is edited on the plan, the 3D view or that drawing. Rarely used
   settings are in the "More" panel (`TopicPanel.vue`). A new feature needs an entry in
   `canvas/features.js`, which feeds "Find anything"; `features.test.js` checks the list.
 
@@ -75,7 +75,7 @@ It only runs left to right. Nothing in 3D, and no rendered geometry, feeds back 
 | 3D presentation only | `look.js`, `renderBatch.js`, `explode.js`, `layers.js`, `assemble.js`, `furnish.js`, `scenery.js`, `timeOfDay.js`, `tour.js`, `walkTour.js` in `src/sunroom/` |
 | PDF drawing set | `src/sunroom/report/` (starts at `buildReport.js`) |
 | PDF and xlsx writers, no dependencies | `src/export/` |
-| Editing on the canvas: bottom bar, one `*Layer.vue` per topic, drag handles, wall drawing view, search | `src/components/canvas/` (read the contract at the top of `overlay.js` first), topics in `src/useCanvasUi.js` |
+| Editing on the canvas: tabs under the header (`TopicTabs.vue`), one `*Layer.vue` per topic, drag handles, search | `src/components/canvas/` (read the contract at the top of `overlay.js` first), topics in `src/useCanvasUi.js` |
 | Panel edits shared by the panel bar and the wall drawing | `src/sunroom/usePanelEdits.js` |
 | Parts list and its tabs | `PartsList.vue`, `PartsRoof.vue`, `PartsFloor.vue` in `src/components/` |
 | Largest components | `SunroomViewer3D.vue` (~3,900 lines), `WallElevation.vue` (~1,100), `FloorPlanEditor.vue` (~1,000): search by their `// ----` section headings |

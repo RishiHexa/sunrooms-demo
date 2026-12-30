@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-/** Bottom bar entries: the parts of the sunroom that can be edited (components/canvas/*Layer.vue). */
+/** The tabs under the header: the parts of the sunroom that can be edited (components/canvas/*Layer.vue). */
 export const TOPICS = Object.freeze([
   Object.freeze({ id: 'walls', label: 'Walls', icon: 'view_week' }),
   Object.freeze({ id: 'openings', label: 'Doors & windows', icon: 'window' }),
