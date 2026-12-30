@@ -72,6 +72,7 @@ It only runs left to right. Nothing in 3D, and no rendered geometry, feeds back 
 | PDF drawing set | `src/sunroom/report/` (starts at `buildReport.js`) |
 | PDF and xlsx writers, no dependencies | `src/export/` |
 | Sidebar tabs | `src/useConfigTab.js`, `src/components/config/` |
+| Canvas shell ("New layout", replaces the sidebar step by step; off by default) | `src/useCanvasUi.js`, `src/components/canvas/` |
 | Largest components | `SunroomViewer3D.vue` (~4,000 lines), `WallElevation.vue` (~2,000), `FloorPlanEditor.vue` (~1,000): search by their `// ----` section headings |
 
 Most modules open with a comment giving their rules and sources. Read it before editing.

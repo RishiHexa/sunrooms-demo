@@ -19,6 +19,7 @@ import { computeCutList } from '../sunroom/cutlist.js'
 import PartsList from './PartsList.vue'
 import CanvasToolbar from './CanvasToolbar.vue'
 import { useViewPrefs } from '../useViewPrefs.js'
+import { useCanvasUi } from '../useCanvasUi.js'
 import { useDrillSelection } from '../sunroom/useDrillSelection.js'
 import { downloadPartsList } from '../sunroom/downloadParts.js'
 import { applyExplode, prepareExplode, wallExplodeOffset } from '../sunroom/explode.js'
@@ -63,6 +64,7 @@ const emit = defineEmits(['notes', 'tour'])
 
 const { plan, unit, undo, redo } = useFloorPlan()
 const { showDimensions } = useViewPrefs()
+const { canvasUi } = useCanvasUi() // the canvas shell shows these tools in its own bar (components/canvas)
 // The wall editor's open wall is the 3D selection (edited in the sidebar tabs). App.vue provides
 // the instance so the sidebar acts on the same selection; standalone, the viewer makes its own.
 const wallEditor = inject('wall3d', null) ?? useWallEditor()
@@ -2564,12 +2566,19 @@ function fit(animate = false) {
   // landscape screens (aspect >= 1) it is the vertical one, as before
   const halfV = THREE.MathUtils.degToRad(camera.fov / 2)
   const half = Math.min(halfV, Math.atan(Math.tan(halfV) * camera.aspect))
-  const dist = r / Math.sin(half) * 0.9
+  // canvas shell: frame the room in the part of the canvas above the bottom bar
+  const covered = canvasUi.value && !isFullscreen.value ? Math.min(BAR_SPACE_PX / root.value.clientHeight, 0.3) : 0
+  const dist = ((r / Math.sin(half)) * 0.9) / (1 - covered)
   // view from the outside, opposite the house wall
   const h = props.layout.house
   const out = h ? new THREE.Vector3(h.eout.x, 0, h.eout.y) : new THREE.Vector3(0, 0, 1)
   const side = new THREE.Vector3(h ? h.ea.x : 1, 0, h ? h.ea.y : 0)
   const dir = out.multiplyScalar(0.8).addScaledVector(side, 0.55).add(new THREE.Vector3(0, 0.45, 0)).normalize()
+  if (covered) {
+    // look a little below the room (along the screen's up direction), which moves it up the screen
+    const right = new THREE.Vector3(0, 1, 0).cross(dir).normalize()
+    c.addScaledVector(dir.clone().cross(right), -covered * dist * Math.tan(halfV))
+  }
   const pos = c.clone().addScaledVector(dir, dist)
   // near / far cover both ends of the flight, so nothing is clipped on the way
   camera.near = Math.max(Math.min(dist / 200, fly ? camera.near : Infinity), 0.5)
@@ -2585,6 +2594,7 @@ function fit(animate = false) {
   controls.update()
 }
 const FIT_FLIGHT_MS = 650
+const BAR_SPACE_PX = 92 // height the canvas shell's bottom bar covers (components/canvas/CanvasBar.vue)
 const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 let pending = false
@@ -2680,120 +2690,62 @@ onBeforeUnmount(() => {
   renderer?.domElement.remove()
 })
 
-defineExpose({ fit })
+// ---------------------------------------------------------------------------
+// Toolbar: one list for both app shells (the icon row here, the View menu of CanvasBar.vue).
+//   toggle  a plain on / off switch (aria-pressed); the others open a panel or a mode
+//   panel   opens a popover of this view (aria-expanded)
+// ---------------------------------------------------------------------------
+const tools = computed(() => {
+  const slidersOpen = slidable.value.length > 0 && !anySliderClosed.value
+  const slidersTip = !slidable.value.length
+    ? 'No sliding windows to open (choose Slider for a panel)'
+    : slidersOpen
+      ? 'Close all sliding windows'
+      : 'Open all sliding windows'
+  const propsReady = furnitureState.value === 'ready'
+  const propsOn = showFurniture.value && propsReady
+  return [
+    { id: 'fullscreen', label: 'Full screen', tip: isFullscreen.value ? 'Exit full screen (Esc)' : 'Full screen', icon: isFullscreen.value ? 'fullscreen_exit' : 'fullscreen', on: isFullscreen.value, run: toggleFullscreen },
+    { id: 'explode', label: 'Explode view', toggle: true, tip: exploded.value ? 'Collapse View' : 'Explode View', icon: exploded.value ? 'close_fullscreen' : 'open_in_full', on: exploded.value, altered: exploded.value, disabled: touring.value, run: toggleExplode },
+    { id: 'sliders', label: 'Open sliding windows', toggle: true, tip: slidersTip, icon: 'window', on: slidersOpen, disabled: !slidable.value.length, run: toggleAllSliders },
+    { id: 'layers', label: 'Layers', panel: true, open: showLayers.value, tip: 'Show / hide layers', icon: 'layers', on: showLayers.value || layersHidden.value, altered: layersHidden.value, run: toggleLayersPanel },
+    { id: 'time', label: 'Time of day', panel: true, open: showTime.value, tip: 'Time of day', icon: TIMES.find((t) => t.id === timeOfDay.value)?.icon ?? 'light_mode', on: showTime.value, run: toggleTimePanel },
+    { id: 'scenery', label: 'Outside view', panel: true, open: showScenery.value, tip: 'Outside view', icon: 'landscape', on: showScenery.value || scenery.value !== 'plain', run: toggleSceneryPanel },
+    { id: 'tour', label: 'Walk inside', tip: touring.value ? 'Leave the walk-through' : canTour.value ? 'Walk inside the room' : 'The room needs a valid layout to walk inside', icon: 'directions_walk', on: touring.value, disabled: !touring.value && !canTour.value, run: toggleTour },
+    { id: 'parts', label: 'Parts list', tip: 'Parts list', icon: 'list_alt', on: showParts.value, disabled: touring.value, run: toggleParts },
+    { id: 'furniture', label: 'Furniture', toggle: true, tip: furnitureState.value === 'loading' ? 'Loading props…' : furnitureState.value === 'error' ? 'Props could not be loaded' : propsOn ? 'Hide props' : 'Show props', icon: 'chair', on: propsOn, disabled: !propsReady, run: toggleFurniture },
+    { id: 'ar', label: 'View in AR', panel: true, open: showAr.value, tip: 'View in AR', icon: 'view_in_ar', on: showAr.value, disabled: touring.value, run: toggleArPanel },
+  ]
+})
+/** Close the popovers and the parts list (the canvas shell opens its own panel in their place). */
+function closePanels() {
+  for (const r of [showLayers, showTime, showScenery, showParts, showAr]) r.value = false
+}
+
+defineExpose({ fit, undo, redo, tools, closePanels })
 </script>
 
 <template>
-  <div ref="root" class="viewer" :class="{ 'fill-window': isFullscreen }">
-    <CanvasToolbar @undo="undo" @redo="redo" @fit="fit(true)" />
-    <div class="tools dv-bar">
-      <button
-        class="dv-btn"
-        :class="{ on: isFullscreen }"
-        :data-tip="isFullscreen ? 'Exit full screen (Esc)' : 'Full screen'"
-        :aria-label="isFullscreen ? 'Exit full screen' : 'Full screen'"
-        :aria-pressed="isFullscreen"
-        @click="toggleFullscreen"
-      >
-        <span class="material-icons" aria-hidden="true">{{ isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: exploded }"
-        :data-tip="exploded ? 'Collapse View' : 'Explode View'"
-        :aria-label="exploded ? 'Collapse View' : 'Explode View'"
-        :aria-pressed="exploded"
-        :disabled="touring"
-        @click="toggleExplode"
-      >
-        <span class="material-icons" aria-hidden="true">{{ exploded ? 'close_fullscreen' : 'open_in_full' }}</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: slidable.length && !anySliderClosed }"
-        :disabled="!slidable.length"
-        :data-tip="!slidable.length ? 'No sliding windows to open (choose Slider for a panel)' : anySliderClosed ? 'Open all sliding windows' : 'Close all sliding windows'"
-        :aria-label="!slidable.length ? 'No sliding windows to open' : anySliderClosed ? 'Open all sliding windows' : 'Close all sliding windows'"
-        :aria-pressed="slidable.length > 0 && !anySliderClosed"
-        @click="toggleAllSliders"
-      >
-        <span class="material-icons" aria-hidden="true">window</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: showLayers || layersHidden }"
-        data-tip="Show / hide layers"
-        aria-label="Show / hide layers"
-        :aria-expanded="showLayers"
-        @click="toggleLayersPanel"
-      >
-        <span class="material-icons" aria-hidden="true">layers</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: showTime }"
-        data-tip="Time of day"
-        aria-label="Time of day"
-        :aria-expanded="showTime"
-        @click="toggleTimePanel"
-      >
-        <span class="material-icons" aria-hidden="true">{{ TIMES.find((t) => t.id === timeOfDay)?.icon ?? 'light_mode' }}</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: showScenery || scenery !== 'plain' }"
-        data-tip="Outside view"
-        aria-label="Outside view"
-        :aria-expanded="showScenery"
-        @click="toggleSceneryPanel"
-      >
-        <span class="material-icons" aria-hidden="true">landscape</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: touring }"
-        :disabled="!touring && !canTour"
-        :data-tip="touring ? 'Leave the walk-through' : canTour ? 'Walk inside the room' : 'The room needs a valid layout to walk inside'"
-        :aria-label="touring ? 'Leave the walk-through' : 'Walk inside the room'"
-        :aria-pressed="touring"
-        @click="toggleTour"
-      >
-        <span class="material-icons" aria-hidden="true">directions_walk</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: showParts }"
-        data-tip="Parts list"
-        aria-label="Parts list"
-        :aria-pressed="showParts"
-        :disabled="touring"
-        @click="toggleParts"
-      >
-        <span class="material-icons" aria-hidden="true">list_alt</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: showFurniture && furnitureState === 'ready' }"
-        :disabled="furnitureState !== 'ready'"
-        :data-tip="furnitureState === 'loading' ? 'Loading props…' : furnitureState === 'error' ? 'Props could not be loaded' : showFurniture ? 'Hide props' : 'Show props'"
-        :aria-label="showFurniture ? 'Hide props' : 'Show props'"
-        :aria-pressed="showFurniture && furnitureState === 'ready'"
-        @click="toggleFurniture"
-      >
-        <span class="material-icons" aria-hidden="true">chair</span>
-      </button>
-      <button
-        class="dv-btn"
-        :class="{ on: showAr }"
-        data-tip="View in AR"
-        aria-label="View in AR"
-        :aria-expanded="showAr"
-        :disabled="touring"
-        @click="toggleArPanel"
-      >
-        <span class="material-icons" aria-hidden="true">view_in_ar</span>
-      </button>
-    </div>
+  <div ref="root" class="viewer" :class="{ 'fill-window': isFullscreen, 'canvas-ui': canvasUi && !isFullscreen }">
+    <template v-if="!canvasUi || isFullscreen">
+      <CanvasToolbar @undo="undo" @redo="redo" @fit="fit(true)" />
+      <div class="tools dv-bar">
+        <button
+          v-for="t in tools"
+          :key="t.id"
+          class="dv-btn"
+          :class="{ on: t.on }"
+          :disabled="t.disabled"
+          :data-tip="t.tip"
+          :aria-label="t.tip"
+          :aria-pressed="t.panel ? null : !!t.on"
+          :aria-expanded="t.panel ? t.open : null"
+          @click="t.run()"
+        >
+          <span class="material-icons" aria-hidden="true">{{ t.icon }}</span>
+        </button>
+      </div>
+    </template>
 
     <ArPanel
       v-if="showAr"
@@ -2808,6 +2760,7 @@ defineExpose({ fit })
       <div class="layers-head">
         <span>Layers</span>
         <button class="layers-all" :disabled="!layersHidden" @click="layers = { ...ALL_LAYERS_ON }">Show all</button>
+        <button v-if="canvasUi" class="pop-x" type="button" aria-label="Close" title="Close" @click="closePanels"><span class="material-icons" aria-hidden="true">close</span></button>
       </div>
       <div class="layers-body">
         <input
@@ -2837,7 +2790,7 @@ defineExpose({ fit })
     </div>
 
     <div v-if="showTime" class="layers-pop time-pop" role="radiogroup" aria-label="Time of day">
-      <div class="layers-head"><span>Time of day</span></div>
+      <div class="layers-head"><span>Time of day</span><button v-if="canvasUi" class="pop-x" type="button" aria-label="Close" title="Close" @click="closePanels"><span class="material-icons" aria-hidden="true">close</span></button></div>
       <button
         v-for="t in TIMES"
         :key="t.id"
@@ -2853,7 +2806,7 @@ defineExpose({ fit })
     </div>
 
     <div v-if="showScenery" class="layers-pop time-pop" role="radiogroup" aria-label="Outside view">
-      <div class="layers-head"><span>Outside view</span></div>
+      <div class="layers-head"><span>Outside view</span><button v-if="canvasUi" class="pop-x" type="button" aria-label="Close" title="Close" @click="closePanels"><span class="material-icons" aria-hidden="true">close</span></button></div>
       <button
         v-for="sc in SCENES"
         :key="sc.id"
@@ -2975,9 +2928,11 @@ defineExpose({ fit })
         {{ copyState.message.text }}
       </p>
     </div>
+    <!-- keyed by shell: its controls live in the sidebar in one and in the dock in the other, and the sidebar comes and goes -->
     <Transition name="dock">
     <WallElevation
       v-if="elevation && showElevation && !isolated && !showParts && !touring"
+      :key="canvasUi ? 'canvas' : 'form'"
       class="elev-dock"
       :quick-target="cellPopEl"
       :layout="layout"
@@ -3971,5 +3926,42 @@ kbd {
   .iso-exit kbd {
     display: none;
   }
+}
+/* ---- canvas shell (components/canvas): no toolbar here, and a bar along the bottom ---- */
+.viewer.canvas-ui > .layers-pop,
+.viewer.canvas-ui > .ar-pop,
+.viewer.canvas-ui > .parts-dock {
+  top: 12px;
+}
+.viewer.canvas-ui > .parts-dock {
+  bottom: 104px;
+}
+/* the drawing keeps its own side panel (there is no sidebar), beside an open topic panel */
+.viewer.canvas-ui > .elev-dock {
+  left: auto;
+  bottom: 104px;
+  width: min(640px, calc(100% - 366px));
+}
+.pop-x {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+.pop-x .material-icons {
+  font-size: 18px;
+}
+.pop-x:hover {
+  background: var(--canvas-btn-hover);
+}
+.pop-x:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
 }
 </style>

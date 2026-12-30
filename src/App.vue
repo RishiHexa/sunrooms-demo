@@ -8,7 +8,10 @@ import CopyCursorChip from './components/CopyCursorChip.vue'
 import { useFloorPlan } from './floorplan/useFloorPlan.js'
 import { useSunroom } from './sunroom/useSunroom.js'
 import { setPanelCount } from './floorplan/geometry.js'
+import CanvasBar from './components/canvas/CanvasBar.vue'
+import TopicPanel from './components/canvas/TopicPanel.vue'
 import { useIsPhone } from './useMedia.js'
+import { useCanvasUi } from './useCanvasUi.js'
 import { useTheme } from './useTheme.js'
 import { downloadConfig, readConfigFile } from './floorplan/saveLoadFile.js'
 import { useLook } from './sunroom/useLook.js'
@@ -19,7 +22,7 @@ import { ALL_LAYERS_ON } from './sunroom/layers.js'
 import { buildShareUrl, decodeShare, shareFromHash } from './floorplan/shareLink.js'
 
 const { isDark, toggleTheme } = useTheme()
-const { plan, unit, commit, loadConfig } = useFloorPlan()
+const { plan, unit, commit, loadConfig, canUndo, canRedo } = useFloorPlan()
 const { look, setLook } = useLook()
 const { layout, roof } = useSunroom()
 
@@ -103,6 +106,41 @@ function show(v) {
   view.value = v
   if (v === '3d') viewerMounted.value = true
 }
+
+// ---- canvas shell (useCanvasUi.js): full-width canvas, bottom bar, one floating panel at a time ----
+const { uiMode, canvasUi } = useCanvasUi()
+const planEditor = ref(null)
+const viewer = ref(null)
+const topic = ref(null) // open panel: a TOPICS id, 'summary', or null
+const activeView = computed(() => (view.value === '3d' ? viewer.value : planEditor.value))
+const touringNow = computed(() => touring.value && view.value === '3d')
+function openTopic(id) {
+  topic.value = id
+  if (id) viewer.value?.closePanels()
+}
+function runTool(t) {
+  if (!t.toggle) topic.value = null // its popover takes the panel's place
+  t.run()
+}
+function toggleParts() {
+  const wasHidden = view.value !== '3d'
+  topic.value = null
+  show('3d')
+  nextTick(() => {
+    const t = viewer.value?.tools.find((x) => x.id === 'parts')
+    if (t && !(wasHidden && t.on)) t.run() // coming from the plan, the list only ever opens
+  })
+}
+watch(touringNow, (on) => {
+  if (on) topic.value = null
+})
+// the canvas changes size with the shell: frame the room again
+watch(canvasUi, () => {
+  topic.value = null
+  viewer.value?.closePanels()
+  // two frames: the views learn their new size (ResizeObserver) after the first
+  nextTick(() => requestAnimationFrame(() => requestAnimationFrame(() => activeView.value?.fit(true))))
+})
 
 // ---- configurator tabs (layout only: selecting a tab scrolls the sidebar; it never changes the 2D / 3D view) ----
 const sidebar = ref(null)
@@ -247,7 +285,35 @@ function onCount(wallIndex, count) {
     <header class="header">
       <span class="logo" aria-hidden="true"><span class="material-icons">home</span></span>
       <span class="brand">Sunroom Configurator</span>
+      <template v-if="canvasUi">
+        <button class="file-btn icon-only" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" :disabled="!canUndo" @click="activeView?.undo()">
+          <span class="material-icons" aria-hidden="true">undo</span>
+        </button>
+        <button class="file-btn icon-only" type="button" aria-label="Redo" title="Redo (Ctrl+Y)" :disabled="!canRedo" @click="activeView?.redo()">
+          <span class="material-icons" aria-hidden="true">redo</span>
+        </button>
+        <div v-show="!touringNow" class="view-switch" role="group" aria-label="View">
+          <button type="button" :class="{ on: view === '2d' }" :aria-pressed="view === '2d'" @click="show('2d')">Plan</button>
+          <button type="button" :class="{ on: view === '3d' }" :aria-pressed="view === '3d'" @click="show('3d')">3D</button>
+        </div>
+      </template>
       <div class="file-actions">
+        <button v-if="!canvasUi && !isPhone" class="file-btn" type="button" title="Try the full-width layout without the sidebar" @click="uiMode = 'canvas'">
+          <span class="material-icons" aria-hidden="true">fullscreen</span>
+          <span class="file-label">New layout</span>
+        </button>
+        <button
+          v-if="canvasUi"
+          class="file-btn"
+          :class="{ problem: layout.errors.length }"
+          type="button"
+          :aria-expanded="topic === 'summary'"
+          title="Build summary: sizes, walls and problems"
+          @click="openTopic(topic === 'summary' ? null : 'summary')"
+        >
+          <span class="material-icons" aria-hidden="true">{{ layout.errors.length ? 'error' : 'summarize' }}</span>
+          <span class="file-label">{{ layout.errors.length ? `${layout.errors.length} problem${layout.errors.length === 1 ? '' : 's'}` : 'Summary' }}</span>
+        </button>
         <button class="file-btn" type="button" title="Download this configuration as a file" @click="onSave">
           <span class="material-icons" aria-hidden="true">save_alt</span>
           <span class="file-label">Save</span>
@@ -310,8 +376,8 @@ function onCount(wallIndex, count) {
         Options
       </button>
     </header>
-    <ConfigTabs @select="onSelectTab" />
-    <div v-if="status" class="status" :class="status.kind" :role="status.kind === 'error' ? 'alert' : 'status'">
+    <ConfigTabs v-if="!canvasUi" @select="onSelectTab" />
+    <div v-if="status" class="status" :class="[status.kind, { 'no-tabs': canvasUi }]" :role="status.kind === 'error' ? 'alert' : 'status'">
       <span class="material-icons" aria-hidden="true">{{ status.kind === 'error' ? 'error_outline' : 'check_circle' }}</span>
       <span class="status-text">{{ status.text }}</span>
       <button class="status-x" type="button" aria-label="Dismiss" @click="status = null">
@@ -321,6 +387,7 @@ function onCount(wallIndex, count) {
     <main class="workspace" :class="{ resizing: resizingSide }">
       <div v-if="isPhone && summaryOpen" class="scrim" @click="summaryOpen = false"></div>
       <ConfigSidebar
+        v-if="!canvasUi"
         id="config-sidebar"
         ref="sidebar"
         class="side"
@@ -334,7 +401,7 @@ function onCount(wallIndex, count) {
         @step="onSelectTab"
       />
       <div
-        v-if="!isPhone"
+        v-if="!isPhone && !canvasUi"
         class="splitter"
         :class="{ on: resizingSide }"
         role="separator"
@@ -352,19 +419,41 @@ function onCount(wallIndex, count) {
         <span class="split-grip" aria-hidden="true"></span>
       </div>
       <div class="stage">
-        <FloorPlanEditor v-show="view === '2d'" />
+        <FloorPlanEditor v-show="view === '2d'" ref="planEditor" />
         <SunroomViewer3D
           v-if="viewerMounted"
           v-show="view === '3d'"
+          ref="viewer"
           :layout="layout"
           :active="view === '3d'"
           @notes="notes = $event"
           @tour="touring = $event"
         />
-        <div v-show="!(touring && view === '3d')" class="view-toggle dv-seg lg">
+        <div v-if="!canvasUi" v-show="!touringNow" class="view-toggle dv-seg lg">
           <button :class="{ on: view === '2d' }" title="2D floor plan" @click="show('2d')">2D</button>
           <button :class="{ on: view === '3d' }" title="3D view" @click="show('3d')">3D</button>
         </div>
+        <template v-if="canvasUi && !touringNow">
+          <TopicPanel
+            v-if="topic"
+            :topic="topic"
+            :layout="layout"
+            :unit="unit"
+            :notes="view === '3d' ? notes : []"
+            @close="topic = null"
+            @count="onCount"
+          />
+          <CanvasBar
+            :topic="topic"
+            :view="view"
+            :tools="viewer?.tools ?? []"
+            @topic="openTopic"
+            @tool="runTool"
+            @parts="toggleParts"
+            @fit="activeView?.fit(true)"
+            @show3d="show('3d')"
+          />
+        </template>
       </div>
     </main>
     <!-- copy-formatting mode: the copied cell follows the mouse (display only) -->
@@ -550,6 +639,46 @@ function onCount(wallIndex, count) {
 .file-btn:disabled {
   opacity: 0.6;
   cursor: progress;
+}
+.file-btn.icon-only:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.file-btn.problem {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+/* ---- canvas shell: Plan / 3D in the middle of the header ---- */
+.view-switch {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--border-soft);
+}
+.view-switch button {
+  height: 32px;
+  min-width: 64px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font: 500 14px/1 var(--font);
+  cursor: pointer;
+}
+.view-switch button.on {
+  background: var(--brand);
+  color: #fff;
+}
+.view-switch button:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 1px;
+}
+.status.no-tabs {
+  top: 64px; /* no tab bar above it */
 }
 .file-btn:focus-visible {
   outline: 2px solid var(--focus-border);

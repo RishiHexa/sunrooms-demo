@@ -22,6 +22,7 @@ import { editValue, formatAngle, formatInches, formatMm, parseLength, toFraction
 import DimensionEditor from './DimensionEditor.vue'
 import LockToggle from './LockToggle.vue'
 import CanvasToolbar from './CanvasToolbar.vue'
+import { useCanvasUi } from '../useCanvasUi.js'
 import { useViewPrefs } from '../useViewPrefs.js'
 import { useSunroom } from '../sunroom/useSunroom.js'
 import { wallLabel, wallNumbers } from '../sunroom/wallNumbers.js'
@@ -45,6 +46,7 @@ const MIN_SCALE = 0.3
 const MAX_SCALE = 40
 const FIT_MARGIN_PX = 150
 const FIT_FRACTION = 0.6
+const BAR_SPACE_PX = 92 // height the canvas shell's bottom bar covers (canvas/CanvasBar.vue)
 
 const DIM_OFFSET_PX = 65 // distance of dimension line from the wall
 const TOGGLE_GAP_PX = 34 // gap between a dimension label and its lock button
@@ -62,9 +64,10 @@ function fitToView(animated = false) {
   const bh = Math.max(b.maxY - b.minY, 1)
   // Leave room for dimension lines / locks, and keep the shape at most ~60% of the view.
   const availW = Math.max(Math.min(size.w - FIT_MARGIN_PX * 2, size.w * FIT_FRACTION), 50)
-  const availH = Math.max(Math.min(size.h - FIT_MARGIN_PX * 2, size.h * FIT_FRACTION), 50)
+  const h = size.h - (canvasUi.value ? BAR_SPACE_PX : 0) // the part above the canvas shell's bar
+  const availH = Math.max(Math.min(h - FIT_MARGIN_PX * 2, h * FIT_FRACTION), 50)
   const scale = Math.min(Math.max(Math.min(availW / bw, availH / bh), MIN_SCALE), MAX_SCALE)
-  const to = { scale, tx: size.w / 2 - ((b.minX + b.maxX) / 2) * scale, ty: size.h / 2 - ((b.minY + b.maxY) / 2) * scale }
+  const to = { scale, tx: size.w / 2 - ((b.minX + b.maxX) / 2) * scale, ty: h / 2 - ((b.minY + b.maxY) / 2) * scale }
   if (animated && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
     fitAnim = { from: { scale: view.scale, tx: view.tx, ty: view.ty }, to, start: 0 }
     kickAnim()
@@ -636,6 +639,9 @@ function onRedo() {
 function onFit() {
   nextTick(() => fitToView(true))
 }
+
+const { canvasUi } = useCanvasUi() // the canvas shell has these buttons in its own bars
+defineExpose({ undo: onUndo, redo: onRedo, fit: onFit })
 </script>
 
 <template>
@@ -817,10 +823,10 @@ function onFit() {
     </div>
 
     <!-- toolbar -->
-    <CanvasToolbar @undo="onUndo" @redo="onRedo" @fit="onFit" />
+    <CanvasToolbar v-if="!canvasUi" @undo="onUndo" @redo="onRedo" @fit="onFit" />
 
     <transition name="fade">
-      <div v-if="message" class="message">{{ message }}</div>
+      <div v-if="message" class="message" :class="{ raised: canvasUi }">{{ message }}</div>
     </transition>
   </div>
 </template>
@@ -1095,6 +1101,9 @@ function onFit() {
   padding: 8px 12px;
   border-radius: 6px;
   font-size: 13px;
+}
+.message.raised {
+  bottom: 104px; /* above the canvas shell's bar */
 }
 .fade-enter-active,
 .fade-leave-active {

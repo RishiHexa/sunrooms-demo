@@ -23,6 +23,7 @@ import { RAIL_FIELD, RAIL_LABEL, useResizeGrips } from '../sunroom/useResizeGrip
 import { copySourceOf } from '../sunroom/copyFormat.js'
 import { useCopyFormat } from '../sunroom/useCopyFormat.js'
 import { useIsPhone } from '../useMedia.js'
+import { useCanvasUi } from '../useCanvasUi.js'
 
 /**
  * 2D elevation of the selected wall, seen from outside (left -> right), with drill-down
@@ -616,7 +617,9 @@ const showSide = computed(() => copying.value || multiWall.value || lvl.value !=
 // Teleport. Same component, same state and handlers: only where it is drawn changes. Phones keep
 // it inside the dock, under the drawing (the sidebar is a closed drawer there).
 const isPhone = useIsPhone()
-const docked = computed(() => !isPhone.value)
+// The canvas shell has no sidebar, so there too it stays in the dock.
+const { canvasUi } = useCanvasUi()
+const docked = computed(() => !isPhone.value && !canvasUi.value)
 // What goes to the sidebar: the controls for a selection (and the paste panel). A message from an
 // edit made on the drawing itself with only the wall selected (lock badge, resize grip, several
 // walls) stays in the dock, next to where it happened, instead of appearing in the sidebar.

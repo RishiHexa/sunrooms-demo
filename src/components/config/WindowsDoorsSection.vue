@@ -84,7 +84,7 @@ function resetOptions() {
         <HelpTip label="How to edit panels">
           <p>
             Set each panel here. Or, in the wall drawing under the 3D view, double-click a panel to select it (Ctrl + click
-            for several): its controls appear in Cells, and "Copy formatting" there copies it to other panels. Drag the joint
+            for several): its controls appear in Cells, or beside the drawing in the new layout, and "Copy formatting" there copies it to other panels. Drag the joint
             between two panels in the drawing to resize them.
           </p>
         </HelpTip>
